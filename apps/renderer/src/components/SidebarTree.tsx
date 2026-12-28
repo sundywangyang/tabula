@@ -10,7 +10,7 @@ interface BranchProps {
   currentPath: string;
   onOpenPath: (path: string) => void;
   onDragOver?: (event: React.DragEvent<HTMLElement>, path: string) => void;
-  onDragLeave?: () => void;
+  onDragLeave?: (event: React.DragEvent<HTMLElement>) => void;
   onDrop?: (event: React.DragEvent<HTMLElement>, path: string) => void;
   dropTarget?: string | null;
   depth?: number;

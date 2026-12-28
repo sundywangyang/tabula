@@ -40,7 +40,28 @@ describe('handleStartDrag (G018)', () => {
     expect(res.ok).toBe(true);
     expect(startDrag).toHaveBeenCalledWith({ file: '/data/a.txt', icon });
   });
-  it('多文件 paths → startDrag called with { file: paths[0], icon: fallback }', async () => {
+
+  it('passes a zero-byte file to the OS on its own and alongside a nonempty file', () => {
+    const root = join(process.cwd(), 'out', 'test-fixtures');
+    mkdirSync(root, { recursive: true });
+    const dir = mkdtempSync(join(root, 'drag-empty-'));
+    try {
+      const empty = join(dir, '空文件.txt');
+      const other = join(dir, 'example.txt');
+      writeFileSync(empty, '');
+      writeFileSync(other, 'hello1');
+      const startDrag = vi.fn();
+      const ctx = { startDrag, createImage: () => ({ isEmpty: () => true }), fallbackIconPath: 'file.ico' };
+      expect(handleStartDrag([empty], ctx).ok).toBe(true);
+      expect(startDrag).toHaveBeenCalledWith({ file: empty, icon: 'file.ico' });
+      expect(handleStartDrag([other, empty], ctx).ok).toBe(true);
+      expect(startDrag).toHaveBeenLastCalledWith({ file: other, files: [other, empty], icon: 'file.ico' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('多文件拖出时传入全部路径', async () => {
     const startDrag = vi.fn();
     const ctx = makeCtx({ startDrag });
     const res = (await handleStartDrag(
@@ -49,7 +70,6 @@ describe('handleStartDrag (G018)', () => {
     )) as Result<void>;
     expect(res.ok).toBe(true);
     expect(startDrag).toHaveBeenCalledTimes(1);
-    // webContents.startDrag 只支持单文件,使用 paths[0]
     expect(startDrag).toHaveBeenCalledWith({
       file: '/data/a.png',
       files: ['/data/a.png', '/data/b.txt', '/data/c.txt'],

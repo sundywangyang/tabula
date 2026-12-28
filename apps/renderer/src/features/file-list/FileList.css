@@ -428,27 +428,19 @@
  * pointer-events: none 确保不阻挡 rows 的交互和 drop 事件冒泡到容器。
  */
 .file-list-dropping::after {
-  content: '松开以粘贴到当前目录';
+  content: '';
   position: absolute;
   inset: 0;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   background: var(--accent-soft);
   border: 2px dashed var(--accent);
   border-radius: var(--radius-sm);
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
   pointer-events: none;
   animation: drop-overlay-in 0.12s ease-out;
 }
 
 /* 无操作时的样式(同 pane 同 dir 自拖) */
 .file-list-dropping.file-list-drop-noop::after {
-  content: '同目录拖动无操作';
   background: transparent;
   border-color: var(--fg-tertiary);
   color: var(--fg-tertiary);

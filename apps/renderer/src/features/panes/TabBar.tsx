@@ -6,7 +6,7 @@
  * - pinned 显示 📌
  * - hover 显示 × 关闭
  * - 中键关闭
- * - P3: 文件拖到 tab = 移动/复制文件到 tab.path(沿用 P3 的 mime: application/x-tabula-paths)
+ * - P3: 文件拖到目录标签 = 复制文件到 tab.path
  * - P2 v2: tab 拖动
  *   - 自身可拖(pinned 不可拖)
  *   - 拖到另一 tab chip = 重排/跨 pane
@@ -16,7 +16,6 @@
  * HTML5 drag 在 Electron 33 + StrictMode + 嵌套容器下不稳定,改用 Pointer Events 可靠。
  */
 import {
-  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   useState,
@@ -30,9 +29,10 @@ import type { LayoutNode, Tab } from '@tabula/bridge';
 import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { useUiDialogsStore } from '../../stores/ui-dialogs-store';
+import { dragOverDirectory, dropIntoDirectory, leaveDirectory } from '../file-list/file-drag';
 import './TabBar.css';
 
-/** HTML5 DnD mime 标识:跟 P3 文件拖放(application/x-tabula-paths)区分 */
+/** HTML5 DnD mime 标识:区分标签和文件拖放 */
 export const TAB_DND_MIME = 'application/x-tabula-tab';
 
 /** 拖动时携带的元信息(跨 chip 共享) */
@@ -107,9 +107,6 @@ export function TabBar({
   }, [ctxMenu, closeCtxMenu]);
 
   const fileDragState = useFileStore((s) => s.dragState);
-  const setFileDragTarget = useFileStore((s) => s.setDragTarget);
-  const endFileDrag = useFileStore((s) => s.endDrag);
-  const performBulk = useFileStore((s) => s.performBulk);
 
   // 拖动期间禁止 close(关闭按钮禁用 + 中键忽略)
   const isTabDragging = tabDrag !== null;
@@ -303,34 +300,6 @@ export function TabBar({
     }
   };
 
-  /**
-   * tab chip 上 dragover(仅文件拖放,HTML5 drag API):
-   * 注意: tab 自己拖动走 Pointer Events;这里只剩 P3 文件拖到 tab 的逻辑
-   */
-  const onTabDragOver = (e: ReactDragEvent<HTMLDivElement>, tab: Tab, _index: number) => {
-    // 文件拖放(P3) — 老的逻辑
-    if (fileDragState && tab.path) {
-      e.preventDefault();
-      e.stopPropagation();
-      const effect = 'move';
-      e.dataTransfer.dropEffect = effect;
-      setFileDragTarget(tab.path, 'tab', effect);
-    }
-  };
-
-  const onTabDrop = (e: ReactDragEvent<HTMLDivElement>, tab: Tab, _index: number) => {
-    // Tab repositioning uses pointer events; this handler is for file drops.
-    e.preventDefault();
-    e.stopPropagation();
-    const state = useFileStore.getState().dragState;
-    if (!state || !tab.path) {
-      endFileDrag();
-      return;
-    }
-    void performBulk(state.paths, tab.path, 'move', state.sourcePaneId);
-    endFileDrag();
-  };
-
   // =================== 渲染 ===================
 
   return (
@@ -408,8 +377,9 @@ export function TabBar({
               onPointerDown={(e) => onTabPointerDown(e, tab, index)}
               onAuxClick={(e) => onAuxClick(tab, e)}
               onContextMenu={(e) => onTabCtxMenu(tab, e)}
-              onDragOver={(e) => onTabDragOver(e, tab, index)}
-              onDrop={(e) => onTabDrop(e, tab, index)}
+              onDragOver={e => dragOverDirectory(e, tab.path, 'tab')}
+              onDragLeave={leaveDirectory}
+              onDrop={e => void dropIntoDirectory(e, tab.path)}
             >
               <span
                 className="tab-icon"

@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { getCachedTags } from '../../../stores/file/tag-cache';
 import { FileThumb } from './FileThumb';
 import { RenameInput } from './RenameInput';
-import { computeOverlayStyle, displayName, type FileViewProps } from './shared';
+import { computeOverlayStyle, displayName, FILE_DRAG_HINT, type FileViewProps } from './shared';
 import { buildViewRows, gridRowHeight } from '../view-layout';
 
 // =================== 网格视图 ====================
@@ -89,7 +89,7 @@ export function GridView({
                   key={entry.path}
                   className={`grid-cell ${dropTargetPath === entry.path ? 'file-drop-target' : ''} ${selectedPaths.has(entry.path) ? 'selected' : ''} ${cursorPath === entry.path ? 'cursor' : ''
                     }`}
-                  title="普通拖动可拖出应用；按住 Alt 拖动到应用内移动"
+                  title={FILE_DRAG_HINT}
                   onClick={(e) => onRowClick(entry, e)}
                   onDoubleClick={() => onDoubleClickGrid(onRowDoubleClick, entry)}
                   draggable={renameTarget !== entry.path}
@@ -118,7 +118,7 @@ export function GridView({
                       variant="grid"
                     />
                   ) : (
-                    <div className="grid-name" title={`${entry.path}\n普通拖动可拖出应用；按住 Alt 拖动到应用内移动`}>
+                    <div className="grid-name" title={`${entry.path}\n${FILE_DRAG_HINT}`}>
                       {displayName(entry, showExtensions)}
                     </div>
                   )}

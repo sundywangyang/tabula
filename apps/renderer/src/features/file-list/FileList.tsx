@@ -19,6 +19,7 @@ import {
 } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import { Search, TriangleAlert } from 'lucide-react';
+import { dragOverDirectory, dropIntoDirectory, leaveDirectory } from './file-drag';
 import { useTypeahead } from './use-typeahead';
 import { FolderGlyph } from '../../components/FileGlyph';
 import { useFileStore } from '../../stores/file-store';
@@ -68,7 +69,6 @@ export function FileList({ paneId, onOpenEntry }: Props) {
 
   // P3
   const dragState = useFileStore((s) => s.dragState);
-  const setDragTarget = useFileStore((s) => s.setDragTarget);
   const endDrag = useFileStore((s) => s.endDrag);
   const startDrag = useFileStore((s) => s.startDrag);
 
@@ -88,7 +88,6 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   const cursorToEdge = useFileStore((s) => s.cursorToEdge);
   const deleteSelected = useFileStore((s) => s.deleteSelected);
   const refresh = useFileStore((s) => s.refresh);
-  const loadDir = useFileStore((s) => s.loadDir);
   const getFilteredSortedEntries = useFileStore((s) => s.getFilteredSortedEntries);
 
   // P3
@@ -156,6 +155,12 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   }, [sortedEntries.length, viewMode, thumbnailSize]);
 
   // === P3: 拖放 — 行作为 source ===
+  const handleRowDragEnd = useCallback(() => {
+    endDrag();
+    // Dragging can consume mouseup. Restore IME input only if this list still has focus.
+    if (document.activeElement === containerRef.current) jump.focus();
+  }, [endDrag, jump.focus]);
+
   const handleRowDragStart = useCallback(
     (entry: FsEntry, e: ReactDragEvent<HTMLElement>) => {
       const selection = useFileStore.getState().panes[paneId]?.selectedPaths;
@@ -164,23 +169,19 @@ export function FileList({ paneId, onOpenEntry }: Props) {
         selectOne(paneId, entry.path);
       }
       startDrag(paths, paneId);
-      if (e.altKey) {
-        // Internal drag remains a browser drag so every in-app drop target can
-        // receive dragover/drop. Internal file drags only move.
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('application/x-tabula-paths', JSON.stringify({ paths, sourcePaneId: paneId }));
-        return;
-      }
-      // Electron needs the native drag to be started from this event, with the
-      // browser's text-only drag cancelled. Do not wait for the IPC response.
+      // One system drag can land in Tabula or another application.
+      // Keep the selected paths in the store until a drop or cancellation.
       e.preventDefault();
       void window.tabula.fs.startDrag(paths).then((result) => {
         if (!result.ok) showToast(`无法拖出文件: ${result.error.message}`, 'error');
       }).catch((error) => {
         showToast(`无法拖出文件: ${String(error)}`, 'error');
-      }).finally(() => endDrag());
+      }).finally(() => {
+        const active = useFileStore.getState().dragState;
+        if (!active || active.paths === paths) handleRowDragEnd();
+      });
     },
-    [paneId, selectOne, startDrag, showToast, endDrag],
+    [paneId, selectOne, startDrag, showToast, handleRowDragEnd],
   );
 
   const dropDirectory = useCallback((target: EventTarget | null): string => {
@@ -188,10 +189,6 @@ export function FileList({ paneId, onOpenEntry }: Props) {
     const entry = entries.find((item) => item.path === element?.dataset.entryPath);
     return entry?.isDirectory ? entry.path : currentPath;
   }, [entries, currentPath]);
-
-  const handleRowDragEnd = useCallback(() => {
-    endDrag();
-  }, [endDrag]);
 
   // Load the shell icon before dragstart without doing work for every entry in
   // large directories. Mouse down also covers a fast drag without prior hover.
@@ -201,107 +198,45 @@ export function FileList({ paneId, onOpenEntry }: Props) {
     if (path) window.tabula.fs.prepareDragIcon(path);
   }, []);
 
-  // === P3: 拖放 — 容器作为 target(pane 内的 drop)===
-  // 支持两类拖入:
-  //   1. Tabula 内部拖拽(dragState 有值)
-  //   2. 外部文件(Windows Explorer 等) — dataTransfer.types 包含 'Files'
+  // Windows reports Files even when the drag started in this window.
+  // Read the current session before considering an external file import.
   const handleContainerDragOver = useCallback(
     (e: ReactDragEvent<HTMLDivElement>) => {
-      // 内部拖拽:必须有 dragState
-      // 外部拖拽:dataTransfer.types 包含 'Files'(拖入文件时必含)
-      const hasInternalDrag = !!dragState;
-      const hasExternalFiles = Array.from(e.dataTransfer.types).includes('Files');
-      if (!hasInternalDrag && !hasExternalFiles) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-      // External files are copied; internal drags always move.
-      const effect: 'move' | 'copy' = hasInternalDrag ? 'move' : 'copy';
-      e.dataTransfer.dropEffect = effect;
-
-      if (hasInternalDrag) {
-        setDragTarget(dropDirectory(e.target), 'pane', effect);
+      if (useFileStore.getState().dragState) {
+        dragOverDirectory(e, dropDirectory(e.target), 'pane');
+      } else if (e.dataTransfer.types.includes('Files')) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
       }
     },
-    [dragState, dropDirectory, setDragTarget],
+    [dropDirectory],
   );
-
-  const handleContainerDragLeave = useCallback(
-    (e: ReactDragEvent<HTMLDivElement>) => {
-      // dragleave 在子元素间冒泡会触发,做简单过滤
-      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-      if (!dragState) return;
-      setDragTarget(null, null, dragState.effect);
-    },
-    [dragState, setDragTarget],
-  );
-
-  // 检测是否是外部文件(非 Tabula 内部拖拽)
-  const isExternalDrop = (e: ReactDragEvent<HTMLDivElement>): boolean => {
-    return Array.from(e.dataTransfer.types).includes('Files') && !dragState;
-  };
 
   const handleContainerDrop = useCallback(
     async (e: ReactDragEvent<HTMLDivElement>) => {
+      const destination = dropDirectory(e.target);
+      if (useFileStore.getState().dragState) {
+        await dropIntoDirectory(e, destination, paneId);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
-
-      const state = useFileStore.getState().dragState;
-      const isExternal = isExternalDrop(e);
-      const destination = dropDirectory(e.target);
-
-      // ===== 外部文件拖入(Windows Explorer 等) =====
-      if (isExternal && destination) {
-        const files = e.dataTransfer.files;
-        if (files.length === 0) {
-          endDrag();
-          return;
-        }
-        // 外部文件只能 copy;move 外部文件 Electron 有安全限制
-        let paths: string[];
-        try {
-          paths = Array.from(files).map((file) => window.tabula.fs.getPathForFile(file)).filter(Boolean);
-        } catch (error) {
-          endDrag();
-          showToast(`无法读取拖入文件: ${String(error)}`, 'error');
-          return;
-        }
-        if (paths.length === 0) {
-          endDrag();
-          showToast('拖入内容没有可访问的本地文件', 'warn');
-          return;
-        }
-        endDrag();
-        await performBulk(paths, destination, 'copy', paneId);
+      if (!destination || !e.dataTransfer.types.includes('Files') || !e.dataTransfer.files.length) return;
+      let paths: string[];
+      try {
+        paths = Array.from(e.dataTransfer.files, file => window.tabula.fs.getPathForFile(file)).filter(Boolean);
+      } catch (error) {
+        showToast(`无法读取拖入文件: ${String(error)}`, 'error');
         return;
       }
-
-      // ===== Tabula 内部拖拽 =====
-      if (!state || !destination) {
-        endDrag();
+      if (!paths.length) {
+        showToast('拖入内容没有可访问的本地文件', 'warn');
         return;
       }
-      const sources = state.paths;
-      // 检测:同 pane 同 dir 自拖 = 无操作
-      if (sources.some((p) => sameFilePath(p, destination))) {
-        endDrag();
-        showToast('无法拖放到选中的文件夹自身', 'warn');
-        return;
-      }
-      if (sources.every((p) => sameFilePath(parentOf(p), destination))) {
-        endDrag();
-        showToast('同目录拖动无操作', 'info', 1500);
-        return;
-      }
-      endDrag();
-      await performBulk(sources, destination, 'move', paneId);
-      // move 模式下刷新源 pane（可看到文件已被移走）
-      if (state.sourcePaneId && state.sourcePaneId !== paneId) {
-        const srcPane = useFileStore.getState().getPanePath(state.sourcePaneId);
-        if (srcPane) void loadDir(state.sourcePaneId, srcPane);
-      }
+      await performBulk(paths, destination, 'copy', paneId);
     },
-    [dropDirectory, dragState, paneId, performBulk, endDrag, showToast, loadDir],
+    [dropDirectory, paneId, performBulk, showToast],
   );
 
   // === 键盘导航(组件级)===
@@ -380,7 +315,6 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       thumbnailSize,
       moveCursor,
       currentPath,
-      loadDir,
       onOpenEntry,
       openSelected,
       paneId,
@@ -576,18 +510,26 @@ export function FileList({ paneId, onOpenEntry }: Props) {
     );
   }
 
+  // P3: 计算 drop 高亮样式(同 pane 同 dir 不高亮,提示无操作)
+  const dropClass =
+    dragState && dragState.targetKind === 'pane' && dragState.targetPath === currentPath
+      ? dragState.paths.every((p) => sameFilePath(parentOf(p), currentPath))
+        ? 'file-list-dropping file-list-drop-noop'
+        : 'file-list-dropping'
+      : '';
+
   if (sortedEntries.length === 0) {
     const filtered = Boolean(paneData?.searchQuery || (paneData?.fileType && paneData.fileType !== 'all'));
     return (
       <div
-        className={`file-list file-list-${viewMode} file-list-empty-wrap ${dragState ? 'file-list-dropping' : ''}`}
+        className={`file-list file-list-${viewMode} file-list-empty-wrap ${dropClass}`}
         style={FILE_VIEW_STYLE}
         ref={containerRef}
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onMouseDown={handleBlankAreaMouseDown}
         onDragOver={handleContainerDragOver}
-        onDragLeave={handleContainerDragLeave}
+        onDragLeave={leaveDirectory}
         onDrop={handleContainerDrop}
       >
         <div className="file-list-empty">
@@ -601,14 +543,6 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   }
 
   // === 视图分发 ===
-  // P3: 计算 drop 高亮样式(同 pane 同 dir 不高亮,提示无操作)
-  const dropClass =
-    dragState && dragState.targetKind === 'pane' && dragState.targetPath === currentPath
-      ? dragState.paths.every((p) => sameFilePath(parentOf(p), currentPath))
-        ? 'file-list-dropping file-list-drop-noop'
-        : 'file-list-dropping'
-      : '';
-
   return (
     <div
       ref={containerRef}
@@ -616,13 +550,16 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       style={{ ...FILE_VIEW_STYLE, '--detail-columns': ['minmax(100px, 1fr)', ...(['size', 'mtime', 'type'] as const).filter(key => paneData?.visibleColumns?.[key] !== false).map(key => `${paneData?.columnWidths?.[key] ?? ({ size: 100, mtime: 160, type: 100 })[key]}px`)].join(' ') } as React.CSSProperties}
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      onFocus={e => { if (e.target === e.currentTarget) jump.focus(); }}
+      onFocus={e => {
+        // Redirecting focus during mousedown cancels Chromium's pending dragstart.
+        if (e.target === e.currentTarget && !e.currentTarget.matches(':active')) jump.focus();
+      }}
       onMouseUp={e => { if ((e.target as Element).closest('[data-entry-path]') && !(e.target instanceof HTMLInputElement)) jump.focus(); }}
       onMouseOverCapture={prepareDragIcon}
       onMouseDownCapture={prepareDragIcon}
       onMouseDown={handleBlankAreaMouseDown}
       onDragOver={handleContainerDragOver}
-      onDragLeave={handleContainerDragLeave}
+      onDragLeave={leaveDirectory}
       onDrop={handleContainerDrop}
     >
       {!renameTarget && <input ref={jump.input} data-typeahead="" tabIndex={-1} aria-label="键入文件名前缀定位" className="file-typeahead"
@@ -653,7 +590,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
           onRowDragStart={handleRowDragStart}
           onRowDragEnd={handleRowDragEnd}
           onDragOver={handleContainerDragOver}
-          onDragLeave={handleContainerDragLeave}
+          onDragLeave={leaveDirectory}
           onDrop={handleContainerDrop}
           bodyRef={bodyRef}
           onBodyMouseDown={handleBodyMouseDown}
@@ -676,7 +613,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
           onRowDragStart={handleRowDragStart}
           onRowDragEnd={handleRowDragEnd}
           onDragOver={handleContainerDragOver}
-          onDragLeave={handleContainerDragLeave}
+          onDragLeave={leaveDirectory}
           onDrop={handleContainerDrop}
           bodyRef={bodyRef}
           onBodyMouseDown={handleBodyMouseDown}
@@ -701,7 +638,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
           onRowDragStart={handleRowDragStart}
           onRowDragEnd={handleRowDragEnd}
           onDragOver={handleContainerDragOver}
-          onDragLeave={handleContainerDragLeave}
+          onDragLeave={leaveDirectory}
           onDrop={handleContainerDrop}
           bodyRef={bodyRef}
           onBodyMouseDown={handleBodyMouseDown}

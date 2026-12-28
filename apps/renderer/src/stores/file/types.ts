@@ -37,9 +37,10 @@ export interface ClipboardState {
 /** 拖放状态(渲染进程内部状态,不走系统 dataTransfer) */
 export interface DragState {
   paths: string[];
+  /** null when the source is in a different Tabula window. */
   sourcePaneId: string | null;
-  /** 当前 dragover 时,目标位置是 move 还是 copy(ctrl 键切换) */
-  effect: 'move' | 'copy';
+  /** 文件拖放只复制，光标和落盘操作共用此值。 */
+  readonly effect: 'copy';
   /** 拖到目标 dir 的视觉反馈 */
   targetPath: string | null;
   targetKind: 'pane' | 'sidebar' | 'breadcrumb' | 'tab' | null;
@@ -343,13 +344,11 @@ export interface FileStore {
   clearClipboard: () => void;
 
   // ============ P3: 拖放(全局)============
-  startDrag: (paths: string[], sourcePaneId: string) => void;
+  startDrag: (paths: string[], sourcePaneId: string | null) => void;
   setDragTarget: (
     targetPath: string | null,
     targetKind: DragState['targetKind'],
-    effect: DragState['effect'],
   ) => void;
-  updateDragEffect: (effect: 'move' | 'copy') => void;
   endDrag: () => void;
 
   // ============ P3: 新建 / 批量打开 ============

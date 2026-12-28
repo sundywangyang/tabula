@@ -814,22 +814,16 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     // ============ P3: 拖放 ============
     startDrag: (paths, sourcePaneId) => {
       set({
-        dragState: { paths, sourcePaneId, effect: 'move', targetPath: null, targetKind: null },
+        dragState: { paths, sourcePaneId, effect: 'copy', targetPath: null, targetKind: null },
       });
     },
 
-    setDragTarget: (targetPath, targetKind, effect) => {
+    setDragTarget: (targetPath, targetKind) => {
       const cur = get().dragState;
       if (!cur) return;
       set({
-        dragState: { ...cur, targetPath, targetKind, effect: effect ?? cur.effect },
+        dragState: { ...cur, targetPath, targetKind },
       });
-    },
-
-    updateDragEffect: (effect) => {
-      const cur = get().dragState;
-      if (!cur) return;
-      set({ dragState: { ...cur, effect } });
     },
 
     endDrag: () => {

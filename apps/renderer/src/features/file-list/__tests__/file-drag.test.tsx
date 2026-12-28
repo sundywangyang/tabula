@@ -59,34 +59,76 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 
 describe('file drag', () => {
-  it('starts from an unselected file and moves it into a folder', async () => {
-    let dragStart: MouseEvent;
-    await act(async () => { dragStart = event(row('a'), 'dragstart', { altKey: true }); });
-    expect(useFileStore.getState().dragState?.paths).toEqual(['C:/work/a']);
-    expect(nativeDrag).not.toHaveBeenCalled();
-    expect(dragStart!.defaultPrevented).toBe(false);
-    await act(async () => event(row('folder'), 'dragover'));
-    expect(row('folder').classList.contains('file-drop-target')).toBe(true);
-    await act(async () => event(row('folder'), 'drop'));
-    expect(bulk).toHaveBeenCalledWith(['C:/work/a'], 'C:/work/folder', 'move', 'p');
+  it.each([
+    ['details', 'click'],
+    ['list', 'drag end'],
+    ['grid', 'native drag'],
+  ] as const)('%s keeps focus on the list until the %s ends', async (viewMode, gesture) => {
+    await act(async () => useFileStore.setState(s => ({ panes: { p: { ...s.panes.p, viewMode } } })));
+    const list = container.querySelector<HTMLElement>('.file-list')!;
+    const input = container.querySelector<HTMLInputElement>('[data-typeahead]')!;
+    const name = row('a').querySelector('.row-name, .grid-name')!;
+    await act(async () => list.focus());
+    expect(document.activeElement).toBe(input);
+    // jsdom doesn't reliably propagate :active or focus to the row's ancestors.
+    const matches = list.matches.bind(list);
+    const pressed = vi.spyOn(list, 'matches').mockImplementation(selector => selector === ':active' || matches(selector));
+    await act(async () => {
+      event(name, 'mousedown', { buttons: 1 });
+      list.focus();
+    });
+    pressed.mockRestore();
+    expect(document.activeElement).toBe(list);
+    // Neither drag path is guaranteed to deliver mouseup to the source.
+    await act(async () => {
+      if (gesture === 'click') event(name, 'mouseup');
+      if (gesture === 'drag end') {
+        event(name, 'dragstart');
+        expect(document.activeElement).toBe(list);
+        event(name, 'dragend');
+      }
+      if (gesture === 'native drag') {
+        nativeDrag.mockResolvedValueOnce({ ok: true, data: undefined });
+        event(name, 'dragstart');
+        expect(document.activeElement).toBe(list);
+      }
+    });
+    expect(useFileStore.getState().dragState).toBeNull();
+    expect(document.activeElement).toBe(input);
   });
 
-  it('moves a multi-selection even when Ctrl is held', async () => {
+  it.each(['copyLink', 'copy', 'copyMove', 'all'])('copies a plain native %s drag into the hovered folder', async (allowed) => {
+    await act(async () => event(row('a'), 'dragstart'));
+    expect(nativeDrag).toHaveBeenCalledWith(['C:/work/a']);
+    expect(useFileStore.getState().dragState?.effect).toBe('copy');
+    transfer.types = ['Files'];
+    transfer.effectAllowed = allowed;
+    await act(async () => event(row('folder'), 'dragover'));
+    expect(transfer.dropEffect).toBe('copy');
+    expect(useFileStore.getState().dragState?.effect).toBe('copy');
+    expect(row('folder').classList.contains('file-drop-target')).toBe(true);
+    await act(async () => event(row('folder'), 'drop'));
+    expect(bulk).toHaveBeenCalledOnce();
+    expect(bulk).toHaveBeenCalledWith(['C:/work/a'], 'C:/work/folder', 'copy', 'p');
+    expect(useFileStore.getState().dragState).toBeNull();
+  });
+
+  it.each(['ctrlKey', 'shiftKey'])('copies a multi-selection even with %s held', async (modifier) => {
     await act(async () => useFileStore.setState(s => ({ panes: { ...s.panes, p: { ...s.panes.p, selectedPaths: new Set(['C:/work/a', 'C:/work/b']) } } })));
-    await act(async () => event(row('a'), 'dragstart', { altKey: true }));
-    expect(nativeDrag).not.toHaveBeenCalled();
-    await act(async () => event(row('folder'), 'dragover', { altKey: true, ctrlKey: true }));
-    await act(async () => event(row('folder'), 'drop', { altKey: true, ctrlKey: true }));
-    expect(transfer.effectAllowed).toBe('move');
-    expect(transfer.dropEffect).toBe('move');
-    expect(bulk).toHaveBeenCalledWith(['C:/work/a', 'C:/work/b'], 'C:/work/folder', 'move', 'p');
+    await act(async () => event(row('a'), 'dragstart'));
+    expect(nativeDrag).toHaveBeenCalledWith(['C:/work/a', 'C:/work/b']);
+    transfer.effectAllowed = 'copyLink';
+    await act(async () => event(row('folder'), 'dragover', { [modifier]: true }));
+    await act(async () => event(row('folder'), 'drop', { [modifier]: true }));
+    expect(transfer.dropEffect).toBe('copy');
+    expect(bulk).toHaveBeenCalledWith(['C:/work/a', 'C:/work/b'], 'C:/work/folder', 'copy', 'p');
   });
 
   it('does nothing when an internal drag is released in the same directory', async () => {
     await act(async () => useFileStore.setState(s => ({ panes: { ...s.panes, p: { ...s.panes.p, currentPath: 'c:\\WORK\\' } } })));
-    await act(async () => event(row('a'), 'dragstart', { altKey: true, ctrlKey: true }));
-    await act(async () => event(row('a'), 'dragover', { altKey: true, ctrlKey: true }));
-    await act(async () => event(row('a'), 'drop', { altKey: true, ctrlKey: true }));
+    await act(async () => event(row('a'), 'dragstart', { ctrlKey: true }));
+    await act(async () => event(row('a'), 'dragover', { ctrlKey: true }));
+    await act(async () => event(row('a'), 'drop', { ctrlKey: true }));
     expect(bulk).not.toHaveBeenCalled();
     expect(useFileStore.getState().dragState).toBeNull();
   });
@@ -95,12 +137,15 @@ describe('file drag', () => {
     await act(async () => useFileStore.setState(s => ({ panes: { ...s.panes, p: { ...s.panes.p, viewMode: 'grid', selectedPaths: new Set(['C:/work/a']) } } })));
     await act(async () => event(row('b'), 'mousedown'));
     expect([...useFileStore.getState().panes.p.selectedPaths]).toEqual(['C:/work/a']);
-    await act(async () => event(row('b'), 'dragstart', { altKey: true }));
+    await act(async () => event(row('b'), 'dragstart'));
     expect(useFileStore.getState().dragState?.paths).toEqual(['C:/work/b']);
   });
 
   it('copies an external file to the folder under the pointer', async () => {
     transfer.types = ['Files']; transfer.files = [new File(['x'], 'external')];
+    transfer.effectAllowed = 'copyLink';
+    await act(async () => event(row('folder'), 'dragover'));
+    expect(transfer.dropEffect).toBe('copy');
     await act(async () => event(row('folder'), 'drop'));
     expect(bulk).toHaveBeenCalledWith(['C:/external'], 'C:/work/folder', 'copy', 'p');
   });
@@ -119,6 +164,26 @@ describe('file drag', () => {
     await act(async () => useFileStore.setState(s => ({ panes: { ...s.panes, p: { ...s.panes.p, selectedPaths: new Set(['C:/work/a', 'C:/work/b']) } } })));
     await act(async () => event(row('b'), 'dragstart'));
     expect(nativeDrag).toHaveBeenCalledWith(['C:/work/b', 'C:/work/a']);
+  });
+
+  it('does not start a copy on cancellation or let a late reply cancel the next drag', async () => {
+    let finish!: () => void;
+    nativeDrag.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ ok: true, data: undefined });
+    }));
+    await act(async () => event(row('a'), 'dragstart'));
+    await act(async () => event(row('folder'), 'dragover'));
+    await act(async () => event(row('b'), 'dragstart'));
+    await act(async () => finish());
+    expect(useFileStore.getState().dragState?.paths).toEqual(['C:/work/b']);
+    expect(bulk).not.toHaveBeenCalled();
+  });
+
+  it('ignores a plain drop onto the dragged directory itself', async () => {
+    await act(async () => event(row('folder'), 'dragstart'));
+    await act(async () => event(row('folder'), 'drop'));
+    expect(bulk).not.toHaveBeenCalled();
+    expect(useFileStore.getState().dragState).toBeNull();
   });
 
   it('prepares the hovered and pressed file icon before a drag', async () => {

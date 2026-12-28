@@ -75,6 +75,7 @@ export const IpcChannels = {
   // 渲染端在 dragstart 中立即发送请求，拖拽结束或失败后返回结果。
   FS_START_DRAG: 'fs:start-drag',
   FS_START_DRAG_RESULT: 'fs:start-drag-result',
+  FS_PEER_DRAG: 'fs:peer-drag',
   FS_PREPARE_DRAG_ICON: 'fs:prepare-drag-icon',
 
   // 标签

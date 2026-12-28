@@ -2,9 +2,10 @@
  * 面包屑导航
  * P3: 每个路径段作为拖放目标
  */
-import { useLayoutEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronRight, FolderOpen, HardDrive } from 'lucide-react';
 import { FolderGlyph } from './FileGlyph';
+import { dragOverDirectory, dropIntoDirectory, leaveDirectory } from '../features/file-list/file-drag';
 import './Breadcrumb.css';
 import { useFileStore } from '../stores/file-store';
 import type { BreadcrumbSegment } from '../stores/file-store';
@@ -19,9 +20,6 @@ export function Breadcrumb({
   onOpenPicker: () => void;
 }) {
   const dragState = useFileStore((s) => s.dragState);
-  const setDragTarget = useFileStore((s) => s.setDragTarget);
-  const endDrag = useFileStore((s) => s.endDrag);
-  const performBulk = useFileStore((s) => s.performBulk);
 
   const pathRef = useRef<HTMLDivElement>(null);
   const currentPath = segments.at(-1)?.path;
@@ -35,27 +33,6 @@ export function Breadcrumb({
     observer.observe(path);
     return () => observer.disconnect();
   }, [currentPath]);
-
-  const handleSegDragOver = (e: ReactDragEvent<HTMLButtonElement>, targetPath: string) => {
-    if (!dragState) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const effect = 'move';
-    e.dataTransfer.dropEffect = effect;
-    setDragTarget(targetPath, 'breadcrumb', effect);
-  };
-
-  const handleSegDrop = async (e: ReactDragEvent<HTMLButtonElement>, targetPath: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const state = useFileStore.getState().dragState;
-    if (!state) {
-      endDrag();
-      return;
-    }
-    await performBulk(state.paths, targetPath, 'move', state.sourcePaneId);
-    endDrag();
-  };
 
   // 双击 .breadcrumb-path 空白处 → 复制当前文件夹路径
   // e.target === e.currentTarget 避开 segment 按钮和 › 分隔符
@@ -100,12 +77,9 @@ export function Breadcrumb({
                 <button
                   className={`breadcrumb-segment ${isOver ? 'drag-over' : ''}`}
                   onClick={() => onNavigate(seg.path)}
-                  onDragOver={(e) => handleSegDragOver(e, seg.path)}
-                  onDragLeave={() =>
-                    setDragTarget(null, null, dragState?.effect ?? 'move')
-                  }
-                  onDrop={(e) => void handleSegDrop(e, seg.path)}
-                  title={seg.path}
+                  onDragOver={e => dragOverDirectory(e, seg.path, 'breadcrumb')}
+                  onDragLeave={leaveDirectory}
+                  onDrop={e => void dropIntoDirectory(e, seg.path)}
                 >
                   {i === 0 ? <HardDrive size={14} /> : <FolderGlyph size={15} />}
                   <span>{seg.name}</span>

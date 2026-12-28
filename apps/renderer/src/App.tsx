@@ -390,6 +390,11 @@ export function App() {
       const file = useFileStore.getState();
       for (const paneId of Object.keys(file.panes)) void file.refresh(paneId);
     });
+    const offPeerDrag = window.tabula.events.on<string[] | null>(IpcChannels.FS_PEER_DRAG, paths => {
+      const file = useFileStore.getState();
+      if (paths) file.startDrag(paths, null);
+      else if (file.dragState?.sourcePaneId === null) file.endDrag();
+    });
 
     return () => {
       window.removeEventListener('tabula:new-folder', onNewFolder);
@@ -400,6 +405,7 @@ export function App() {
       offRunCommand();
       offArchiveUpdate();
       offFileChange();
+      offPeerDrag();
     };
   }, []);
 

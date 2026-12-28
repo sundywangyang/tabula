@@ -361,7 +361,23 @@ export function registerIpcHandlers(ctx: IpcContext) {
     const previewIcon = fallbackIcon.isEmpty() && first ? nativeImage.createFromPath(first) : fallbackIcon;
     const icon = systemIcon && !systemIcon.isEmpty() ? systemIcon : previewIcon;
     const result = handleStartDrag(paths, {
-      startDrag: (item) => e.sender.startDrag(item),
+      startDrag: (item) => {
+        // Other Tabula windows receive the same native Files payload as an
+        // external drop. Share only validated sources for the duration of the drag.
+        const peers = ctx.windowManager.getAllWindows()
+          .filter(window => !window.isDestroyed() && window !== win);
+        const notify = (sources: string[] | null) => {
+          for (const peer of peers) {
+            if (!peer.isDestroyed()) peer.webContents.send(IpcChannels.FS_PEER_DRAG, sources);
+          }
+        };
+        try {
+          notify(item.files ?? [item.file]);
+          e.sender.startDrag(item);
+        } finally {
+          notify(null);
+        }
+      },
       createImage: (p) => nativeImage.createFromPath(p),
       fallbackIconPath: fallbackIconPath ?? '',
       dragIcon: icon.isEmpty() ? undefined : fitDragIcon(icon),

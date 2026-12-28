@@ -14,6 +14,28 @@
 }
 
 
+.file-copy-hint {
+  position: fixed;
+  bottom: calc(var(--statusbar-h) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 70vw;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.file-copy-hint svg { color: var(--accent); }
+.file-copy-hint strong { overflow: hidden; text-overflow: ellipsis; }
+
 .status-left,
 .status-right {
   display: flex;

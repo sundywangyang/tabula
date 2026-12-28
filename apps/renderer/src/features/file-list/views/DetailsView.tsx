@@ -9,6 +9,7 @@ import {
   buildGroupedRows,
   computeOverlayStyle,
   displayName,
+  FILE_DRAG_HINT,
   formatSize,
   formatDate,
   type FileViewProps,
@@ -159,7 +160,7 @@ const DetailsRow = memo(function DetailsRow({
     <div
       style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${top}px)`, height }}
       className={`file-list-row ${dropTarget ? 'file-drop-target' : ''} ${selected ? 'selected' : ''} ${cursor ? 'cursor' : ''}`}
-      title="普通拖动可拖出应用；按住 Alt 拖动到应用内移动"
+      title={FILE_DRAG_HINT}
       onClick={(e) => onClick(entry, e)}
       onDoubleClick={() => onDoubleClick(entry)}
       draggable={!renaming}
@@ -183,7 +184,7 @@ const DetailsRow = memo(function DetailsRow({
             onCancel={onRenameCancel}
           />
         ) : (
-          <span className="row-name" title={`${entry.path}\n普通拖动可拖出应用；按住 Alt 拖动到应用内移动`}>
+          <span className="row-name" title={`${entry.path}\n${FILE_DRAG_HINT}`}>
             {displayName(entry, showExtensions)}
           </span>
         )}

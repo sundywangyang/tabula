@@ -3,6 +3,8 @@ import type { FsEntry } from '@tabula/bridge';
 import type { GroupByMode } from '../../../stores/file/types';
 import { buildViewRows } from '../view-layout';
 
+export const FILE_DRAG_HINT = '直接拖到目录或其他应用即可复制，保留原文件';
+
 // =================== 详情视图 ===================
 
 /** G007: 视图内一行可能是 header 或 entry */

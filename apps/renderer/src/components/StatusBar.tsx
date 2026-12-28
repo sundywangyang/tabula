@@ -9,10 +9,27 @@
 import './StatusBar.css';
 import type { SortField } from '../stores/file-store';
 import { useFileStore } from '../stores/file-store';
+import { basename } from '../stores/file/paths';
+import { copyBlockReason } from '../features/file-list/file-drag';
 import { useLayoutStore } from '../stores/layout-store';
 import { ThemeToggle } from './ThemeToggle';
 import { TransferPanel } from './TransferPanel';
 import { Copy, Scissors, Search, LoaderCircle, X } from 'lucide-react';
+
+function FileCopyHint() {
+  const drag = useFileStore(s => s.dragState);
+  if (!drag?.targetPath) return null;
+  const reason = copyBlockReason(drag.paths, drag.targetPath);
+  return (
+    <div className="file-copy-hint" role="status">
+      {reason ?? <>
+        <Copy size={16} aria-hidden />
+        复制 {drag.paths.length} 项到
+        <strong>{basename(drag.targetPath) || drag.targetPath}</strong>
+      </>}
+    </div>
+  );
+}
 
 const SORT_LABELS: Record<SortField, string> = {
   name: '名称',
@@ -46,6 +63,7 @@ export function StatusBar({
   const clearSearch = useFileStore((s) => s.clearSearch);
   return (
     <div className="status-bar">
+      <FileCopyHint />
       <div className="status-left">
         <span className="status-item">
           {count} 项{selectedCount > 0 ? <strong className="status-selected"> · 已选 {selectedCount}</strong> : null}

@@ -14,6 +14,7 @@ import { HOME, openHome } from '../features/library/library';
 import { Organizer } from '../features/organizer/Organizer';
 import { SidebarSection, type SectionState } from './SidebarSection';
 import { SidebarTree } from './SidebarTree';
+import { dragOverDirectory, dropIntoDirectory, leaveDirectory } from '../features/file-list/file-drag';
 import './Sidebar.css';
 
 type Places = Awaited<ReturnType<TabulaAPI['platform']['specialPaths']>>;
@@ -127,7 +128,6 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
   onSettingsOpen?: () => void;
 }) {
   const dragState = useFileStore(s => s.dragState);
-  const setDragTarget = useFileStore(s => s.setDragTarget);
   const favorites = useFavoritesStore(s => s.favorites);
   const history = useFavoritesStore(s => s.history);
   const [drives, setDrives] = useState<DriveInfo[]>();
@@ -184,26 +184,12 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
     return { expanded, onToggle: () => expand(id, !expanded) };
   }
 
-  const handleDragOver = (event: ReactDragEvent<HTMLElement>, path: string) => {
-    if (!dragState || !path) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'move';
-    setDragTarget(path, 'sidebar', 'move');
-  };
-  const leave = () => setDragTarget(null, null, dragState?.effect ?? 'move');
-  const drop = async (event: ReactDragEvent<HTMLElement>, path: string) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const { dragState: state, performBulk, endDrag } = useFileStore.getState();
-    try {
-      if (state && path) await performBulk(state.paths, path, 'move', state.sourcePaneId);
-    } finally { endDrag(); }
-  };
+  const handleDragOver = (event: ReactDragEvent<HTMLElement>, path: string) =>
+    dragOverDirectory(event, path, 'sidebar');
   const target = (path: string) => ({
     onDragOver: (e: ReactDragEvent<HTMLElement>) => handleDragOver(e, path),
-    onDragLeave: leave,
-    onDrop: (e: ReactDragEvent<HTMLElement>) => void drop(e, path),
+    onDragLeave: leaveDirectory,
+    onDrop: (e: ReactDragEvent<HTMLElement>) => void dropIntoDirectory(e, path),
   });
   const row = (active: boolean, path?: string) => ({
     className: `sidebar-item${active ? ' active' : ''}${path && path === dropTarget ? ' drag-over' : ''}`,
@@ -274,7 +260,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
         )}
         {favorites.map(f => (
           <SidebarTree key={f.id} path={f.path} currentPath={currentPath} onOpenPath={onOpenPath}
-            onDragOver={handleDragOver} onDrop={drop} onDragLeave={leave} dropTarget={dropTarget}
+            onDragOver={handleDragOver} onDrop={dropIntoDirectory} onDragLeave={leaveDirectory} dropTarget={dropTarget}
             renderRow={toggle => (
               <div {...row(!!favorite && favorite.id === f.id, f.path)} {...target(f.path)} title={f.path}
                 onContextMenu={e => context(e, 'favorite', f.path)}>

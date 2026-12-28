@@ -16,7 +16,7 @@ let root: Root;
 let container: HTMLDivElement;
 
 function sendDrag(target: Element, type: string, transfer: { dropEffect: string }) {
-  const event = new MouseEvent(type, { bubbles: true, cancelable: true, altKey: true, ctrlKey: true });
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true });
   Object.defineProperty(event, 'dataTransfer', { value: transfer });
   target.dispatchEvent(event);
 }
@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 
 describe('internal file drop targets', () => {
-  it.each(['breadcrumb', 'sidebar', 'tab'] as const)('%s moves files even with Ctrl held', async (kind) => {
+  it.each(['breadcrumb', 'sidebar', 'tab'] as const)('%s copies a native file drag without modifiers', async (kind) => {
     await act(async () => {
       if (kind === 'breadcrumb') root.render(<Breadcrumb segments={[{ name: 'Target', path: 'C:/target' }]} onNavigate={() => {}} onOpenPicker={() => {}} />);
       if (kind === 'sidebar') root.render(<Sidebar currentPath="C:/source" onOpenPath={() => {}} />);
@@ -42,11 +42,12 @@ describe('internal file drop targets', () => {
     const target = kind === 'breadcrumb' ? container.querySelector('.breadcrumb-segment') :
       kind === 'sidebar' ? container.querySelector('.sidebar-item[title="C:/target"]') : container.querySelector('[data-tab-index="0"]');
     expect(target).not.toBeNull();
-    const transfer = { dropEffect: '' };
+    const transfer = { dropEffect: '', effectAllowed: 'copyLink', types: ['Files'] };
     await act(async () => sendDrag(target!, 'dragover', transfer));
-    expect(transfer.dropEffect).toBe('move');
+    expect(transfer.dropEffect).toBe('copy');
+    expect(useFileStore.getState().dragState?.effect).toBe('copy');
     await act(async () => sendDrag(target!, 'drop', transfer));
     expect(bulk).toHaveBeenCalledOnce();
-    expect(bulk).toHaveBeenCalledWith(['C:/source/a.txt'], 'C:/target', 'move', 'p');
+    expect(bulk).toHaveBeenCalledWith(['C:/source/a.txt'], 'C:/target', 'copy', 'p');
   });
 });
