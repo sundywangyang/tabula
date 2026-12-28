@@ -86,10 +86,14 @@ export default defineConfig({
         // Prevent @tabula/* workspace packages from being externalized —
         // they are TypeScript source and must be bundled so esbuild processes them
         external: [/^pdfjs-dist(?:\/|$)/],
-        // Keep CommonJS helpers in the entry bundle. Bundled conf clears the entry's
-        // require cache; a lazy chunk importing helpers from that entry would run
-        // Electron initialization again. Native external PDF.js imports stay lazy.
-        output: { inlineDynamicImports: true },
+        // Keep the CommonJS interop runtime separate. A lazy reader importing
+        // helpers from the app entry could re-run Electron startup after conf
+        // clears the main module cache.
+        output: {
+          manualChunks(id) {
+            if (id === '\0commonjsHelpers.js') return 'commonjs-helpers';
+          },
+        },
       },
     },
   },

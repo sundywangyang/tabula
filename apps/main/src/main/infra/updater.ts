@@ -15,7 +15,7 @@
  * 用 forceDevUpdateConfig=false 兜底。验证脚本可以打 tag 触发。
  */
 import { app, BrowserWindow } from 'electron';
-import { autoUpdater, type ProgressInfo, type UpdateInfo as BuilderUpdateInfo } from 'electron-updater';
+import type { ProgressInfo, UpdateInfo as BuilderUpdateInfo } from 'electron-updater';
 import { IpcChannels } from '@tabula/bridge';
 import type { UpdateChannelState, UpdateInfo, UpdateStatus } from '@tabula/bridge';
 import { mainLogger } from './logger';
@@ -28,7 +28,8 @@ let state: UpdateChannelState = 'idle';
 let availableInfo: UpdateInfo | null = null;
 let progress = 0;
 let lastError: string | null = null;
-let started = false;
+type Updater = typeof import('electron-updater')['autoUpdater'];
+let client: Updater | undefined;
 
 function snapshot(): UpdateStatus {
   return {
@@ -72,7 +73,7 @@ function push() {
 
 // =================== 事件桥接 ===================
 
-function installAutoUpdaterHooks() {
+function installAutoUpdaterHooks(autoUpdater: Updater) {
   autoUpdater.on('checking-for-update', () => {
     log.info('[updater] checking-for-update');
     setState('checking');
@@ -145,9 +146,15 @@ function broadcast(channel: string, payload: unknown) {
 
 // =================== 对外 API ===================
 
-export function initUpdater(): void {
-  if (started) return;
-  started = true;
+// Status queries do not need the updater or its network and archive modules.
+export async function initUpdater(): Promise<void> {
+  if (client) return;
+  if (!app.isPackaged) {
+    setState('disabled');
+    return;
+  }
+  const { autoUpdater } = await import('electron-updater');
+  if (client) return; // concurrent first use shares the same module and hooks
 
   // 让 electron-updater 用我们的 logger
   try {
@@ -165,13 +172,8 @@ export function initUpdater(): void {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
 
-  installAutoUpdaterHooks();
-
-  if (!app.isPackaged) {
-    log.info('[updater] dev mode — auto-update disabled');
-    setState('disabled');
-    return;
-  }
+  installAutoUpdaterHooks(autoUpdater);
+  client = autoUpdater;
   log.info(`[updater] initialized, currentVersion=${app.getVersion()}`);
 }
 
@@ -180,7 +182,6 @@ export function getStatus(): UpdateStatus {
 }
 
 export async function checkForUpdates(): Promise<UpdateStatus> {
-  if (!started) initUpdater();
   if (state === 'disabled') return snapshot();
   if (state === 'checking') return snapshot();
 
@@ -193,7 +194,8 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
 
   setState('checking');
   try {
-    await autoUpdater.checkForUpdates();
+    await initUpdater();
+    await client!.checkForUpdates();
   } catch (err) {
     log.error(`[updater] checkForUpdates failed: ${(err as Error).message}`);
     setState('error', null, (err as Error).message);
@@ -202,18 +204,17 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
 }
 
 export async function downloadUpdate(): Promise<UpdateStatus> {
-  if (!started) initUpdater();
-  if (state !== 'available' && state !== 'not-available') {
-    log.warn(`[updater] downloadUpdate ignored, state=${state}`);
-    return snapshot();
-  }
   if (!app.isPackaged) {
     setState('disabled');
     return snapshot();
   }
+  if (!client || (state !== 'available' && state !== 'not-available')) {
+    log.warn(`[updater] downloadUpdate ignored, state=${state}`);
+    return snapshot();
+  }
   setState('downloading');
   try {
-    await autoUpdater.downloadUpdate();
+    await client.downloadUpdate();
   } catch (err) {
     log.error(`[updater] downloadUpdate failed: ${(err as Error).message}`);
     setState('error', null, (err as Error).message);
@@ -222,7 +223,7 @@ export async function downloadUpdate(): Promise<UpdateStatus> {
 }
 
 export function installUpdate(): void {
-  if (state !== 'downloaded') {
+  if (!client || state !== 'downloaded') {
     log.warn(`[updater] installUpdate ignored, state=${state}`);
     return;
   }
@@ -233,5 +234,5 @@ export function installUpdate(): void {
   log.info('[updater] quitAndInstall');
   setState('installing');
   // isSilent=false(让用户看到安装进度),isForceRunAfter=true(装完启动新版本)
-  autoUpdater.quitAndInstall(false, true);
+  client.quitAndInstall(false, true);
 }

@@ -1,5 +1,4 @@
 import { promises as fs } from 'node:fs';
-import rtfToHtml from '@iarna/rtf-to-html';
 import type { Result } from '@tabula/bridge';
 import { mapError, ok } from './result';
 
@@ -13,6 +12,7 @@ export async function readRtf(path: string): Promise<Result<string>> {
     if (end < 0) throw new Error('RTF 文档不完整');
     // rtf-parser only emits completed paragraphs. Flush the last one before closing the document.
     const normalized = `${text.slice(0, end)}\\par ${text.slice(end)}`;
+    const { default: rtfToHtml } = await import('@iarna/rtf-to-html');
     const html = await new Promise<string>((resolve, reject) => {
       rtfToHtml.fromString(normalized, (error, result) => {
         if (error) reject(error);
