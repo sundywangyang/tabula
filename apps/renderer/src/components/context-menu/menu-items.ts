@@ -4,9 +4,13 @@ import {
   Archive, ArrowRightLeft, Calculator, ChartNoAxesCombined, ClipboardPaste,
   Copy, ExternalLink, FilePenLine, Files, FileText, Folder, FolderOpen,
   Hash, Info, Link2, LockKeyhole, LockKeyholeOpen, PackageOpen, PanelsTopLeft,
-  Pencil, RefreshCw, Scissors, Send, Star, Tags, Trash2, X, Zap, type LucideIcon,
+  Pencil, RefreshCw, Scissors, Send, Star, Tags, Trash2, Shredder, X, Zap, type LucideIcon,
 } from 'lucide-react';
 import type { MenuItem } from './types';
+import { requestMenuDelete } from '../../stores/file/deletion';
+import { useKeymapStore } from '../../stores/keymap-store';
+import { shortcutLabel } from '../../shortcut-label';
+import { getCachedPlatform } from '../../platform-cache';
 import { useFileStore, makeFolderTab } from '../../stores/file-store';
 import { sendAcross } from '../AcrossPanes';
 import { togglePin } from '../../features/library/library';
@@ -594,24 +598,21 @@ export function buildMenuItems(args: {
 
     items.push({ label: '', divider: true });
 
-    // 10. 删除 (顶层,高频独立)
-    items.push({
-      label: '删除',
-      icon: menuIcon(Trash2),
-      shortcut: 'Delete',
-      danger: true,
-      disabled: !hasSelection,
-      action: () => {
-        if (selectedPaths.size > 0) {
-          window.dispatchEvent(
-            new CustomEvent('tabula:confirm-delete', {
-              detail: { paneId, paths: Array.from(selectedPaths) },
-            }),
-          );
-        }
-        hideGlobalMenu();
-      },
-    });
+    const { bindings } = useKeymapStore.getState();
+    for (const permanent of [false, true]) {
+      const command = permanent ? 'file.delete-permanent' : 'file.delete';
+      items.push({
+        label: permanent ? '永久删除' : '移到回收站',
+        icon: menuIcon(permanent ? Shredder : Trash2),
+        shortcut: shortcutLabel(bindings.get(command), getCachedPlatform()) ?? undefined,
+        danger: true,
+        disabled: !hasSelection,
+        action: () => {
+          hideGlobalMenu();
+          requestMenuDelete(paneId, selectedPaths, permanent);
+        },
+      });
+    }
 
     items.push({ label: '', divider: true });
 

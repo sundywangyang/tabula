@@ -19,6 +19,7 @@
  */
 import type { LayoutNode, KeyCombo } from '@tabula/bridge';
 import { useFileStore } from './stores/file-store';
+import { inRecycleBin, requestDeletion } from './stores/file/deletion';
 import { useLayoutStore } from './stores/layout-store';
 import { useThemeStore, type ThemeMode } from './stores/theme-store';
 import { useSettingsStore } from './stores/settings-store';
@@ -145,7 +146,9 @@ export function runCommandById(commandId: string): boolean {
     }
     // ============ 文件 ============
     case 'file.refresh': {
-      void file.refresh(activePaneId);
+      if (inRecycleBin(activePaneId)) {
+        if (!file.trashLoading) void file.loadTrash();
+      } else void file.refresh(activePaneId);
       return true;
     }
     case 'file.open': {
@@ -167,18 +170,8 @@ export function runCommandById(commandId: string): boolean {
       return true;
     }
     case 'file.delete':
-    case 'file.delete-permanent': {
-      const data = file.panes[activePaneId];
-      const selected = data?.selectedPaths ?? new Set<string>();
-      if (selected.size === 0) {
-        showToast('未选中任何项', 'warn');
-        return false;
-      }
-      const snapshot = { paneId: activePaneId, paths: Array.from(selected) };
-      if (commandId === 'file.delete') dialogs.setConfirmDelete(snapshot);
-      else dialogs.setConfirmPermanentDelete(snapshot);
-      return true;
-    }
+    case 'file.delete-permanent':
+      return requestDeletion(activePaneId, commandId === 'file.delete-permanent');
     case 'file.rename': {
       const data = file.panes[activePaneId];
       const selected = data?.selectedPaths ?? new Set<string>();
@@ -256,7 +249,8 @@ export function runCommandById(commandId: string): boolean {
       return true;
     }
     case 'file.select-all': {
-      file.selectAll(activePaneId);
+      if (inRecycleBin(activePaneId)) file.trashSelectAll();
+      else file.selectAll(activePaneId);
       return true;
     }
     case 'file.invert-selection': {

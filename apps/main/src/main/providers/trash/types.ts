@@ -7,14 +7,14 @@
  *
  * 工厂按 process.platform 选实现, 调用方拿 TrashProvider 接口就能 list/restore/empty.
  */
-import type { FsErrorCode, Result, TrashListResult } from '@tabula/bridge';
+import type { FsErrorCode, Result, TrashEmptyResult, TrashListResult, TrashRestoreResult } from '@tabula/bridge';
 
 export interface TrashProvider {
   list(): Promise<Result<TrashListResult>>;
   /** 把 itemPath 标识的回收站项目恢复到 originalPath(可选) */
-  restore(itemPath: string, originalPath?: string): Promise<Result<void>>;
+  restore(itemPath: string, originalPath?: string): Promise<TrashRestoreResult>;
   /** 清空整个回收站 */
-  empty(): Promise<Result<void>>;
+  empty(): Promise<TrashEmptyResult>;
 }
 
 /**
@@ -29,6 +29,8 @@ export function toFsErrorCode(code: string | undefined): FsErrorCode {
     case 'ENOTDIR': return 'ENOTDIR';
     case 'EISDIR': return 'EISDIR';
     case 'EBUSY': return 'EBUSY';
+    case 'ABORT_ERR': return 'ABORT_ERR';
+    case 'EPERM': return 'EACCES';
     default: return 'UNKNOWN';
   }
 }

@@ -26,6 +26,20 @@
   -webkit-app-region: drag;
 }
 
+.trash-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 13px;
+  color: var(--fg-primary);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.trash-notice svg { flex-shrink: 0; color: var(--danger); }
+.trash-notice span { flex: 1; overflow-wrap: anywhere; user-select: text; }
+.trash-notice .trash-retry-btn { margin: 0; flex-shrink: 0; }
+
 .trash-title {
   font-size: 16px;
   font-weight: 650;
@@ -73,6 +87,7 @@
 
 .trash-header .col-name { flex: 1; min-width: 120px; }
 .trash-header .col-size { width: 80px; text-align: right; }
+.trash-header .col-size.sort-header { justify-content: flex-end; }
 .trash-header .col-mtime { width: 140px; }
 .trash-header .col-orig-path { flex: 1; min-width: 100px; }
 
@@ -128,6 +143,8 @@
   font-size: 12px;
   color: var(--fg-tertiary);
 }
+
+.trash-header .col-mtime, .trash-row .col-mtime { margin-left: 10px; }
 
 .trash-row .col-orig-path {
   flex: 1;

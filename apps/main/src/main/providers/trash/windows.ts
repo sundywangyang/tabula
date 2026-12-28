@@ -1,21 +1,10 @@
-/**
- * Windows 回收站按当前用户的索引、Shell 枚举、PowerShell 的顺序尝试读取。
- * 恢复和清空仍由原有 Shell 流程处理。
- */
-import { execFile } from 'node:child_process';
+/** Windows uses a fresh, complete snapshot for each read and after every clear. */
 import { win32 } from 'node:path';
-import { promisify } from 'node:util';
-import type { Result, TrashEntry, TrashListResult } from '@tabula/bridge';
+import type { Result, TrashEntry, TrashListResult, TrashEmptyResult } from '@tabula/bridge';
 import type { TrashProvider } from './types';
 import { toFsErrorCode } from './types';
 import { enumerateNativeTrash, enumerateShellTrash, enumerateRecycleBin } from './windows-list';
-
-const execFileAsync = promisify(execFile);
-
-/** 把多行 PowerShell 命令拼成单行 -Command 字符串 (转义内部双引号) */
-function psInline(script: string): string {
-  return script.replace(/"/g, '\\"');
-}
+import { clearWindowsDrive, restoreWindowsItem } from './windows-operations';
 
 function appendBatch(entries: TrashEntry[], line: string) {
   let batch: unknown;
@@ -62,6 +51,10 @@ async function readEntries(read: Reader): Promise<TrashEntry[]> {
   return entries;
 }
 
+function driveOf(item: TrashEntry) {
+  return /^([a-z]):\\/i.exec(item.itemPath)?.[1].toUpperCase();
+}
+
 export class WindowsTrashProvider implements TrashProvider {
   private readonly readers: Reader[];
 
@@ -86,56 +79,48 @@ export class WindowsTrashProvider implements TrashProvider {
     };
   }
 
-  async restore(itemPath: string, _originalPath?: string): Promise<Result<void>> {
-    try {
-      const ps = [
-        '$s=New-Object -Com Shell.Application',
-        '$rb=$s.Namespace(0xa)',
-        '$item=$rb.ParseName("' + itemPath.replace(/"/g, '') + '")',
-        'if($item){$item.InvokeVerb($item.Verbs().Item(0).Name)}',
-        'if(-not $item){exit 1}',
-      ].join(';');
-      await execFileAsync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', psInline(ps)],
-        { encoding: 'utf-8', timeout: 30_000, windowsHide: true },
-      );
-      return { ok: true, data: undefined };
-    } catch (err) {
-      const msg = String((err as Error).message ?? '');
-      if (msg.includes('exit code 1') || (err as any).status === 1) {
-        return {
-          ok: false,
-          error: { code: 'ENOENT', message: `Item not found in recycle bin: ${itemPath}` },
-        };
-      }
-      return {
-        ok: false,
-        error: {
-          code: toFsErrorCode((err as NodeJS.ErrnoException).code),
-          message: (err as Error).message,
-        },
-      };
-    }
+  restore(itemPath: string, originalPath?: string) {
+    return restoreWindowsItem(itemPath, originalPath);
   }
 
-  async empty(): Promise<Result<void>> {
-    try {
-      const ps = 'Get-PSDrive -PSProvider FileSystem | ForEach-Object { if($_.Root){Clear-RecycleBin -DriveLetter $_.Name[0] -Force -ErrorAction SilentlyContinue} }';
-      await execFileAsync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', psInline(ps)],
-        { encoding: 'utf-8', timeout: 60_000, windowsHide: true },
-      );
-      return { ok: true, data: undefined };
-    } catch (err) {
-      return {
-        ok: false,
-        error: {
-          code: toFsErrorCode((err as NodeJS.ErrnoException).code),
-          message: (err as Error).message,
-        },
-      };
+  async empty(): Promise<TrashEmptyResult> {
+    // Only target volumes with enumerated entries, never every mapped PSDrive.
+    const before = await this.list();
+    if (!before.ok) return before;
+    const drives = new Set(before.data.entries.map(driveOf));
+    const errors = new Map<string, string>();
+    for (const drive of drives) {
+      if (!drive) {
+        errors.set('未知磁盘', '无法识别回收站位置，未执行清空');
+        continue;
+      }
+      try {
+        await clearWindowsDrive(drive);
+      } catch (err) {
+        errors.set(drive + ':', (err as Error).message || '清空失败');
+      }
     }
+
+    // A successful Shell call alone does not prove that all entries are gone.
+    const after = await this.list();
+    if (after.ok) {
+      const remaining = new Map<string, number>();
+      for (const item of after.data.entries) {
+        const drive = driveOf(item);
+        const label = drive ? drive + ':' : '未知磁盘';
+        remaining.set(label, (remaining.get(label) ?? 0) + 1);
+      }
+      for (const [label, count] of remaining) {
+        if (!errors.has(label)) errors.set(label, '仍有 ' + count + ' 项，请刷新后重试');
+      }
+    } else {
+      errors.set('无法核对清空结果', after.error.message);
+    }
+    const snapshot = after.ok ? after.data : undefined;
+    if (errors.size) {
+      const message = Array.from(errors, ([drive, reason]) => drive + ' ' + reason).join('；');
+      return { ok: false, error: { code: 'UNKNOWN', message }, snapshot };
+    }
+    return { ok: true, data: undefined, snapshot };
   }
 }

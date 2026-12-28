@@ -5,10 +5,11 @@ import {
   ArrowDownUp, ChevronLeft, ChevronRight, ChevronUp, CircleEllipsis, Clipboard, Columns2, Copy, Eye,
   FilePlus2, Filter, FolderOpen, FolderPlus, LayoutGrid, LayoutList, Link2, List,
   MapPin, PanelTop, Pencil, Plus, RotateCw, Scissors, Search,
-  Star, Terminal, Trash2, Type, Wrench,
+  Star, Terminal, Trash2, Shredder, Type, Wrench,
 } from 'lucide-react';
 import { useFileStore, type GroupByMode, type SortField, type ViewMode } from '../stores/file-store';
 import { sendAcross } from './AcrossPanes';
+import { requestMenuDelete } from '../stores/file/deletion';
 import { useUiDialogsStore } from '../stores/ui-dialogs-store';
 import { useFavoritesStore } from '../stores/favorites-store';
 import { useLayoutStore } from '../stores/layout-store';
@@ -188,7 +189,8 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
     { id: 'paste', label: '粘贴', icon: <Clipboard size={16} />, shortcut: shortcut('file.paste'), disabled: !hasClipboard, action: () => { void file.pasteToPane(paneId); } },
     { id: 'rename', label: '重命名', icon: <Pencil size={16} />, shortcut: shortcut('file.rename'), disabled: !hasSelection && !cursorPath, action: rename },
     { id: 'copy-path', label: '复制路径', icon: <Link2 size={16} />, disabled: !hasSelection && !cursorPath, action: () => { void copyPath(); } },
-    { id: 'delete', label: '移到回收站', icon: <Trash2 size={16} />, shortcut: shortcut('file.delete'), disabled: !hasSelection, danger: true, action: () => window.dispatchEvent(new CustomEvent('tabula:confirm-delete', { detail: { paneId, paths: [...selectedPaths] } })) },
+    { id: 'delete', label: '移到回收站', icon: <Trash2 size={16} />, shortcut: shortcut('file.delete'), disabled: !hasSelection, danger: true, action: () => requestMenuDelete(paneId, selectedPaths) },
+    { id: 'delete-permanent', label: '永久删除', icon: <Shredder size={16} />, shortcut: shortcut('file.delete-permanent'), disabled: !hasSelection, danger: true, action: () => requestMenuDelete(paneId, selectedPaths, true) },
     { type: 'separator', id: 'folder-separator' },
     { id: 'new', label: '新建', icon: <Plus size={16} />, children: newItems },
     pathItem,

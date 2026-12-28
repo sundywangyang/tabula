@@ -25,6 +25,7 @@ import { ConflictDialog } from './components/ConflictDialog';
 import { InputDialog } from './components/InputDialog';
 import { NewTabDialog } from './components/NewTabDialog';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { confirmDeletion, deletionMessage, requestDeletion, type DeleteRequest } from './stores/file/deletion';
 import { PropertiesPanel } from './features/file-list/PropertiesPanel';
 import { BatchRenameDialog } from './features/file-list/BatchRenameDialog';
 const FileToolsDialog = lazy(() => import('./features/tools/FileToolsDialog').then(module => ({ default: module.FileToolsDialog })));
@@ -150,13 +151,10 @@ export function App() {
   // P3
   const createFolder = useFileStore((s) => s.createFolder);
   const createFile = useFileStore((s) => s.createFile);
-  const permanentDelete = useFileStore((s) => s.permanentDelete);
 
-  // P4
-
-  // P3: 重命名/复制
-  const clipboard = useFileStore((s) => s.clipboard);
-  const targets = (confirmDeleteData ?? confirmPermanentDeleteData)?.paths;
+  // Validate folder entries separately from the Recycle Bin snapshot.
+  const deletion = confirmPermanentDeleteData ?? confirmDeleteData;
+  const targets = deletion?.bin ? undefined : deletion?.paths;
   const [checked, setChecked] = useState<{ paths: string[]; warning: string }>();
   useEffect(() => {
     if (!targets?.length) { setChecked(undefined); return; }
@@ -178,7 +176,6 @@ export function App() {
   }, [targets]);
   const checkingTargets = !!targets?.length && checked?.paths !== targets;
   const deleteWarning = checkingTargets ? '' : checked?.warning ?? '';
-  const deleteSelected = useFileStore((s) => s.deleteSelected);
   const getPanePath = useFileStore((s) => s.getPanePath);
   const showToast = useFileStore((s) => s.showToast);
 
@@ -348,8 +345,8 @@ export function App() {
       setNewFile(true, detail.paneId);
     };
     const onConfirmDelete = (e: Event) => {
-      const { paneId, paths } = (e as CustomEvent<{ paneId: string; paths: string[] }>).detail;
-      if (paths?.length) setConfirmDelete({ paneId, paths: [...paths] });
+      const { paneId, paths, permanent } = (e as CustomEvent<DeleteRequest>).detail;
+      if (paths?.length) requestDeletion(paneId, permanent === true, paths);
     };
     // P7 v1 收口:主进程 `commands:run-command` 事件回推后,统一派发到
     // 命令执行器(与 App.tsx keydown handler 走同一条路径)。
@@ -518,52 +515,28 @@ export function App() {
         }}
         onCancel={() => setNewFile(false, null)}
       />
-      <ConfirmDialog
-        open={confirmDeleteOpen}
-        title="确认删除"
-        message={
-          confirmDeleteData
-            ? `要将 ${confirmDeleteData.paths.length} 个项目移到回收站吗？\n你可以从回收站恢复这些项目。`
-            : ''
-        }
-        checking={checkingTargets}
-        warning={deleteWarning}
-        okLabel="移到回收站"
-        cancelLabel="取消"
-        danger
-        onOk={async () => {
-          setConfirmDelete(null);
-          if (confirmDeleteData) {
-            await deleteSelected(confirmDeleteData.paneId, confirmDeleteData.paths);
-          }
-        }}
-        onCancel={() => setConfirmDelete(null)}
-      />
-      {/* P3: 永久删除确认对话框 */}
-      <ConfirmDialog
-        open={confirmPermanentDeleteOpen}
-        title="确认永久删除"
-        message={
-          confirmPermanentDeleteData
-            ? `要永久删除 ${confirmPermanentDeleteData.paths.length} 个项目吗？`
-            : ''
-        }
-        checking={checkingTargets}
-        warning={['永久删除后无法恢复这些项目。', deleteWarning].filter(Boolean).join(' ')}
-        okLabel="永久删除"
-        cancelLabel="取消"
-        danger
-        onOk={async () => {
-          setConfirmPermanentDelete(null);
-          if (confirmPermanentDeleteData) {
-            await permanentDelete(
-              confirmPermanentDeleteData.paneId,
-              confirmPermanentDeleteData.paths,
-            );
-          }
-        }}
-        onCancel={() => setConfirmPermanentDelete(null)}
-      />
+      {deletion && (
+        <ConfirmDialog
+          open={confirmDeleteOpen || confirmPermanentDeleteOpen}
+          title={confirmPermanentDeleteOpen ? '确认永久删除' : '确认删除'}
+          message={deletionMessage(deletion, confirmPermanentDeleteOpen)}
+          checking={checkingTargets}
+          warning={[
+            confirmPermanentDeleteOpen && (deletion.bin ? '删除后将无法恢复。' : '将跳过回收站，删除后无法撤销。'),
+            deleteWarning,
+          ].filter(Boolean).join(' ')}
+          okLabel={confirmPermanentDeleteOpen ? '永久删除' : '移到回收站'}
+          danger
+          defaultCancel={confirmPermanentDeleteOpen}
+          onOk={() => {
+            if (checkingTargets) return;
+            if (confirmPermanentDeleteOpen) setConfirmPermanentDelete(null);
+            else setConfirmDelete(null);
+            void confirmDeletion(deletion, confirmPermanentDeleteOpen);
+          }}
+          onCancel={() => confirmPermanentDeleteOpen ? setConfirmPermanentDelete(null) : setConfirmDelete(null)}
+        />
+      )}
       {/* P5: 设置页 — 懒加载(Suspense 兜底) */}
       {settingsOpen && (
         <Suspense fallback={null}>

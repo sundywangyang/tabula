@@ -48,7 +48,9 @@ import type {
   StartupTimings,
   Tab,
   ThumbnailResult,
+  TrashEmptyResult,
   TrashListResult,
+  TrashRestoreResult,
   UndoOperationInfo,
   UndoStackSnapshot,
   UpdateInfo,
@@ -186,9 +188,9 @@ export interface TabulaAPI {
     /** P3 v1: 列出回收站内容 */
     trashList(): Promise<Result<TrashListResult>>;
     /** P3 v1: 从回收站恢复文件 */
-    trashRestore(itemPath: string, originalPath?: string): Promise<Result<void>>;
+    trashRestore(itemPath: string, originalPath?: string): Promise<TrashRestoreResult>;
     /** P3 v1: 清空回收站 */
-    trashEmpty(): Promise<Result<void>>;
+    trashEmpty(): Promise<TrashEmptyResult>;
     /** P4 v1: 递归搜索文件(按文件名模糊匹配) */
     previewImage(path: string, original: boolean): Promise<Result<import('./types').ImagePreview>>;
     cancelImage(): Promise<void>;

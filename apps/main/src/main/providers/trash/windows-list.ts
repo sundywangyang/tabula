@@ -41,10 +41,11 @@ if ($batch.Count) {
 [Console]::WriteLine('END')
 `;
 
+// The executable sits beside the main bundle in development, outside ASAR in a package.
+export const trashHelper = join(__dirname, 'TabulaTrash.exe').replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
+
 async function* readNative(args: string[]) {
-  // The executable sits beside the main bundle in development, outside ASAR in a package.
-  const reader = join(__dirname, 'TabulaTrash.exe').replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
-  const child = spawn(reader, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(trashHelper, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
   yield* readTrashBatches(child);
 }
 

@@ -5,6 +5,7 @@ import { getCachedPlatform } from './platform-cache';
 import { useFileStore } from './stores/file-store';
 import { useKeymapStore } from './stores/keymap-store';
 import { useLayoutStore } from './stores/layout-store';
+import { inRecycleBin } from './stores/file/deletion';
 import { useUiDialogsStore } from './stores/ui-dialogs-store';
 
 function normalizeKey(key: string): string {
@@ -60,7 +61,7 @@ export function handleShortcutKeyDown(event: KeyboardEvent): void {
         ['enter', 'space', 'f2', 'delete', 'backspace'].includes(normalizeKey(event.key))) return;
   }
   // The open context menu owns Escape; let its handler close it without clearing selection.
-  if (event.key === 'Escape' && document.querySelector('.context-menu')) return;
+  if (event.key === 'Escape' && document.querySelector('.context-menu, .trash-pane .sidebar-ctxmenu')) return;
   if (isShortcutModalOpen()) return;
   const file = useFileStore.getState();
   const command = findShortcutCommand(event, useKeymapStore.getState().bindings, getCachedPlatform());
@@ -76,8 +77,11 @@ export function handleShortcutKeyDown(event: KeyboardEvent): void {
     if (file.previewState) file.closePreview();
     else {
       const paneId = useLayoutStore.getState().activePaneId;
-      file.clearSelection(paneId);
-      file.closeSearch(paneId);
+      if (inRecycleBin(paneId)) file.trashClearSelection();
+      else {
+        file.clearSelection(paneId);
+        file.closeSearch(paneId);
+      }
     }
     closeCommandPalette();
     return;
@@ -85,5 +89,7 @@ export function handleShortcutKeyDown(event: KeyboardEvent): void {
   if (!command) return;
   if (file.previewState && command !== 'preview.toggle') return;
   event.preventDefault(); event.stopPropagation();
+  if ((command === 'file.delete' || command === 'file.delete-permanent') &&
+      (event.repeat || document.querySelector('.trash-pane .sidebar-ctxmenu'))) return;
   runCommandById(command);
 }

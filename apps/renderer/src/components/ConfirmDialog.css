@@ -17,6 +17,9 @@
   flex-direction: column;
   gap: 10px;
   text-align: center;
+  overflow-wrap: anywhere;
+  max-height: 90vh;
+  overflow-y: auto;
   background: var(--bg-toolbar);
 }
 

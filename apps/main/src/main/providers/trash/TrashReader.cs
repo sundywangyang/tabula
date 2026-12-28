@@ -1,4 +1,4 @@
-// Read-only Windows x64 helper. The Shell path handles unsupported/localized layouts.
+// Windows x64 helper. Reads are the default. Only --restore can issue a Shell move.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -12,6 +12,8 @@ internal static partial class TrashReader
     private interface IShellItem
     {
         void BindToHandler(IntPtr context, ref Guid handler, ref Guid iid, out IShellFolder2 folder);
+        void GetParent();
+        void GetDisplayName(uint type, [MarshalAs(UnmanagedType.LPWStr)] out string name);
     }
 
     [ComImport, Guid("93F2F68C-1D1B-11D3-A30E-00C04F79ABD1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -78,7 +80,7 @@ internal static partial class TrashReader
         public bool isDir;
     }
 
-    private static IEnumerable<Entry> Enumerate()
+    private static IEnumerable<Entry> Enumerate(string match = null, Action<IShellFolder2, IntPtr, Entry> found = null)
     {
         const uint allItems = 0x20 | 0x40 | 0x80; // folders, non-folders and hidden
         const uint forParsing = 0x8000, folderMask = 0x20000000;
@@ -107,6 +109,7 @@ internal static partial class TrashReader
                 StrRet str;
                 bin.GetDisplayNameOf(child, forParsing, out str);
                 StrRetToStr(ref str, child, out entry.recyclePath);
+                if (match != null && !String.Equals(match, entry.recyclePath, StringComparison.OrdinalIgnoreCase)) continue;
                 uint attrs = folderMask;
                 bin.GetAttributesOf(1, ref child, ref attrs);
                 entry.isDir = (attrs & folderMask) != 0;
@@ -125,6 +128,7 @@ internal static partial class TrashReader
                 entry.size = Convert.ToInt64(size);
                 if (String.IsNullOrEmpty(entry.name) || String.IsNullOrEmpty(entry.recyclePath))
                     throw new InvalidDataException();
+                if (found != null) found(bin, child, entry);
                 yield return entry;
             }
             finally { Marshal.FreeCoTaskMem(child); }
@@ -180,7 +184,8 @@ internal static partial class TrashReader
         {
             using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 16384))
             {
-                WriteBatches(args.Length == 1 && args[0] == "--shell" ? Enumerate() : LocalEntries(LocalBins()), output);
+                if (args.Length == 3 && args[0] == "--restore") Restore(args[1], args[2], output);
+                else WriteBatches(args.Length == 1 && args[0] == "--shell" ? Enumerate() : LocalEntries(LocalBins()), output);
             }
             return 0;
         }

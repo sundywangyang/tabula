@@ -49,6 +49,25 @@ describe('configured keyboard dispatch', () => {
     expect(useFileStore.getState().toasts.filter((toast) => toast.message.startsWith('已复制'))).toHaveLength(1);
   });
 
+  it('routes Shift+Delete to a separate confirmation and respects editing, repeats and unbinding', () => {
+    const ui = () => useUiDialogsStore.getState();
+    useKeymapStore.setState({ bindings: new Map([
+      ['file.delete', combo('delete')], ['file.delete-permanent', combo('delete', { shift: true })],
+    ]) });
+    const editor = document.createElement('input');
+    target.append(editor);
+    press('Delete', { shiftKey: true }, editor);
+    press('Delete', { shiftKey: true, repeat: true });
+    expect(ui().confirmPermanentDeleteOpen).toBe(false);
+    expect(press('Delete', { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(ui().confirmPermanentDeleteData).toMatchObject({ paneId: 'p', paths: ['C:\\initial\\a.txt'] });
+    expect(ui().confirmDeleteOpen).toBe(false);
+    ui().setConfirmPermanentDelete(null);
+    useKeymapStore.setState({ bindings: new Map([['file.delete-permanent', null]]) });
+    expect(press('Delete', { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(ui().confirmPermanentDeleteOpen).toBe(false);
+  });
+
   it('unbinding Delete leaves the confirmation dialog closed', () => {
     useKeymapStore.setState({ bindings: new Map([['file.delete', null]]) });
     press('Delete');

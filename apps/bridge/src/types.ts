@@ -198,6 +198,9 @@ export interface DeleteItem {
   path: string;
   status: 'success' | 'failed' | 'skipped' | 'notRun';
   reason?: string;
+  /** Keep the recycle identifier for retry, and show the intended/verified paths separately. */
+  originalPath?: string;
+  restoredPath?: string;
 }
 export type DeleteResult = Result<void> & { items?: DeleteItem[] };
 
@@ -205,6 +208,10 @@ export interface TrashListResult {
   entries: TrashEntry[];
   total: number;
 }
+
+/** Windows returns the post-operation snapshot even after a partial failure. */
+export type TrashEmptyResult = Result<void> & { snapshot?: TrashListResult };
+export type TrashRestoreResult = Result<void | { restoredPath: string }>;
 
 /** P4 v1: 递归搜索请求参数 */
 export interface SearchRequest {

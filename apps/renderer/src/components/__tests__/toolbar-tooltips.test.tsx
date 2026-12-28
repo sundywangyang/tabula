@@ -74,6 +74,23 @@ describe('Finder toolbar', () => {
     expect(listener.mock.calls[0][0].detail).toEqual({ paneId: 'right', paths });
   });
 
+  it('shows the current permanent delete binding and preserves the target pane', async () => {
+    const listener = vi.fn();
+    window.addEventListener('tabula:confirm-delete', listener, { once: true });
+    const paths = ['C:\\right\\draft.txt'];
+    await act(async () => {
+      useKeymapStore.setState({ bindings: new Map([['file.delete-permanent', combo('delete', { shift: true })]]) });
+      useFileStore.setState(state => ({
+        panes: { ...state.panes, right: { ...state.panes.right, selectedPaths: new Set(paths) } },
+      }));
+    });
+    await click(button('更多操作'));
+    expect(item('delete-permanent').textContent).toContain('Shift+Delete');
+    await click(item('delete-permanent'));
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener.mock.calls[0][0].detail).toEqual({ paneId: 'right', paths, permanent: true });
+  });
+
   it('keeps parent navigation for the targeted pane and disables it at a drive root', async () => {
     expect(button('向上一级').disabled).toBe(false);
     await click(button('向上一级'));

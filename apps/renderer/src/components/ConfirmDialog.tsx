@@ -4,7 +4,8 @@
  * 替代 window.confirm —— 用于批量删除等危险操作确认。
  * 渲染一个简单的模态框。
  */
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { useModal } from './use-modal';
 import { Trash2, TriangleAlert } from 'lucide-react';
 import './ConfirmDialog.css';
 
@@ -16,13 +17,18 @@ export interface ConfirmDialogProps {
   okLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  defaultCancel?: boolean;
   checking?: boolean;
   onOk: () => void;
   onCancel: () => void;
 }
 
-export function ConfirmDialog({
-  open,
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  return props.open ? <OpenDialog {...props} /> : null;
+}
+
+function OpenDialog({
+  defaultCancel = false,
   title,
   message,
   warning,
@@ -34,14 +40,13 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const okRef = useRef<HTMLButtonElement>(null);
-
+  const dialog = useRef<HTMLDivElement>(null);
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  useModal(dialog, useCallback(() => cancel.current(), []));
   useEffect(() => {
-    if (open && !checking) {
-      requestAnimationFrame(() => okRef.current?.focus());
-    }
-  }, [open, checking]);
-
-  if (!open) return null;
+    if (!defaultCancel && !checking) okRef.current?.focus();
+  }, [defaultCancel, checking]);
 
   return (
     <div
@@ -50,7 +55,7 @@ export function ConfirmDialog({
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div className="ui-surface confirm-dialog" role="alertdialog" aria-modal="true" aria-label={title}>
+      <div ref={dialog} className="ui-surface confirm-dialog" role="alertdialog" aria-modal="true" aria-label={title}>
         <div className="confirm-title">
           {danger && <span className="confirm-icon">{warning ? <TriangleAlert size={28} /> : <Trash2 size={26} />}</span>}
           {title}

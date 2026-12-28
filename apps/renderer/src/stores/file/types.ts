@@ -261,6 +261,7 @@ export interface FileStore {
   trashItems: TrashEntry[];
   trashLoading: boolean;
   trashError: string | null;
+  trashNotice: string | null;
   /** 回收站选中项(itemPath 集合) */
   trashSelectedPaths: Set<string>;
 
@@ -388,7 +389,7 @@ export interface FileStore {
   emptyTrash: () => Promise<{ ok: boolean; error?: string; }>;
   trashSelectOne: (itemPath: string) => void;
   trashToggleSelect: (itemPath: string) => void;
-  trashRangeSelect: (itemPath: string) => void;
+  trashRangeSelect: (itemPath: string, ordered: readonly TrashEntry[], anchor: string | null, additive: boolean) => void;
   trashClearSelection: () => void;
   trashSelectAll: () => void;
   getTrashCount: () => number;

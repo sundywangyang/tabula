@@ -1,5 +1,7 @@
-import type { TrashEntry } from '@tabula/bridge';
-import type { FileSlice } from './types';
+import type { DeleteItem, TrashEmptyResult, TrashEntry } from '@tabula/bridge';
+import type { FileSlice, FileStore } from './types';
+import { useLayoutStore } from '../layout-store';
+import { inRecycleBin } from './deletion';
 
 type Actions =
   | 'loadTrash'
@@ -24,52 +26,85 @@ function sameTrashSnapshot(previous: TrashEntry[], next: TrashEntry[]) {
   });
 }
 
+async function readTrash() {
+  try {
+    return await window.tabula.fs.trashList();
+  } catch (err) {
+    return { ok: false as const, error: { message: String(err) } };
+  }
+}
+
+function snapshotState(previous: FileStore, result: Awaited<ReturnType<typeof readTrash>>) {
+  // Preserve the last known items on read errors. The error view blocks actions
+  // until a new snapshot is available.
+  if (!result.ok) return { trashError: '无法读取回收站 · ' + result.error.message, trashLoading: false };
+  const { trashItems, trashSelectedPaths } = previous;
+  const next = result.data.entries;
+  if (sameTrashSnapshot(trashItems, next)) return { trashLoading: false };
+  const selected = new Set<string>();
+  if (trashSelectedPaths.size) {
+    for (const item of next) if (trashSelectedPaths.has(item.itemPath)) selected.add(item.itemPath);
+  }
+  return { trashItems: next, trashSelectedPaths: selected, trashLoading: false };
+}
+
 export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
-  // ============ P3: 回收站 ============
   loadTrash: async () => {
-    set({ trashLoading: true, trashError: null });
-    const result = await window.tabula.fs.trashList().catch(error => ({ ok: false as const, error: { message: String(error) } }));
-    if (result.ok) {
-      const { trashItems, trashSelectedPaths } = get();
-      const next = result.data.entries;
-      if (sameTrashSnapshot(trashItems, next)) {
-        set({ trashLoading: false });
-      } else {
-        const selected = new Set<string>();
-        if (trashSelectedPaths.size) {
-          for (const item of next) if (trashSelectedPaths.has(item.itemPath)) selected.add(item.itemPath);
-        }
-        set({ trashItems: next, trashSelectedPaths: selected, trashLoading: false });
-      }
-    } else {
-      set({ trashItems: [], trashSelectedPaths: new Set(), trashLoading: false, trashError: '无法读取回收站 · ' + result.error.message });
-    }
+    if (get().trashLoading) return;
+    set({ trashLoading: true, trashError: null, trashNotice: null });
+    const result = await readTrash();
+    set(snapshotState(get(), result));
   },
 
   restoreTrashItems: async (itemPaths) => {
     if (!itemPaths.length) return { ok: true };
-    const items = get().trashItems;
-    const report: import('@tabula/bridge').DeleteItem[] = [];
-    let failed = 0;
-    let firstError: string | null = null;
-    for (const itemPath of itemPaths) {
-      const item = items.find((x) => x.itemPath === itemPath);
-      const res = await window.tabula.fs.trashRestore(itemPath, item?.originalPath ?? undefined);
-      report.push(res.ok ? { path: itemPath, status: 'success' } : { path: itemPath, status: 'failed', reason: res.error.message });
-      if (!res.ok) {
-        failed++;
-        firstError ??= res.error.message;
+    const state = get();
+    if (state.trashLoading || state.trashError) return { ok: false };
+    set({ trashLoading: true, trashNotice: null });
+    const items = new Map(state.trashItems.map(item => [item.itemPath, item]));
+    const report: DeleteItem[] = [];
+    for (const path of new Set(itemPaths)) {
+      const item = items.get(path);
+      const originalPath = item?.originalPath ?? undefined;
+      try {
+        if (!item) throw new Error('回收站项目已变化，请刷新后重试');
+        const res = await window.tabula.fs.trashRestore(path, originalPath);
+        report.push(res.ok
+          ? { path, originalPath, status: 'success', restoredPath: res.data?.restoredPath ?? originalPath }
+          : { path, originalPath, status: 'failed', reason: res.error.message });
+      } catch (err) {
+        report.push({ path, originalPath, status: 'failed', reason: String(err) });
       }
     }
-    if (failed || report.length > 1) set({ deletionReport: { mode: 'restore', items: report } });
-    if (failed > 0) {
-      const restored = itemPaths.length - failed;
-      const summary = restored === 0 ? `恢复失败（${failed} 项）` : `已恢复 ${restored} 项，${failed} 项失败`;
-      get().showToast(`${summary}: ${firstError}`, restored === 0 ? 'error' : 'warn', 5000);
-    } else {
-      get().showToast(`已恢复 ${itemPaths.length} 项`, 'success', 2000);
+    const snapshot = await readTrash();
+    if (snapshot.ok) {
+      const remaining = new Set(snapshot.data.entries.map(item => item.itemPath));
+      for (const item of report) {
+        if (item.status === 'success' && remaining.has(item.path)) {
+          item.status = 'failed';
+          item.reason = '项目仍在回收站中，无法确认恢复结果';
+          delete item.restoredPath;
+        }
+      }
     }
-    await get().loadTrash();
+    // Keep the rest of a batch visible when retrying a single failed row.
+    const previous = state.deletionReport;
+    const retry = report.length === 1 && previous?.mode === 'restore' &&
+      previous.items.some(item => item.path === report[0].path && item.status === 'failed');
+    const rows = retry ? previous.items.map(item => item.path === report[0].path ? report[0] : item) : report;
+    set({ ...snapshotState(get(), snapshot), deletionReport: { mode: 'restore', items: rows } });
+    const failures = report.filter(item => item.status === 'failed');
+    const failed = failures.length;
+    // The active bin already shows the per-item report. Keep the brief
+    // notification for operations that completed after a tab change.
+    if (inRecycleBin(useLayoutStore.getState().activePaneId)) return { ok: failed === 0 };
+    if (failed) {
+      const restored = report.length - failed;
+      const summary = restored === 0 ? `恢复失败（${failed} 项）` : `已恢复 ${restored} 项，${failed} 项失败`;
+      get().showToast(`${summary}: ${failures[0].reason}`, restored === 0 ? 'error' : 'warn', 5000);
+    } else {
+      get().showToast(`已恢复 ${report.length} 项`, 'success', 2000);
+    }
     return { ok: failed === 0 };
   },
 
@@ -94,13 +129,30 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
   },
 
   emptyTrash: async () => {
-    const res = await window.tabula.fs.trashEmpty();
-    if (!res.ok) {
-      get().showToast(`清空回收站失败: ${res.error.message}`, 'error', 4000);
-      return { ok: false, error: res.error.message };
+    if (get().trashLoading || get().trashError) return { ok: false };
+    set({ trashLoading: true, trashNotice: null });
+    let res: TrashEmptyResult;
+    try {
+      res = await window.tabula.fs.trashEmpty();
+    } catch (err) {
+      res = { ok: false, error: { code: 'UNKNOWN', message: String(err) } };
+    }
+    // Windows supplies its verified snapshot. Other providers and interrupted
+    // IPC calls must be followed by a new enumeration, even on failure.
+    const snapshot = res.snapshot ? { ok: true as const, data: res.snapshot } : await readTrash();
+    let error = res.ok ? '' : res.error.message || '系统未完成清空';
+    if (!snapshot.ok) {
+      error = [error, '无法核对清空结果 · ' + snapshot.error.message].filter(Boolean).join('；');
+    } else if (!error && (snapshot.data.entries.length || snapshot.data.total)) {
+      error = '回收站仍有项目，请刷新后重试';
+    }
+    const notice = error ? '清空未完成 · ' + error : null;
+    set({ ...snapshotState(get(), snapshot), trashNotice: notice, trashError: snapshot.ok ? null : notice });
+    if (notice) {
+      if (!inRecycleBin(useLayoutStore.getState().activePaneId)) get().showToast(notice, 'error', 5000);
+      return { ok: false, error };
     }
     get().showToast('回收站已清空', 'success', 2500);
-    set({ trashItems: [], trashSelectedPaths: new Set() });
     return { ok: true };
   },
 
@@ -115,13 +167,16 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
     set({ trashSelectedPaths: sel });
   },
 
-  trashRangeSelect: (itemPath) => {
-    const items = get().trashItems;
-    const endIdx = items.findIndex((x) => x.itemPath === itemPath);
-    if (endIdx < 0) return;
-    const sel = new Set(get().trashSelectedPaths);
-    for (let i = 0; i <= endIdx; i++) sel.add(items[i]!.itemPath);
-    set({ trashSelectedPaths: sel });
+  trashRangeSelect: (itemPath, ordered, anchor, additive) => {
+    // The visible order may differ from the order returned by the system.
+    const end = ordered.findIndex(item => item.itemPath === itemPath);
+    if (end < 0) return;
+    const current = get().trashSelectedPaths;
+    const index = anchor && current.has(anchor) ? ordered.findIndex(item => item.itemPath === anchor) : -1;
+    const start = index < 0 ? end : index;
+    const next = additive ? new Set(current) : new Set<string>();
+    for (let i = Math.min(start, end); i <= Math.max(start, end); i++) next.add(ordered[i].itemPath);
+    set({ trashSelectedPaths: next });
   },
 
   trashClearSelection: () => {

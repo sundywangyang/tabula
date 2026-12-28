@@ -1,8 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, parse, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WindowsTrashProvider } from '../windows';
+import { restoreWindowsItem } from '../windows-operations';
 
 const csc = join(process.env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
 const when = 1_712_345_678_000;
@@ -30,7 +31,8 @@ describe.runIf(process.platform === 'win32' && existsSync(csc))('Windows recycle
     exe = join(root, 'fixture.exe');
     const sources = resolve('apps/main/src/main/providers/trash');
     execFileSync(csc, ['/nologo', '/platform:x64', '/main:TrashFixture', '/out:' + exe,
-      join(sources, 'TrashReader.cs'), join(sources, 'TrashMetadata.cs'), join(sources, '__tests__/TrashFixture.cs')],
+      join(sources, 'TrashReader.cs'), join(sources, 'TrashMetadata.cs'), join(sources, 'TrashRestore.cs'),
+      join(sources, '__tests__/TrashFixture.cs')],
     { windowsHide: true });
   });
 
@@ -78,6 +80,22 @@ describe.runIf(process.platform === 'win32' && existsSync(csc))('Windows recycle
     expect(JSON.parse(lines[0])).toEqual([entry]);
     const provider = new WindowsTrashProvider(async () => lines[0]);
     expect(await provider.list()).toEqual({ ok: true, data: { entries: [entry], total: 1 } });
+  });
+
+  it.each([false, true])('02 · moves a real local Shell fixture, returns its final path and verifies file ID (folder=%s)', async folder => {
+    const dir = fixture();
+    const source = join(dir, "$R中文 一'二" + (folder ? '' : '.txt'));
+    const target = join(dir, "原 $名称 一'二" + (folder ? '' : '.txt'));
+    if (folder) mkdirSync(source);
+    writeFileSync(folder ? join(source, 'child.txt') : source, 'fixture');
+    const result = await restoreWindowsItem(source, target, async (itemPath, originalPath) => {
+      const move = run('move-fixture', itemPath, originalPath);
+      expect(move.code).toBe(0);
+      return move.lines[0];
+    });
+    expect(result).toEqual({ ok: true, data: { restoredPath: target } });
+    expect(existsSync(source)).toBe(false);
+    expect(readFileSync(folder ? join(target, 'child.txt') : target, 'utf8')).toBe('fixture');
   });
 
   it('completes empty, full and single-item tail batches', () => {

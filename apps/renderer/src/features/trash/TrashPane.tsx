@@ -7,11 +7,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModal } from '../../components/use-modal';
-import { useLayoutStore } from '../../stores/layout-store';
 import type { TrashEntry } from '@tabula/bridge';
 import { FileGlyph, FolderGlyph } from '../../components/FileGlyph';
 import { ChevronDown, ChevronUp, RefreshCw, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
 import { useFileStore } from '../../stores/file-store';
+import { requestDeletion } from '../../stores/file/deletion';
 import './TrashPane.css';
 
 export type TrashSortField = 'name' | 'size' | 'deletedTime';
@@ -27,13 +27,11 @@ export function TrashPane({ paneId }: Props) {
   const trashItems = useFileStore((s) => s.trashItems);
   const trashLoading = useFileStore((s) => s.trashLoading);
   const trashError = useFileStore((s) => s.trashError);
+  const trashNotice = useFileStore((s) => s.trashNotice);
   const trashSelected = useFileStore((s) => s.trashSelectedPaths);
 
   const loadTrash = useFileStore((s) => s.loadTrash);
   const restoreTrashItems = useFileStore((s) => s.restoreTrashItems);
-  const permanentDeleteItems = useFileStore((s) => s.permanentDeleteItems);
-  const trashClearSelection = useFileStore((s) => s.trashClearSelection);
-  const trashSelectAll = useFileStore((s) => s.trashSelectAll);
 
   const [sortBy, setSortBy] = useState<TrashSortField>('deletedTime');
   const [sortDir, setSortDir] = useState<TrashSortDir>('desc');
@@ -88,51 +86,14 @@ export function TrashPane({ paneId }: Props) {
     else { setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); }
   };
 
-  // 恢复
-  const handleRestore = async (itemPath: string) => {
+  const selectedCount = trashSelected.size > 1 ? ' ' + trashSelected.size + ' 项' : '';
+  // Both delete shortcuts go through the keymap. Restore is an explicit action.
+  function actOnSelection(action: 'restore' | 'delete') {
     setCtxMenu(null);
-    await restoreTrashItems([itemPath]);
-  };
-
-  // 永久删除(单条)
-  const handlePermanentDelete = async (itemPath: string) => {
-    setCtxMenu(null);
-    await permanentDeleteItems([itemPath]);
-  };
-
-  // 键盘快捷键
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (trashLoading || useLayoutStore.getState().activePaneId !== paneId || document.querySelector('[aria-modal="true"]')) return;
-      const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
-
-      if (e.key === 'Delete' && !e.shiftKey) {
-        if (trashSelected.size === 0) return;
-        e.preventDefault();
-        void permanentDeleteItems(Array.from(trashSelected));
-      }
-      if (e.shiftKey && (e.key === 'Delete' || e.key === 'Del')) {
-        if (trashSelected.size === 0) return;
-        e.preventDefault();
-        void restoreTrashItems(Array.from(trashSelected));
-      }
-      if (e.ctrlKey && (e.key === 'a' || e.key === 'A')) {
-        e.preventDefault();
-        trashSelectAll();
-      }
-      if (e.key === 'Escape') {
-        if (ctxMenu) setCtxMenu(null);
-        else trashClearSelection();
-      }
-      if (e.key === 'F5') {
-        e.preventDefault();
-        void loadTrash();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [paneId, ctxMenu, trashLoading, trashSelected, permanentDeleteItems, restoreTrashItems, loadTrash, trashSelectAll, trashClearSelection]);
+    if (!ctxMenu || !trashSelected.has(ctxMenu.itemPath)) return;
+    if (action === 'restore') void restoreTrashItems([...trashSelected]);
+    else requestDeletion(paneId, true);
+  }
 
   // 自动 focus
   useEffect(() => {
@@ -164,6 +125,11 @@ export function TrashPane({ paneId }: Props) {
 
   return (
     <div className="trash-pane" ref={containerRef} tabIndex={0} aria-busy={trashLoading}>
+      {trashNotice && <div className="trash-notice" role="alert">
+        <TriangleAlert size={15} aria-hidden />
+        <span>{trashNotice}</span>
+        <button className="trash-retry-btn" disabled={trashLoading} onClick={() => void loadTrash()}>刷新</button>
+      </div>}
       {/* 表头 */}
       <div className="trash-header">
         <SortTh field="name" label="名称" sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-name" />
@@ -176,7 +142,7 @@ export function TrashPane({ paneId }: Props) {
       {sortedItems.length === 0 ? (
         <div className="trash-empty">
           <div className="trash-empty-icon"><Trash2 size={42} strokeWidth={1.25} aria-hidden="true" /></div>
-          <div>回收站为空</div>
+          <div>{trashNotice ? '当前未列出项目，请刷新核对' : '回收站为空'}</div>
         </div>
       ) : (
         <TrashList sortedItems={sortedItems} setCtxMenu={setCtxMenu} />
@@ -191,15 +157,15 @@ export function TrashPane({ paneId }: Props) {
         >
           <button
             className="sidebar-ctxmenu-item"
-            onClick={() => handleRestore(ctxMenu.itemPath)}
+            onClick={() => actOnSelection('restore')}
           >
-            <RotateCcw size={14} aria-hidden="true" /> 恢复
+            <RotateCcw size={14} aria-hidden="true" /> 恢复{selectedCount}
           </button>
           <button
             className="sidebar-ctxmenu-item danger"
-            onClick={() => handlePermanentDelete(ctxMenu.itemPath)}
+            onClick={() => actOnSelection('delete')}
           >
-            <Trash2 size={14} aria-hidden="true" /> 永久删除
+            <Trash2 size={14} aria-hidden="true" /> 永久删除{selectedCount}
           </button>
         </div>
       )}
@@ -224,6 +190,7 @@ const TrashList = memo(function TrashList({ sortedItems, setCtxMenu }: {
   const trashRangeSelect = useFileStore((s) => s.trashRangeSelect);
   const trashClearSelection = useFileStore((s) => s.trashClearSelection);
   const listRef = useRef<HTMLDivElement>(null);
+  const anchor = useRef<string | null>(null);
   const [{ start, end }, setRange] = useState({ start: 0, end: 0 });
 
   useLayoutEffect(() => {
@@ -245,7 +212,12 @@ const TrashList = memo(function TrashList({ sortedItems, setCtxMenu }: {
 
   // 行点击
   const handleRowClick = (item: TrashEntry, e: React.MouseEvent) => {
-    if (e.shiftKey) { trashRangeSelect(item.itemPath); return; }
+    if (e.shiftKey) {
+      if (!anchor.current || !trashSelected.has(anchor.current)) anchor.current = item.itemPath;
+      trashRangeSelect(item.itemPath, sortedItems, anchor.current, e.ctrlKey || e.metaKey);
+      return;
+    }
+    anchor.current = item.itemPath;
     if (e.ctrlKey || e.metaKey) { trashToggleSelect(item.itemPath); return; }
     if (trashSelected.size === 1 && trashSelected.has(item.itemPath)) {
       trashClearSelection();
@@ -258,7 +230,10 @@ const TrashList = memo(function TrashList({ sortedItems, setCtxMenu }: {
   const handleCtxMenu = (e: React.MouseEvent, item: TrashEntry) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!trashSelected.has(item.itemPath)) trashSelectOne(item.itemPath);
+    if (!trashSelected.has(item.itemPath)) {
+      anchor.current = item.itemPath;
+      trashSelectOne(item.itemPath);
+    }
     setCtxMenu({ itemPath: item.itemPath, x: e.clientX, y: e.clientY });
   };
 
@@ -306,7 +281,7 @@ export function TrashToolbar() {
     <div className="trash-toolbar" data-no-context-menu>
       <span className="trash-title"><Trash2 size={19} aria-hidden /> 回收站</span>
       <div className="trash-toolbar-actions">
-        {loading && count > 0 && <span role="status" className="trash-pane-loading trash-refresh-status">刷新中…</span>}
+        {loading && count > 0 && <span role="status" className="trash-pane-loading trash-refresh-status">处理中…</span>}
         <button className="trash-refresh-btn" disabled={loading} onClick={() => void loadTrash()} title="刷新 (F5)" aria-label="刷新回收站">
           <RefreshCw size={16} aria-hidden />
         </button>

@@ -4,5 +4,7 @@
 .deletion-items { margin: 12px 0; max-height: 48vh; overflow: auto; user-select: text; }
 .deletion-items section { padding: 10px 4px; border-top: 1px solid var(--border); overflow-wrap: anywhere; line-height: 1.6; }
 .deletion-items [data-status=failed] strong { color: #d54b43; }
+.deletion-items [data-status=success] strong { color: var(--success); }
+.deletion-items strong { margin-right: 4px; }
 .deletion-report footer { display: flex; justify-content: space-between; align-items: center; }
 .deletion-report button { padding: 5px 10px; margin: 6px 5px 0 0; }

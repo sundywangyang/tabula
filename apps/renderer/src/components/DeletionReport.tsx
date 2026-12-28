@@ -7,13 +7,14 @@ const labels = { success: '成功', failed: '失败', skipped: '跳过', notRun:
 
 export function DeletionReport() {
   const report = useFileStore(s => s.deletionReport);
+  const busy = useFileStore(s => s.trashLoading);
   const dialog = useRef<HTMLDialogElement>(null);
   const [confirming, confirm] = useState('');
   const [note, setNote] = useState('');
   useEffect(() => {
     confirm('');
     setNote('');
-    if (report) dialog.current?.showModal();
+    if (report && !dialog.current?.open) dialog.current?.showModal();
   }, [report]);
   if (!report) return null;
   const { items, mode, paneId } = report;
@@ -30,33 +31,39 @@ export function DeletionReport() {
         ask({ paneId, paths: [path] });
       }
     } else {
-      if (!files.trashItems.some(item => item.itemPath === path)) {
+      if (files.trashLoading) return;
+      if (files.trashError) { setNote('请先刷新回收站后再操作'); return; }
+      const current = files.trashItems.find(item => item.itemPath === path);
+      if (!current || (mode === 'restore' && (current.originalPath ?? undefined) !== items.find(item => item.path === path)?.originalPath)) {
         setNote('回收站中已找不到该项目，请刷新后重试');
         return;
       }
       if (!retry) { files.trashSelectOne(path); close(); return; }
+      if (mode === 'restore') { await files.restoreTrashItems([path]); return; }
       if (mode === 'recycle' && confirming !== path) { confirm(path); return; }
       close();
-      await (mode === 'recycle' ? files.permanentDeleteItems([path]) : files.restoreTrashItems([path]));
+      await files.permanentDeleteItems([path]);
     }
   };
   return <dialog className="deletion-report ui-surface" ref={dialog} onCancel={close} aria-labelledby="deletion-heading">
     <h3 id="deletion-heading">已{mode === 'restore' ? '恢复' : '删除'} {count('success')} 项，失败 {count('failed')} 项</h3>
-    <div>跳过 {count('skipped')} 项 · 未执行 {count('notRun')} 项</div>
+    {mode !== 'restore' && <div>跳过 {count('skipped')} 项 · 未执行 {count('notRun')} 项</div>}
     <div className="deletion-items">
-      {items.map(({ path, reason, status }, index) => <section key={index} data-status={status}>
-        <strong>{labels[status]}</strong> <span>{path}</span>
+      {items.map(({ path, originalPath, restoredPath, reason, status }, index) => <section key={index} data-status={status}>
+        <strong>{mode === 'restore' && restoredPath ? '已恢复到' : labels[status]}</strong>{' '}
+        <span>{restoredPath ?? originalPath ?? path}</span>
+        {restoredPath && originalPath && restoredPath !== originalPath && <div>原路径 {originalPath}</div>}
         {reason && <div>{reason}</div>}
         {status === 'failed' && <div>
-          <button className="ui-control-button" onClick={() => void locate(path)}>定位</button>
-          <button className="ui-control-button" onClick={() => void window.tabula.fs.writeClipboard(path + '\n' + reason)
+          <button className="ui-control-button" disabled={!paneId && busy} onClick={() => void locate(path)}>定位</button>
+          <button className="ui-control-button" onClick={() => void window.tabula.fs.writeClipboard((originalPath ?? path) + '\n' + reason)
             .then(() => setNote('已复制错误')).catch(e => setNote(String(e)))}>复制错误</button>
-          <button className="ui-control-button" onClick={() => void locate(path, true)}>
+          <button className="ui-control-button" disabled={!paneId && busy} onClick={() => void locate(path, true)}>
             {confirming === path ? '确认永久删除此项' : '单独重试'}
           </button>
         </div>}
       </section>)}
     </div>
-    <footer><span role="status">{note}</span><button className="ui-control-button" onClick={close}>完成</button></footer>
+    <footer><span role="status">{mode === 'restore' && busy ? '正在恢复…' : note}</span><button className="ui-control-button" onClick={close}>完成</button></footer>
   </dialog>;
 }

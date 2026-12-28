@@ -258,6 +258,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     trashItems: [],
     trashLoading: false,
     trashError: null,
+    trashNotice: null,
     trashSelectedPaths: new Set(),
 
     // Archive (压缩 / 解压)

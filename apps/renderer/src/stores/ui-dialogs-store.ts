@@ -11,7 +11,7 @@
  * 不持久化:dialog 状态本身就是 session-scoped,关闭应用 = 全关。
  */
 import { create } from 'zustand';
-import type { FsEntry } from '@tabula/bridge';
+import type { FsEntry, TrashEntry } from '@tabula/bridge';
 
 export interface PropertiesPanelState {
   /** 属性面板开关 */
@@ -33,9 +33,10 @@ export interface BatchRenameState {
   names: string[];
 }
 
-interface DeleteConfirmation {
+export interface DeleteConfirmation {
   paneId: string;
   paths: string[];
+  bin?: { tabId: string; items: TrashEntry[] };
 }
 
 export interface UiDialogsState {

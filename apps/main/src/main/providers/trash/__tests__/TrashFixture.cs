@@ -19,14 +19,32 @@ internal static class TrashFixture
         }
     }
 
+    [STAThread]
     private static int Main(string[] args)
     {
         try
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            if (args.Length == 3 && args[0] == "move-fixture")
+            {
+                Console.WriteLine(TrashReader.MoveFixture(args[1], args[2]));
+                return 0;
+            }
             TrashReader.WriteBatches(Scan(new DirectoryInfo(args[0]), args.Length > 1), Console.Out);
             return 0;
         }
         catch (Exception) { return 1; }
+    }
+}
+
+// This entry point exists only in the fixture binary. Exercise the same Shell
+// operation and move callback without opening the user's Recycle Bin.
+internal static partial class TrashReader
+{
+    internal static string MoveFixture(string source, string target)
+    {
+        if (Path.GetDirectoryName(source) != Path.GetDirectoryName(target) ||
+            !Path.GetFileName(source).StartsWith("$R")) throw new InvalidDataException();
+        return Move(ResolveItem(source), target);
     }
 }

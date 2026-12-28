@@ -43,9 +43,10 @@ function buildTrashReader(): Plugin {
         '/out:' + resolve(workspaceRoot, 'out/main/TabulaTrash.exe'),
         resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashReader.cs'),
         resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashMetadata.cs'),
+        resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashRestore.cs'),
       ], { cwd: workspaceRoot, stdio: 'inherit', windowsHide: true });
       if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
-        console.warn('Windows C# compiler unavailable. The Recycle Bin will use PowerShell.');
+        console.warn('Windows C# compiler unavailable. PowerShell listing is available, verified restore requires TabulaTrash.exe.');
       } else if (result.status !== 0) {
         throw result.error ?? new Error('Failed to compile TabulaTrash.exe');
       }
