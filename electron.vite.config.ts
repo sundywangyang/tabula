@@ -30,10 +30,34 @@ function transpileExtHost(): Plugin {
   };
 }
 
+// Compile only at build time. Windows builds without the Framework compiler and
+// cross-builds can still use the streaming PowerShell reader.
+function buildTrashReader(): Plugin {
+  return {
+    name: 'tabula:windows-trash-reader',
+    closeBundle() {
+      if (process.platform !== 'win32') return;
+      const csc = resolve(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+      const result = spawnSync(csc, [
+        '/nologo', '/optimize+', '/platform:x64',
+        '/out:' + resolve(workspaceRoot, 'out/main/TabulaTrash.exe'),
+        resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashReader.cs'),
+        resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashMetadata.cs'),
+      ], { cwd: workspaceRoot, stdio: 'inherit', windowsHide: true });
+      if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+        console.warn('Windows C# compiler unavailable. The Recycle Bin will use PowerShell.');
+      } else if (result.status !== 0) {
+        throw result.error ?? new Error('Failed to compile TabulaTrash.exe');
+      }
+    },
+  };
+}
+
 export default defineConfig({
   main: {
     plugins: [
       transpileExtHost(),
+      buildTrashReader(),
       externalizeDepsPlugin({ exclude: ['@tabula/bridge', '@tabula/core', '@tabula/ext-api'] }),
     ],
     resolve: {

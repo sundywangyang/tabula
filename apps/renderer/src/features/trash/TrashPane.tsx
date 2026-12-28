@@ -4,7 +4,7 @@
  * 当 pane 的 active tab path 为 `trash:///` 时渲染此组件。
  * 显示回收站条目列表，支持排序、右键菜单、键盘快捷键。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModal } from '../../components/use-modal';
 import { useLayoutStore } from '../../stores/layout-store';
@@ -16,6 +16,8 @@ import './TrashPane.css';
 
 export type TrashSortField = 'name' | 'size' | 'deletedTime';
 export type TrashSortDir = 'asc' | 'desc';
+
+const nameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
 interface Props {
   paneId: string;
@@ -30,21 +32,22 @@ export function TrashPane({ paneId }: Props) {
   const loadTrash = useFileStore((s) => s.loadTrash);
   const restoreTrashItems = useFileStore((s) => s.restoreTrashItems);
   const permanentDeleteItems = useFileStore((s) => s.permanentDeleteItems);
-  const trashSelectOne = useFileStore((s) => s.trashSelectOne);
-  const trashToggleSelect = useFileStore((s) => s.trashToggleSelect);
-  const trashRangeSelect = useFileStore((s) => s.trashRangeSelect);
   const trashClearSelection = useFileStore((s) => s.trashClearSelection);
   const trashSelectAll = useFileStore((s) => s.trashSelectAll);
 
   const [sortBy, setSortBy] = useState<TrashSortField>('deletedTime');
   const [sortDir, setSortDir] = useState<TrashSortDir>('desc');
-  const [ctxMenu, setCtxMenu] = useState<{ itemPath: string; x: number; y: number } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<TrashMenu | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // 挂载时加载
-  useEffect(() => {
-    void loadTrash();
+  useLayoutEffect(() => {
+    if (!useFileStore.getState().trashLoading) void loadTrash();
   }, [loadTrash]);
+
+  useEffect(() => {
+    if (trashLoading) setCtxMenu(null);
+  }, [trashLoading]);
 
   // 全局点击关闭右键菜单
   useEffect(() => {
@@ -66,7 +69,7 @@ export function TrashPane({ paneId }: Props) {
       let cmp = 0;
       switch (sortBy) {
         case 'name':
-          cmp = a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
+          cmp = nameOrder.compare(a.name, b.name);
           break;
         case 'size':
           cmp = a.size - b.size;
@@ -85,25 +88,6 @@ export function TrashPane({ paneId }: Props) {
     else { setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); }
   };
 
-  // 行点击
-  const handleRowClick = (item: TrashEntry, e: React.MouseEvent) => {
-    if (e.shiftKey) { trashRangeSelect(item.itemPath); return; }
-    if (e.ctrlKey || e.metaKey) { trashToggleSelect(item.itemPath); return; }
-    if (trashSelected.size === 1 && trashSelected.has(item.itemPath)) {
-      trashClearSelection();
-    } else {
-      trashSelectOne(item.itemPath);
-    }
-  };
-
-  // 右键菜单
-  const handleCtxMenu = (e: React.MouseEvent, item: TrashEntry) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!trashSelected.has(item.itemPath)) trashSelectOne(item.itemPath);
-    setCtxMenu({ itemPath: item.itemPath, x: e.clientX, y: e.clientY });
-  };
-
   // 恢复
   const handleRestore = async (itemPath: string) => {
     setCtxMenu(null);
@@ -119,7 +103,7 @@ export function TrashPane({ paneId }: Props) {
   // 键盘快捷键
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (useLayoutStore.getState().activePaneId !== paneId || document.querySelector('[aria-modal="true"]')) return;
+      if (trashLoading || useLayoutStore.getState().activePaneId !== paneId || document.querySelector('[aria-modal="true"]')) return;
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
 
@@ -148,19 +132,19 @@ export function TrashPane({ paneId }: Props) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paneId, ctxMenu, trashSelected, permanentDeleteItems, restoreTrashItems, loadTrash, trashSelectAll, trashClearSelection]);
+  }, [paneId, ctxMenu, trashLoading, trashSelected, permanentDeleteItems, restoreTrashItems, loadTrash, trashSelectAll, trashClearSelection]);
 
   // 自动 focus
   useEffect(() => {
     containerRef.current?.focus();
   }, []);
 
-  if (trashLoading) {
+  if (trashLoading && !trashItems.length) {
     return (
       <div className="trash-pane" ref={containerRef} tabIndex={0}>
-        <div className="trash-pane-loading">
-          <div className="loading-spinner" />
-          <div>加载回收站…</div>
+        <div className="trash-pane-loading" role="status">
+          <Trash2 size={36} strokeWidth={1.25} aria-hidden="true" />
+          <div>正在读取回收站…</div>
         </div>
       </div>
     );
@@ -179,7 +163,7 @@ export function TrashPane({ paneId }: Props) {
   }
 
   return (
-    <div className="trash-pane" ref={containerRef} tabIndex={0}>
+    <div className="trash-pane" ref={containerRef} tabIndex={0} aria-busy={trashLoading}>
       {/* 表头 */}
       <div className="trash-header">
         <SortTh field="name" label="名称" sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-name" />
@@ -195,32 +179,11 @@ export function TrashPane({ paneId }: Props) {
           <div>回收站为空</div>
         </div>
       ) : (
-        <div className="trash-list">
-          {sortedItems.map((item) => (
-            <div
-              key={item.itemPath}
-              className={`trash-row ${trashSelected.has(item.itemPath) ? 'selected' : ''}`}
-              onClick={(e) => handleRowClick(item, e)}
-              onContextMenu={(e) => handleCtxMenu(e, item)}
-              onDoubleClick={() => { void restoreTrashItems([item.itemPath]); }}
-              title={`原始路径: ${item.originalPath ?? '未知'}\n回收站路径: ${item.itemPath}`}
-            >
-              <div className="col col-name">
-                <span className="row-icon">{item.isDirectory ? <FolderGlyph /> : <FileGlyph ext={item.name.match(/\.[^.]+$/)?.[0] ?? ''} />}</span>
-                <span className="row-name">{item.name}</span>
-              </div>
-              <div className="col col-size">{item.isDirectory ? '—' : formatSize(item.size)}</div>
-              <div className="col col-mtime">{formatDate(item.deletedTime)}</div>
-              <div className="col col-orig-path" title={item.originalPath ?? '未知'}>
-                {item.originalPath ?? <span className="trash-unknown-path">未知</span>}
-              </div>
-            </div>
-          ))}
-        </div>
+        <TrashList sortedItems={sortedItems} setCtxMenu={setCtxMenu} />
       )}
 
       {/* 右键菜单 */}
-      {ctxMenu && (
+      {!trashLoading && ctxMenu && (
         <div
           className="sidebar-ctxmenu"
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
@@ -244,9 +207,98 @@ export function TrashPane({ paneId }: Props) {
   );
 }
 
+const rowHeight = 32;
+const overscan = 6;
+type TrashMenu = { itemPath: string; x: number; y: number };
+
+// Every row has the same height. Keep only the visible range, including a
+// small scroll margin, and leave these rows mounted while a refresh runs.
+const TrashList = memo(function TrashList({ sortedItems, setCtxMenu }: {
+  sortedItems: TrashEntry[];
+  setCtxMenu: (menu: TrashMenu) => void;
+}) {
+  const trashSelected = useFileStore((s) => s.trashSelectedPaths);
+  const restoreTrashItems = useFileStore((s) => s.restoreTrashItems);
+  const trashSelectOne = useFileStore((s) => s.trashSelectOne);
+  const trashToggleSelect = useFileStore((s) => s.trashToggleSelect);
+  const trashRangeSelect = useFileStore((s) => s.trashRangeSelect);
+  const trashClearSelection = useFileStore((s) => s.trashClearSelection);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [{ start, end }, setRange] = useState({ start: 0, end: 0 });
+
+  useLayoutEffect(() => {
+    const list = listRef.current!;
+    const update = () => {
+      const first = Math.max(0, Math.floor(list.scrollTop / rowHeight) - overscan);
+      const last = Math.min(sortedItems.length, Math.ceil((list.scrollTop + list.clientHeight) / rowHeight) + overscan);
+      setRange(prev => prev.start === first && prev.end === last ? prev : { start: first, end: last });
+    };
+    update();
+    const resize = new ResizeObserver(update);
+    resize.observe(list);
+    list.addEventListener('scroll', update, { passive: true });
+    return () => {
+      resize.disconnect();
+      list.removeEventListener('scroll', update);
+    };
+  }, [sortedItems.length]);
+
+  // 行点击
+  const handleRowClick = (item: TrashEntry, e: React.MouseEvent) => {
+    if (e.shiftKey) { trashRangeSelect(item.itemPath); return; }
+    if (e.ctrlKey || e.metaKey) { trashToggleSelect(item.itemPath); return; }
+    if (trashSelected.size === 1 && trashSelected.has(item.itemPath)) {
+      trashClearSelection();
+    } else {
+      trashSelectOne(item.itemPath);
+    }
+  };
+
+  // 右键菜单
+  const handleCtxMenu = (e: React.MouseEvent, item: TrashEntry) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!trashSelected.has(item.itemPath)) trashSelectOne(item.itemPath);
+    setCtxMenu({ itemPath: item.itemPath, x: e.clientX, y: e.clientY });
+  };
+
+  return (
+    <div className="trash-list" ref={listRef}>
+      <div style={{ position: 'relative', height: sortedItems.length * rowHeight }}>
+        {sortedItems.slice(start, end).map((item, offset) => {
+          const index = start + offset;
+          return (
+            <div
+              key={item.itemPath}
+              style={{ height: rowHeight, transform: `translateY(${index * rowHeight}px)` }}
+              data-index={index}
+              className={`trash-row ${index % 2 ? 'striped' : ''} ${trashSelected.has(item.itemPath) ? 'selected' : ''}`}
+              onClick={(e) => handleRowClick(item, e)}
+              onContextMenu={(e) => handleCtxMenu(e, item)}
+              onDoubleClick={() => { void restoreTrashItems([item.itemPath]); }}
+              title={`原始路径: ${item.originalPath ?? '未知'}\n回收站路径: ${item.itemPath}`}
+            >
+              <div className="col col-name">
+                <span className="row-icon">{item.isDirectory ? <FolderGlyph /> : <FileGlyph ext={item.name.match(/\.[^.]+$/)?.[0] ?? ''} />}</span>
+                <span className="row-name">{item.name}</span>
+              </div>
+              <div className="col col-size">{item.isDirectory ? '—' : formatSize(item.size)}</div>
+              <div className="col col-mtime">{formatDate(item.deletedTime)}</div>
+              <div className="col col-orig-path" title={item.originalPath ?? '未知'}>
+                {item.originalPath ?? <span className="trash-unknown-path">未知</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 export function TrashToolbar() {
   const count = useFileStore((s) => s.trashItems.length);
-  const busy = useFileStore((s) => s.trashLoading || Boolean(s.trashError));
+  const loading = useFileStore((s) => s.trashLoading);
+  const error = useFileStore((s) => s.trashError);
   const loadTrash = useFileStore((s) => s.loadTrash);
   const [confirm, setConfirm] = useState(false);
   const close = useCallback(() => setConfirm(false), []);
@@ -254,10 +306,11 @@ export function TrashToolbar() {
     <div className="trash-toolbar" data-no-context-menu>
       <span className="trash-title"><Trash2 size={19} aria-hidden /> 回收站</span>
       <div className="trash-toolbar-actions">
-        <button className="trash-refresh-btn" onClick={() => void loadTrash()} title="刷新 (F5)" aria-label="刷新回收站">
+        {loading && count > 0 && <span role="status" className="trash-pane-loading trash-refresh-status">刷新中…</span>}
+        <button className="trash-refresh-btn" disabled={loading} onClick={() => void loadTrash()} title="刷新 (F5)" aria-label="刷新回收站">
           <RefreshCw size={16} aria-hidden />
         </button>
-        <button className="trash-empty-btn" onClick={() => setConfirm(true)} disabled={busy || !count} title="清空回收站">
+        <button className="trash-empty-btn" onClick={() => setConfirm(true)} disabled={loading || !!error || !count} title="清空回收站">
           清空
         </button>
       </div>

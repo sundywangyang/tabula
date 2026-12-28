@@ -1,7 +1,4 @@
-/**
- * Windows DriveProvider — 用 PowerShell Get-PSDrive -PSProvider FileSystem
- * 列出所有文件系统盘符, JSON 输出后解析。
- */
+/** Windows 盘符和容量，原生查询不可用时用 PowerShell。 */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { DriveInfo } from '@tabula/bridge';
@@ -9,7 +6,35 @@ import type { DriveProvider } from './types';
 
 const runFile = promisify(execFile);
 
+type WindowsVolumes = Pick<typeof import('fswin'), 'getLogicalDriveListAsync' | 'getVolumeSpaceAsync'>;
+
+// The sidebar starts this scan while the first tab opens. Use the same native
+// module as directory listings so this doesn't start a second PowerShell host.
+export async function readWindowsVolumes(api: WindowsVolumes = require('fswin')): Promise<DriveInfo[]> {
+  const volumes = await api.getLogicalDriveListAsync();
+  const letters = Object.keys(volumes).filter(key => /^[a-z]$/i.test(key)).sort();
+  return Promise.all(letters.map(async letter => {
+    const label = letter.toUpperCase() + ':';
+    const mount = label + '\\';
+    const space = await api.getVolumeSpaceAsync(mount).catch(() => null);
+    return { mount, label, totalBytes: space?.TOTAL ?? 0, freeBytes: space?.FREE ?? 0, type: 'fixed' as const };
+  }));
+}
+
+async function scanNative() {
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      readWindowsVolumes(),
+      new Promise<DriveInfo[]>(resolve => { timeout = setTimeout(() => resolve([]), 5000); }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export class WindowsDriveProvider implements DriveProvider {
+  constructor(private readonly nativeScan = scanNative) {}
   private pending?: Promise<DriveInfo[]>;
 
   listDrives(): Promise<DriveInfo[]> {
@@ -19,6 +44,8 @@ export class WindowsDriveProvider implements DriveProvider {
   }
 
   private async scan(): Promise<DriveInfo[]> {
+    const native = await this.nativeScan().catch(() => []);
+    if (native.length) return native;
     try {
       const { stdout } = await runFile('powershell.exe', [
         '-NoProfile', '-NonInteractive', '-Command',

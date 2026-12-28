@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { WindowsDriveProvider } from '../windows';
+import { readWindowsVolumes, WindowsDriveProvider } from '../windows';
 
 const scan = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({
@@ -10,7 +10,7 @@ vi.mock('node:child_process', () => ({
 afterEach(() => { vi.resetAllMocks(); vi.restoreAllMocks(); });
 
 it('shares concurrent drive scans but picks up a later manual refresh', async () => {
-  const provider = new WindowsDriveProvider();
+  const provider = new WindowsDriveProvider(async () => []);
   const c = { Root: 'C:\\', VolumeLabel: '本地磁盘', Used: 122, Free: 78 };
   const d = { Root: 'D:\\', VolumeLabel: '', Used: 90, Free: 10 };
   scan.mockResolvedValueOnce({ stdout: JSON.stringify(c) }).mockResolvedValueOnce({ stdout: JSON.stringify([c, d]) });
@@ -28,7 +28,26 @@ it('shares concurrent drive scans but picks up a later manual refresh', async ()
 it('falls back after a timeout and allows later scans to retry', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   scan.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({ stdout: '{"Root":"D:\\\\"}' });
-  const provider = new WindowsDriveProvider();
+  const provider = new WindowsDriveProvider(async () => { throw new Error('native unavailable'); });
   expect((await provider.listDrives())[0].mount).toBe('C:\\');
   expect((await provider.listDrives())[0].mount).toBe('D:\\');
+});
+
+it('shares the native query and refreshes drive space without starting PowerShell', async () => {
+  const getVolumeSpaceAsync = vi.fn().mockResolvedValueOnce({ TOTAL: 10, FREE: 0 }).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ TOTAL: 10, FREE: 7 });
+  const drives = vi.fn(() => readWindowsVolumes({
+    getLogicalDriveListAsync: async () => ({ Y: 'REMOTE', C: 'FIXED' } as const),
+    getVolumeSpaceAsync,
+  }));
+  const provider = new WindowsDriveProvider(drives);
+  const first = provider.listDrives();
+  expect(first).toBe(provider.listDrives());
+  expect(await first).toMatchObject([
+    { mount: 'C:\\', label: 'C:', totalBytes: 10, freeBytes: 0 },
+    { mount: 'Y:\\', label: 'Y:', totalBytes: 0, freeBytes: 0 },
+  ]);
+  expect((await provider.listDrives())[0].freeBytes).toBe(7);
+  expect(drives).toHaveBeenCalledTimes(2);
+  expect(scan).not.toHaveBeenCalled();
 });

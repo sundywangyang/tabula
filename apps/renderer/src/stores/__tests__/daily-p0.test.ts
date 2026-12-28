@@ -98,3 +98,30 @@ it('04 · revealing a dot name does not expose Hidden or System items', async ()
   expect(files().panes.p.selectedPaths.size).toBe(0);
   expect(mock.config.set).toHaveBeenCalledWith('showDotFiles', false);
 });
+
+it('keeps the rendered trash snapshot only after a complete matching refresh', async () => {
+  const item = { itemPath: 'bin', originalPath: 'C:\\one', name: 'one', deletedTime: 4, size: 42, isDirectory: false };
+  const next = deferred<any>();
+  const trashList = vi.fn().mockResolvedValueOnce({ ok: true, data: { entries: [item] } })
+    .mockReturnValueOnce(next.promise)
+    .mockResolvedValueOnce({ ok: true, data: { entries: [{ ...item, size: 89 }] } })
+    .mockResolvedValueOnce({ ok: true, data: { entries: [] } });
+  Object.assign(mock.fs, { trashList });
+  await files().loadTrash();
+  files().trashSelectOne('bin');
+  const initial = files().trashItems;
+  const pending = files().loadTrash();
+  expect(files().trashLoading).toBe(true);
+  expect(files().trashItems).toBe(initial);
+  next.resolve({ ok: true, data: { entries: [{ ...item }] } });
+  await pending;
+  expect(files().trashItems).toBe(initial);
+  expect(files().trashLoading).toBe(false);
+  await files().loadTrash();
+  expect(files().trashItems[0].size).toBe(89);
+  expect(files().trashSelectedPaths.has('bin')).toBe(true);
+  await files().loadTrash();
+  expect(files().trashItems).toEqual([]);
+  expect(files().trashSelectedPaths.size).toBe(0);
+  expect(trashList).toHaveBeenCalledTimes(4);
+});

@@ -1,3 +1,8 @@
+/* Avoid simultaneous tab and sidebar fades while the bin is loading. */
+.app-root:has(.trash-pane-loading) :is(.sidebar-item, .tab-chip, .tab-close) {
+  transition: none;
+}
+
 .trash-pane {
   display: flex;
   flex-direction: column;
@@ -52,7 +57,7 @@
 }
 .trash-refresh-btn:hover { background: var(--bg-hover); }
 .trash-empty-btn:hover:not(:disabled) { background: var(--danger); color: var(--danger-contrast); }
-.trash-empty-btn:disabled { opacity: .45; }
+.trash-empty-btn:disabled, .trash-refresh-btn:disabled { opacity: .45; }
 
 /* 表头 */
 .trash-header {
@@ -78,10 +83,11 @@
 }
 
 .trash-row {
+  position: absolute;
+  inset: 0 0 auto;
   display: flex;
   align-items: center;
   padding: 0 8px;
-  height: 32px;
   margin: 0 8px;
   border-radius: 6px;
   cursor: default;
@@ -90,7 +96,7 @@
   user-select: none;
 }
 
-.trash-row:nth-child(even) { background: var(--bg-stripe); }
+.trash-row.striped { background: var(--bg-stripe); }
 .trash-row:hover {
   background: var(--bg-hover);
 }
@@ -180,6 +186,13 @@
   color: var(--fg-tertiary);
   font-size: 13px;
 }
+
+.trash-pane-loading.trash-refresh-status {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.trash-pane[aria-busy="true"] .trash-row { pointer-events: none; }
 
 .trash-retry-btn {
   padding: 4px 14px;

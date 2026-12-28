@@ -1,3 +1,4 @@
+import type { TrashEntry } from '@tabula/bridge';
 import type { FileSlice } from './types';
 
 type Actions =
@@ -12,13 +13,34 @@ type Actions =
   | 'trashSelectAll'
   | 'getTrashCount';
 
+// A refresh always asks Windows for a new snapshot. Reuse the sorted view and
+// scroll position only after all fields and the enumeration order match.
+function sameTrashSnapshot(previous: TrashEntry[], next: TrashEntry[]) {
+  return previous.length === next.length && previous.every((item, index) => {
+    const other = next[index];
+    return item.itemPath === other.itemPath && item.originalPath === other.originalPath &&
+      item.name === other.name && item.deletedTime === other.deletedTime &&
+      item.isDirectory === other.isDirectory && item.size === other.size;
+  });
+}
+
 export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
   // ============ P3: 回收站 ============
   loadTrash: async () => {
     set({ trashLoading: true, trashError: null });
     const result = await window.tabula.fs.trashList().catch(error => ({ ok: false as const, error: { message: String(error) } }));
     if (result.ok) {
-      set({ trashItems: result.data.entries, trashLoading: false });
+      const { trashItems, trashSelectedPaths } = get();
+      const next = result.data.entries;
+      if (sameTrashSnapshot(trashItems, next)) {
+        set({ trashLoading: false });
+      } else {
+        const selected = new Set<string>();
+        if (trashSelectedPaths.size) {
+          for (const item of next) if (trashSelectedPaths.has(item.itemPath)) selected.add(item.itemPath);
+        }
+        set({ trashItems: next, trashSelectedPaths: selected, trashLoading: false });
+      }
     } else {
       set({ trashItems: [], trashSelectedPaths: new Set(), trashLoading: false, trashError: '无法读取回收站 · ' + result.error.message });
     }

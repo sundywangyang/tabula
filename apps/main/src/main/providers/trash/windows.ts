@@ -1,12 +1,14 @@
 /**
- * Windows TrashProvider — PowerShell + Shell.Application COM 枚举 Recycle Bin,
- * 移动 + 清空. 字段对齐 TrashEntry.
+ * Windows 回收站按当前用户的索引、Shell 枚举、PowerShell 的顺序尝试读取。
+ * 恢复和清空仍由原有 Shell 流程处理。
  */
 import { execFile } from 'node:child_process';
+import { win32 } from 'node:path';
 import { promisify } from 'node:util';
 import type { Result, TrashEntry, TrashListResult } from '@tabula/bridge';
 import type { TrashProvider } from './types';
 import { toFsErrorCode } from './types';
+import { enumerateNativeTrash, enumerateShellTrash, enumerateRecycleBin } from './windows-list';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,78 +17,73 @@ function psInline(script: string): string {
   return script.replace(/"/g, '\\"');
 }
 
-async function enumerateRecycleBin(): Promise<string> {
-  const ps = [
-    "$ErrorActionPreference='Stop'",
-    '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
-    '$s=New-Object -Com Shell.Application',
-    '$rb=$s.Namespace(0xa)',
-    'if($null -eq $rb){throw 1}',
-    '$items=@()',
-    'foreach($i in $rb.Items()){',
-    '  $recyclePath=$i.Path',
-    '  $origPath=$rb.GetDetailsOf($i,1)',
-    '  $delTimeStr=$rb.GetDetailsOf($i,2)',
-    '  $size=[long]$i.Size',
-    '  $isDir=[bool]$i.IsFolder',
-    '  $deletedAt=0',
-    'if($delTimeStr){try{$deletedAt=[DateTime]::Parse($delTimeStr).ToUniversalTime().ToFileTimeUtc()}catch{}}',
-    '  $items+=[PSCustomObject]@{recyclePath=$recyclePath;origPath=$origPath;deletedAt=$deletedAt;size=$size;isDir=$isDir}',
-    '}',
-    'ConvertTo-Json -InputObject $items -Compress -Depth 3',
-  ].join(';');
-  const { stdout } = await execFileAsync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', psInline(ps)],
-    { encoding: 'utf-8', timeout: 15_000, windowsHide: true },
-  );
-  return stdout;
+function appendBatch(entries: TrashEntry[], line: string) {
+  let batch: unknown;
+  try {
+    batch = JSON.parse(line);
+  } catch {
+    throw new Error('回收站返回的数据格式无效');
+  }
+  if (!Array.isArray(batch)) throw new Error('回收站返回的数据格式无效');
+  for (const item of batch) {
+    // The native reader already has the complete original path. Keep its
+    // parsed object instead of splitting and rebuilding every path in JS.
+    if (item && typeof item.itemPath === 'string' && item.itemPath &&
+        (typeof item.originalPath === 'string' || item.originalPath === null) &&
+        typeof item.name === 'string' && item.name && typeof item.isDirectory === 'boolean' &&
+        Number.isFinite(item.deletedTime) && Number.isFinite(item.size)) {
+      entries.push(item);
+      continue;
+    }
+    // PowerShell and earlier bundled readers send a directory and a name.
+    if (!item || typeof item.recyclePath !== 'string' || !item.recyclePath) {
+      throw new Error('回收站返回的数据格式无效');
+    }
+    const name = item.name || win32.basename(item.recyclePath);
+    entries.push({
+      itemPath: item.recyclePath,
+      originalPath: item.originalDir && item.name ? win32.join(item.originalDir, item.name) : null,
+      name,
+      deletedTime: Number(item.deletedTime ?? 0),
+      size: Number(item.size ?? 0),
+      isDirectory: Boolean(item.isDir),
+    });
+  }
+}
+
+type Reader = () => AsyncIterable<string> | Promise<string>;
+
+async function readEntries(read: Reader): Promise<TrashEntry[]> {
+  const batches = await read();
+  const entries: TrashEntry[] = [];
+  for await (const batch of typeof batches === 'string' ? [batches] : batches) {
+    appendBatch(entries, batch);
+  }
+  return entries;
 }
 
 export class WindowsTrashProvider implements TrashProvider {
-  constructor(private readonly enumerate: () => Promise<string> = enumerateRecycleBin) {}
+  private readonly readers: Reader[];
+
+  constructor(...readers: Reader[]) {
+    this.readers = readers.length ? readers : [enumerateNativeTrash, enumerateShellTrash, enumerateRecycleBin];
+  }
+
   async list(): Promise<Result<TrashListResult>> {
-    try {
-      const stdout = await this.enumerate();
-      const arr = JSON.parse(stdout.trim());
-      if (!Array.isArray(arr) || arr.some(item => !item || typeof item.recyclePath !== 'string' || !item.recyclePath)) {
-        throw new Error('回收站返回的数据格式无效');
+    let failure: NodeJS.ErrnoException | undefined;
+    for (const read of this.readers) {
+      try {
+        // A failed native read must never be combined with the fallback snapshot.
+        const entries = await readEntries(read);
+        return { ok: true, data: { entries, total: entries.length } };
+      } catch (err) {
+        failure = err as NodeJS.ErrnoException;
       }
-      const entries: TrashEntry[] = arr
-        .filter((item) => item && item.recyclePath)
-        .map((item) => {
-          let deletedTime = 0;
-          if (item.deletedAt && item.deletedAt > 0) {
-            try {
-              // FILETIME 100ns intervals since 1601-01-01 → ms since epoch
-              deletedTime = Math.floor((Number(item.deletedAt) - 116444736000000000) / 10000);
-            } catch { deletedTime = 0; }
-          }
-
-          const recyclePath = String(item.recyclePath ?? '');
-          const origPath: string | null = item.origPath && String(item.origPath).length > 0
-            ? String(item.origPath)
-            : null;
-          const name = origPath
-            ? (origPath.match(/[^\\/]+$/)?.[0] ?? recyclePath.match(/[^\\/]+$/)?.[0] ?? recyclePath)
-            : (recyclePath.match(/[^\\/]+$/)?.[0] ?? recyclePath);
-
-          return {
-            itemPath: recyclePath,
-            originalPath: origPath,
-            name: String(name),
-            deletedTime,
-            size: Number(item.size ?? 0),
-            isDirectory: Boolean(item.isDir ?? false),
-          };
-        });
-      return { ok: true, data: { entries, total: entries.length } };
-    } catch (err) {
-      return {
-        ok: false,
-        error: { code: toFsErrorCode((err as NodeJS.ErrnoException).code), message: (err as Error).message },
-      };
     }
+    return {
+      ok: false,
+      error: { code: toFsErrorCode(failure?.code), message: failure?.message || '回收站读取中断，请重试' },
+    };
   }
 
   async restore(itemPath: string, _originalPath?: string): Promise<Result<void>> {
