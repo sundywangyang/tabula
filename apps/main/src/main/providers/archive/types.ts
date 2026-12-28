@@ -54,6 +54,8 @@ export interface ArchiveJobInternal {
   currentEntry?: string;
   /** phase=error 时携带,getJob 时回填到 progress */
   lastError?: ArchiveError;
+  /** 仅在失败或取消的终态对外报告。 */
+  writtenPaths?: string[];
   /** 用于取消正在进行的 fflate 操作 */
   terminator?: () => void;
   /** 标记是否被用户取消(此时即使 fflate 自然完成也置 cancelled) */

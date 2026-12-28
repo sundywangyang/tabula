@@ -10,7 +10,10 @@
  */
 import { promises as fs, statfsSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
-import type { DriveInfo, FsEntry, ListDirResult, Result, SearchRequest, SearchResult, SearchHit, FileTypeFilter } from '@tabula/bridge';
+import type { DriveInfo, FsEntry, ListDirResult, Result, SearchRequest, SearchResult, SearchHit, SearchCoverage, FileTypeFilter } from '@tabula/bridge';
+import { pathKey } from './path-safety';
+import { directoryFlags, fileFlags } from './attributes';
+import { isVisible } from '@tabula/core/visibility';
 import { getDriveProvider } from '../providers/drive';
 export { move } from './move';
 export { copy } from './copy';
@@ -31,16 +34,25 @@ function ok<T>(data: T): Result<T> {
   return { ok: true, data };
 }
 
+// Keep the number of native stat requests bounded even in very large folders.
+const DIRECTORY_STAT_CONCURRENCY = 32;
+
 export async function listDir(path: string): Promise<Result<ListDirResult>> {
   try {
     const entries = await fs.readdir(path, { withFileTypes: true });
-    const items: FsEntry[] = await Promise.all(
-      entries.map(async (dirent) => {
+    const attributes = await directoryFlags(path);
+    const items = new Array<FsEntry>(entries.length);
+    let next = 0;
+    const readEntries = async () => {
+      while (next < entries.length) {
+        const index = next++;
+        const dirent = entries[index];
         const full = join(path, dirent.name);
         const stats = await fs.stat(full).catch(() => null);
         const ext = dirent.isDirectory() ? '' : extname(dirent.name).toLowerCase();
         if (!stats) {
-          return {
+          items[index] = {
+            ...attributes.get(dirent.name),
             name: dirent.name,
             path: full,
             isDirectory: dirent.isDirectory(),
@@ -54,8 +66,10 @@ export async function listDir(path: string): Promise<Result<ListDirResult>> {
             ext,
             mode: 0,
           };
+          continue;
         }
-        return {
+        items[index] = {
+          ...attributes.get(dirent.name),
           name: dirent.name,
           path: full,
           isDirectory: stats.isDirectory(),
@@ -69,8 +83,9 @@ export async function listDir(path: string): Promise<Result<ListDirResult>> {
           ext: stats.isDirectory() ? '' : ext,
           mode: stats.mode,
         };
-      }),
-    );
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(DIRECTORY_STAT_CONCURRENCY, entries.length) }, readEntries));
     return ok({ path, entries: items, total: items.length });
   } catch (err) {
     return mapError(err, path) as Result<ListDirResult>;
@@ -169,6 +184,7 @@ export async function stat(path: string): Promise<Result<FsEntry>> {
     const s = await fs.stat(path);
     const ext = s.isDirectory() ? '' : extname(path).toLowerCase();
     return ok({
+      ...await fileFlags(path),
       name: basename(path),
       path,
       isDirectory: s.isDirectory(),
@@ -246,99 +262,10 @@ function computeMatchScore(name: string, query: string): { score: number; matchT
 /**
  * 递归搜索目录
  */
-async function searchDirectory(
-  dirPath: string,
-  query: string,
-  maxResults: number,
-  fileType: FileTypeFilter | undefined,
-  currentDepth: number,
-  maxDepth: number,
-  results: SearchHit[],
-  criteria: SearchRequest,
-  budget: { scanned: number },
-): Promise<{ truncated: boolean; scannedCount: number }> {
-  if (currentDepth > maxDepth || results.length >= maxResults || budget.scanned >= 100000) {
-    return { truncated: results.length >= maxResults || budget.scanned >= 100000, scannedCount: 0 };
-  }
+interface IndexedName { name: string; directory: boolean; link: boolean; isHidden?: boolean; isSystem?: boolean }
+export interface SearchIndex { key?: string; created?: number; folders?: Map<string, IndexedName[]> }
 
-  let scannedCount = 0;
-  let truncated = false;
-
-  try {
-    const entries = await fs.readdir(dirPath, { withFileTypes: true });
-
-    for (const entry of entries) {
-      if (truncated) break;
-
-      const fullPath = join(dirPath, entry.name);
-
-      scannedCount++;
-      budget.scanned++;
-      if (budget.scanned > 100000) { truncated = true; break; }
-
-      // 计算匹配分数
-      const matchResult = computeMatchScore(entry.name, query);
-      if (matchResult.score > 0 && matchesFileType(entry.name, fileType)) {
-        let stats: { size: number; mtime: number } | null = null;
-        try {
-          const s = await fs.stat(fullPath);
-          stats = { size: s.size, mtime: s.mtimeMs };
-        } catch {
-          // 无法读取元数据的条目无法可靠匹配尺寸或日期条件。
-        }
-
-        const sizeFilter = criteria.minSize !== undefined || criteria.maxSize !== undefined;
-        const matchesMetadata = (!sizeFilter || !entry.isDirectory())
-          && (stats !== null || (!sizeFilter && criteria.modifiedAfter === undefined && criteria.modifiedBefore === undefined))
-          && (criteria.minSize === undefined || (stats !== null && stats.size >= criteria.minSize))
-          && (criteria.maxSize === undefined || (stats !== null && stats.size <= criteria.maxSize))
-          && (criteria.modifiedAfter === undefined || (stats !== null && stats.mtime >= criteria.modifiedAfter))
-          && (criteria.modifiedBefore === undefined || (stats !== null && stats.mtime < criteria.modifiedBefore));
-        if (matchesMetadata) results.push({
-          name: entry.name,
-          path: fullPath,
-          isDirectory: entry.isDirectory(),
-          size: stats?.size ?? 0,
-          mtime: stats?.mtime ?? 0,
-          score: matchResult.score,
-          matchType: matchResult.matchType,
-        });
-
-        if (results.length >= maxResults) {
-          truncated = true;
-          break;
-        }
-      }
-
-      // 递归搜索子目录
-      if (entry.isDirectory() && currentDepth < maxDepth) {
-        const subResult = await searchDirectory(
-          fullPath,
-          query,
-          maxResults,
-          fileType,
-          currentDepth + 1,
-          maxDepth,
-          results,
-          criteria,
-          budget,
-        );
-        scannedCount += subResult.scannedCount;
-        truncated = subResult.truncated;
-      }
-    }
-  } catch (error) {
-    if (currentDepth === 0) throw error;
-    // 子目录不可访问时继续搜索其他目录。
-  }
-
-  return { truncated, scannedCount };
-}
-
-/**
- * P4 v1: 递归搜索文件
- */
-export async function search(req: SearchRequest): Promise<Result<SearchResult>> {
+export async function search(req: SearchRequest, signal?: AbortSignal, index?: SearchIndex): Promise<Result<SearchResult>> {
   const startTime = Date.now();
   const { path, query, maxResults, fileType, maxDepth = 3 } = req;
 
@@ -354,20 +281,113 @@ export async function search(req: SearchRequest): Promise<Result<SearchResult>> 
     return ok({ entries: [], total: 0, elapsedMs: 0, truncated: false });
   }
 
+  const roots = req.roots?.length ? req.roots : [path];
+  if (!Array.isArray(roots) || roots.some(root => typeof root !== 'string' || !root.trim()) || roots.length > 32) {
+    return mapError(new Error('搜索范围无效，最多支持 32 个根目录'), path);
+  }
+  const indexKey = JSON.stringify([roots, req.visibility]);
+  if (index && (!req.indexed || !index.folders || req.refreshIndex || index.key !== indexKey)) {
+    index.key = indexKey;
+    index.created = Date.now();
+    index.folders = req.indexed ? new Map() : undefined;
+  }
+  const cache = req.indexed ? index?.folders : undefined;
+  const seen = new Set<string>();
+  let currentRoot = path;
   const results: SearchHit[] = [];
-  let truncated: boolean;
+
+  const coverage: SearchCoverage = {
+    ...(cache && { indexedAt: index?.created }),
+    depthLimited: 0, unreadable: 0, hidden: 0, links: 0, skippedPaths: [],
+    hitLimit: false, scanLimit: false, cancelled: false, scanned: 0,
+  };
+  const skip = (reason: 'depthLimited' | 'unreadable' | 'hidden' | 'links', path: string) => {
+    coverage[reason]++;
+    if (coverage.skippedPaths.length < 20) coverage.skippedPaths.push(path);
+  };
+  const stopped = () => {
+    if (signal?.aborted) coverage.cancelled = true;
+    return coverage.cancelled || coverage.hitLimit || coverage.scanLimit;
+  };
+  const criteria = req;
+  const needle = query.trim();
+  const visibility = req.visibility ?? { showHidden: false, showDotFiles: false, showSystem: false };
+  const visit = async (dirPath: string, currentDepth: number): Promise<void> => {
+    if (stopped()) return;
+    if (roots.length > 1) {
+      const key = pathKey(dirPath);
+      if (seen.has(key)) return;
+      seen.add(key);
+    }
+    let entries = cache?.get(dirPath);
+    try {
+      if (!entries) {
+        const raw = await fs.readdir(dirPath, { withFileTypes: true });
+        const flags = await directoryFlags(dirPath);
+        entries = raw.slice(0, 100001 - coverage.scanned).map(e => ({
+          name: e.name, directory: e.isDirectory(), link: e.isSymbolicLink(), ...flags.get(e.name),
+        }));
+        if (cache && !signal?.aborted) cache.set(dirPath, entries);
+      }
+    } catch (error) {
+      if (currentDepth === 0 && roots.length === 1) throw error;
+      skip('unreadable', dirPath);
+      return;
+    }
+    for (const entry of entries) {
+      if (stopped()) return;
+      if (coverage.scanned >= 100000) { coverage.scanLimit = true; return; }
+      coverage.scanned++;
+      const fullPath = join(dirPath, entry.name);
+      if (!isVisible(entry, visibility)) {
+        skip('hidden', fullPath);
+        continue;
+      }
+      const matchResult = computeMatchScore(entry.name, needle);
+      if (matchResult.score > 0 && matchesFileType(entry.name, fileType)) {
+        let stats: { size: number; mtime: number } | null = null;
+        try {
+          const s = await fs.stat(fullPath);
+          stats = { size: s.size, mtime: s.mtimeMs };
+        } catch {
+          skip('unreadable', fullPath);
+        }
+
+        const sizeFilter = criteria.minSize !== undefined || criteria.maxSize !== undefined;
+        const matchesMetadata = (!sizeFilter || !entry.directory)
+          && (stats !== null || (!sizeFilter && criteria.modifiedAfter === undefined && criteria.modifiedBefore === undefined))
+          && (criteria.minSize === undefined || (stats !== null && stats.size >= criteria.minSize))
+          && (criteria.maxSize === undefined || (stats !== null && stats.size <= criteria.maxSize))
+          && (criteria.modifiedAfter === undefined || (stats !== null && stats.mtime >= criteria.modifiedAfter))
+          && (criteria.modifiedBefore === undefined || (stats !== null && stats.mtime < criteria.modifiedBefore));
+        if (matchesMetadata) results.push({
+          name: entry.name,
+          path: fullPath,
+          isDirectory: entry.directory,
+          size: stats?.size ?? 0,
+          mtime: stats?.mtime ?? 0,
+          ...(roots.length > 1 && { root: currentRoot }),
+          score: matchResult.score,
+          matchType: matchResult.matchType,
+        });
+
+
+        if (results.length >= maxResults) { coverage.hitLimit = true; return; }
+      }
+      if (entry.link) {
+        skip('links', fullPath);
+      } else if (entry.directory) {
+        if (!req.allDepths && currentDepth >= maxDepth) skip('depthLimited', fullPath);
+        else await visit(fullPath, currentDepth + 1);
+      }
+    }
+  };
   try {
-    ({ truncated } = await searchDirectory(
-    path,
-    query.trim(),
-    maxResults,
-    fileType,
-    0,
-    maxDepth,
-    results,
-    req,
-    { scanned: 0 },
-    ));
+    for (const root of roots) {
+      currentRoot = root;
+      await visit(root, 0);
+      if (stopped()) break;
+    }
   } catch (error) {
     return mapError(error, path);
   }
@@ -379,7 +399,9 @@ export async function search(req: SearchRequest): Promise<Result<SearchResult>> 
     entries: results,
     total: results.length,
     elapsedMs: Date.now() - startTime,
-    truncated,
+    coverage,
+    truncated: coverage.hitLimit || coverage.scanLimit || coverage.cancelled ||
+      !!(coverage.unreadable || coverage.depthLimited || coverage.links || coverage.hidden),
   });
 }
 

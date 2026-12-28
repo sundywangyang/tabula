@@ -1,0 +1,115 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { AppConfig } from '@tabula/bridge';
+import { useFileStore } from '../../stores/file-store';
+import { useLayoutStore } from '../../stores/layout-store';
+import { basename } from '../../stores/file/paths';
+import { setCachedTags, getCachedTags } from '../../stores/file/tag-cache';
+import { getResults, HOME, togglePin, type SavedResults } from './library';
+import './LibraryPage.css';
+
+async function openFile(path: string) {
+  const error = await window.tabula.fs.openPath(path);
+  if (error) useFileStore.getState().showToast(error, 'error');
+}
+
+function Home({ paneId }: { paneId: string }) {
+  const [config, update] = useState<Partial<AppConfig>>({});
+  useEffect(() => {
+    let active = true;
+    const read = () => { void window.tabula.config.all().then(s => { if (active) update(s); }); };
+    read();
+    window.addEventListener('focus', read);
+    window.addEventListener('tabula-library-changed', read);
+    return () => { active = false; window.removeEventListener('focus', read); window.removeEventListener('tabula-library-changed', read); };
+  }, []);
+  const save = async <K extends 'recentFiles' | 'recordRecent'>(key: K, value: AppConfig[K]) => {
+    await window.tabula.config.set(key, value);
+    window.dispatchEvent(new Event('tabula-library-changed'));
+  };
+  const pins = config.pinnedFiles ?? [];
+  const recent = config.recentFiles ?? [];
+  const rows = (paths: string[], pinned: boolean) => paths.map(path =>
+    <div className="library-row" key={path} title={path}>
+      <button className="library-file" onClick={() => void openFile(path)}>{basename(path)}<small>{path}</small></button>
+      <button onClick={() => void useFileStore.getState().revealInPane(paneId, path)}>定位</button>
+      <button onClick={() => void togglePin(path)}>{pinned || pins.includes(path) ? '取消固定' : '固定到首页'}</button>
+      {!pinned && <button onClick={() => void save('recentFiles', recent.filter(item => item !== path))}>移除记录</button>}
+    </div>);
+  return <div className="library-page library-home">
+    <h2>收藏文件</h2>{pins.length ? rows(pins, true) : <p>右键文件，在“编辑”中选择“收藏文件”。</p>}
+    <div className="library-actions"><h2>最近文件</h2>
+      <label><input type="checkbox" checked={config.recordRecent !== false} onChange={e => void save('recordRecent', e.target.checked)} /> 记录最近打开的文件</label>
+      <button disabled={!recent.length} onClick={() => void save('recentFiles', [])}>清空记录</button>
+    </div>
+    {recent.length ? rows(recent, false) : <p>暂无最近文件。移除或清空记录不会删除文件。</p>}
+  </div>;
+}
+
+function Results({ page, paneId }: { page: SavedResults; paneId: string }) {
+  const { search } = page;
+  const files = useFileStore.getState();
+  const ref = useRef<HTMLDivElement>(null);
+  const [selection, setSelection] = useState(page.selected);
+  const [tag, setTag] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rows = search.results.slice(search.page * search.pageSize, (search.page + 1) * search.pageSize);
+  const fileType = { all: '全部类型', document: '文档', code: '代码', archive: '压缩包', image: '图片' }[search.fileType];
+  const [offset, setOffset] = useState(search.page);
+  useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = page.top; }, [page, offset]);
+  function turn(delta: number) {
+    page.top = 0;
+    page.search = { ...search, page: offset + delta };
+    setOffset(offset + delta);
+  }
+  function select(next: Set<string>) { page.selected = next; setSelection(next); }
+  const selected = [...selection];
+  async function applyTag() {
+    const value = tag.trim();
+    let failed = 0;
+    setBusy(true);
+    try {
+      for (const path of selected) {
+        const result = await window.tabula.tags.add(path, value).catch(() => null);
+        if (!result?.ok) { failed++; continue; }
+        setCachedTags(path, Array.from(new Set([...getCachedTags(path), value])));
+      }
+      files.showToast(`标签已添加到 ${selected.length - failed} 项，失败 ${failed} 项`, failed ? 'warn' : 'success');
+    } finally { setBusy(false); }
+  }
+  return <div className="library-page library-results">
+    <strong>{search.query || '按条件搜索'} · {search.results.length} 项{search.truncated && ' · 范围受限'}</strong>
+    <small>{(search.roots ?? [search.rootPath]).join(' · ')} · {search.indexed ? '本地索引' : search.allDepths ? '所有子目录' : '深度 5'} · {fileType}
+      {Object.entries(search.criteria ?? {}).filter(([,v]) => v !== undefined).map(([k,v]) =>
+        ' · ' + ({minSize:'最小字节', maxSize:'最大字节', modifiedAfter:'修改自', modifiedBefore:'修改至'}[k] ?? k) + ' ' +
+        (k.startsWith('modified') ? new Date(v!).toLocaleDateString() : v))}
+    </small>
+    <div className="library-actions">
+      <button onClick={() => select(selection.size ? new Set() : new Set(search.results.map(r => r.path)))}>{selection.size ? '取消选择' : '全选'}</button>
+      已选 {selected.length}
+      <button disabled={!selected.length} onClick={() => void window.tabula.fs.writeClipboard(selected.join('\n')).then(() => files.showToast('已复制路径', 'success'))}>复制路径</button>
+      <button disabled={!selected.length} onClick={() => files.copyPaths(paneId, selected)}>复制文件</button>
+      <input aria-label="批量标签" placeholder="输入标签" value={tag} maxLength={60} onChange={e => setTag(e.target.value)} />
+      <button disabled={busy || !selected.length || !tag.trim()} onClick={() => void applyTag()}>批量打标签</button>
+    </div>
+    <div ref={ref} className="library-result-list" onScroll={e => { page.top = e.currentTarget.scrollTop; }}>
+      {rows.map(row => <div className="library-row" key={row.path} title={row.path}>
+        <input type="checkbox" aria-label={'选择 ' + row.path} checked={selection.has(row.path)} onChange={e => {
+          const next = new Set(selection); if (e.target.checked) next.add(row.path); else next.delete(row.path); select(next);
+        }}/>
+        <button className="library-file" onClick={() => row.isDirectory
+          ? void useLayoutStore.getState().pane.navigate(paneId, row.path) : void openFile(row.path)}>{row.name}<small>{row.path}</small></button>
+        <button onClick={() => void files.revealInPane(paneId, row.path)}>定位</button>
+      </div>)}
+    </div>
+    {search.results.length > search.pageSize && <div className="library-actions">
+      <button disabled={!offset} onClick={() => turn(-1)}>上一页</button>第 {offset + 1} 页
+      <button disabled={(offset + 1) * search.pageSize >= search.results.length} onClick={() => turn(1)}>下一页</button>
+    </div>}
+  </div>;
+}
+
+export function LibraryPage({ paneId, path }: { paneId: string; path: string }) {
+  const page = getResults(path);
+  if (path === HOME) return <Home paneId={paneId} />;
+  return page ? <Results paneId={paneId} page={page}/> : <div className="library-page">此搜索属于之前的窗口会话，请重新搜索。</div>;
+}

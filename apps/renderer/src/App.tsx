@@ -12,11 +12,15 @@
  */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ensureStartupDirectory } from './stores/startup-directory';
-import { TitleBar } from './components/TitleBar';
+import { AppSettings, TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { PathBar } from './components/PathBar';
 import { StatusBar } from './components/StatusBar';
 import { ToastHost } from './components/Toast';
+import { getResults } from './features/library/library';
+import { listenExternal } from './external-open';
+import { AcrossPanes } from './components/AcrossPanes';
+import { DeletionReport } from './components/DeletionReport';
 import { ConflictDialog } from './components/ConflictDialog';
 import { InputDialog } from './components/InputDialog';
 import { NewTabDialog } from './components/NewTabDialog';
@@ -47,7 +51,7 @@ import { initPlatformCache, getCachedRootPath } from './platform-cache';
 import './styles/app.css';
 
 // P7:重组件懒加载(仅在用户首次触发时下载对应的 chunk)
-// - PreviewPanel 引入 marked + highlight.js(~200KB),仅 Space 预览时加载
+// - PreviewPanel 仅在预览时加载，Markdown 代码高亮按需加载
 // - GlobalSearch 仅 Ctrl+P 时加载
 // - Settings 仅 Ctrl+, 时加载
 const PreviewPanel = lazy(() =>
@@ -60,8 +64,18 @@ const Settings = lazy(() =>
   import('./features/settings/Settings').then((m) => ({ default: m.Settings })),
 );
 
+function FileOverlays() {
+  const previewOpen = useFileStore(s => !!s.previewState);
+  const searchOpen = useFileStore(s => s.globalSearch.open);
+  return (
+    <>
+      {previewOpen && <Suspense fallback={null}><PreviewPanel /></Suspense>}
+      {searchOpen && <Suspense fallback={null}><GlobalSearch /></Suspense>}
+    </>
+  );
+}
+
 export function App() {
-  const [version, setVersion] = useState<string>('');
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(230);
   const sidebarWidthRef = useRef(sidebarWidth);
@@ -142,6 +156,28 @@ export function App() {
 
   // P3: 重命名/复制
   const clipboard = useFileStore((s) => s.clipboard);
+  const targets = (confirmDeleteData ?? confirmPermanentDeleteData)?.paths;
+  const [checked, setChecked] = useState<{ paths: string[]; warning: string }>();
+  useEffect(() => {
+    if (!targets?.length) { setChecked(undefined); return; }
+    let active = true;
+    void (async () => {
+      for (let start = 0; start < targets.length && active; start += 16) {
+        const paths = targets.slice(start, start + 16);
+        const exists = await Promise.all(paths.map(path => window.tabula.fs.exists(path).catch(() => false)));
+        if (!active) return;
+        const missing = exists.indexOf(false);
+        if (missing !== -1) {
+          setChecked({ paths: targets, warning: '以下项目不存在或无法访问，操作可能中断：' + paths[missing] });
+          return;
+        }
+      }
+      if (active) setChecked({ paths: targets, warning: '' });
+    })();
+    return () => { active = false; };
+  }, [targets]);
+  const checkingTargets = !!targets?.length && checked?.paths !== targets;
+  const deleteWarning = checkingTargets ? '' : checked?.warning ?? '';
   const deleteSelected = useFileStore((s) => s.deleteSelected);
   const getPanePath = useFileStore((s) => s.getPanePath);
   const showToast = useFileStore((s) => s.showToast);
@@ -158,6 +194,8 @@ export function App() {
   // layout-store
   const rootLayout = useLayoutStore((s) => s.rootLayout);
   const activePaneId = useLayoutStore((s) => s.activePaneId);
+  const [readyForPaths, setReadyForPaths] = useState(false);
+  useEffect(() => { if (readyForPaths) return listenExternal(); }, [readyForPaths]);
   const hydrated = useLayoutStore((s) => s.hydrated);
   const hydrateLayout = useLayoutStore((s) => s.hydrateFromConfig);
 
@@ -168,8 +206,11 @@ export function App() {
   // StatusBar 数据:从 active pane 拉
   const activePaneData = useFileStore((s) => s.panes[activePaneId]);
   const activePath = activePaneData?.currentPath ?? '';
-  const activeEntries = activePaneData?.entries ?? [];
-  const activeSelected = activePaneData?.selectedPaths ?? new Set<string>();
+  const pane = findPaneInLayout(rootLayout, activePaneId);
+  const resultsTab = getResults(activePath);
+  const inTrash = pane?.type === 'pane' && pane.tabs.find(tab => tab.id === pane.activeTabId)?.path === 'trash:///';
+  const trashCount = useFileStore(s => s.trashItems.length);
+  const trashSelectedCount = useFileStore(s => s.trashSelectedPaths.size);
 
   useEffect(() => {
     const unsubscribe = useFileStore.subscribe((next, previous) => {
@@ -194,8 +235,6 @@ export function App() {
 
   // 启动:加载配置 + 布局
   useEffect(() => {
-    void window.tabula.app.version().then(setVersion);
-
     // P7 v1:订阅主进程推过来的内存采样;拉取启动计时
     const offMem = window.tabula.perf.onMemorySample((sample) => {
       usePerfStore.getState().setMemory(sample);
@@ -258,6 +297,7 @@ export function App() {
       }
       // 记录首次访问到 history
       if (initPath) recordVisit(initPath);
+      setReadyForPaths(true);
     })();
 
     // P7 v1:首次 paint 后上报(用双 rAF 等到下一帧 commit 完)
@@ -307,8 +347,8 @@ export function App() {
       setNewFile(true, detail.paneId);
     };
     const onConfirmDelete = (e: Event) => {
-      const detail = (e as CustomEvent).detail as { paneId: string; count: number };
-      setConfirmDelete({ paneId: detail.paneId, count: detail.count });
+      const { paneId, paths } = (e as CustomEvent<{ paneId: string; paths: string[] }>).detail;
+      if (paths?.length) setConfirmDelete({ paneId, paths: [...paths] });
     };
     // P7 v1 收口:主进程 `commands:run-command` 事件回推后,统一派发到
     // 命令执行器(与 App.tsx keydown handler 走同一条路径)。
@@ -383,14 +423,19 @@ export function App() {
     return rootLayout;
   }, [hydrated, rootLayout]);
 
+  const titleBar = <TitleBar sidebarVisible={sidebarVisible}
+    onToggleSidebar={() => setSidebarVisible(v => !v)} onSettingsOpen={() => setSettingsOpen(true)} />;
+
   return (
     <div className="app-root">
-      <TitleBar sidebarVisible={sidebarVisible} onToggleSidebar={() => setSidebarVisible((v) => !v)} onSettingsOpen={() => setSettingsOpen(true)} />
+      {!sidebarVisible && titleBar}
 
       <div className="app-body">
         {sidebarVisible && (
           <div className="sidebar-container" style={{ width: sidebarWidth }}>
-            <Sidebar currentPath={activePath} onOpenPath={(p) => { void useLayoutStore.getState().pane.navigate(activePaneId, p); }} />
+            {titleBar}
+            <Sidebar currentPath={inTrash ? 'trash:///' : activePath} onOpenPath={(p) => { void useLayoutStore.getState().pane.navigate(activePaneId, p); }} />
+            <AppSettings onOpen={() => setSettingsOpen(true)} />
             <div className="sidebar-resize" role="separator" aria-label="调整侧边栏宽度" aria-orientation="vertical" onPointerDown={resizeSidebar} />
           </div>
         )}
@@ -402,23 +447,24 @@ export function App() {
             <div className="layout-loading">加载布局…</div>
           )}
           <PathBar />
+          <StatusBar
+            inTrash={inTrash}
+            count={inTrash ? trashCount : resultsTab?.search.results.length ?? activePaneData?.entries.length ?? 0}
+            selectedCount={inTrash ? trashSelectedCount : activePaneData?.selectedPaths.size ?? 0}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            paneCount={paneCount}
+            activePaneIndex={activePaneIndex}
+          />
         </div>
       </div>
-
-      <StatusBar
-        count={activeEntries.length}
-        version={version}
-        selectedCount={activeSelected?.size ?? 0}
-        sortBy={sortBy}
-        sortDir={sortDir}
-        paneCount={paneCount}
-        activePaneIndex={activePaneIndex}
-      />
 
       {/* P3: 全局 dialog / toast */}
       <ToastHost />
       <NewTabDialog />
       <ConflictDialog />
+      <DeletionReport />
+      <AcrossPanes />
 
       {/* P3: 全局右键菜单(单例,挂在 App 顶层,从 data-pane-id 推断目标 pane) */}
       <ContextMenu />
@@ -430,10 +476,7 @@ export function App() {
       <CommandPalette />
 
       {/* P4: 预览 / 全局搜索 — 懒加载(Suspense 兜底) */}
-      <Suspense fallback={null}>
-        <PreviewPanel />
-        <GlobalSearch />
-      </Suspense>
+      <FileOverlays />
 
       {/* P7: 性能面板 (Ctrl+Shift+P) */}
       <PerfPanel />
@@ -443,6 +486,7 @@ export function App() {
 
       <InputDialog
         open={newFolderOpen}
+        kind="folder"
         title="新建文件夹"
         placeholder="新文件夹名称"
         defaultValue=""
@@ -455,6 +499,7 @@ export function App() {
       />
       <InputDialog
         open={newFileOpen}
+        kind="file"
         title="新建文件"
         placeholder="新文件名称(例如 new.txt)"
         defaultValue="new.txt"
@@ -470,18 +515,19 @@ export function App() {
         title="确认删除"
         message={
           confirmDeleteData
-            ? `确认将 ${confirmDeleteData.count} 个项目移到回收站?\n(可在回收站恢复)`
+            ? `要将 ${confirmDeleteData.paths.length} 个项目移到回收站吗？\n你可以从回收站恢复这些项目。`
             : ''
         }
-        warning="删除到回收站后可在「回收站」中恢复,不会立即永久删除。"
+        checking={checkingTargets}
+        warning={deleteWarning}
         okLabel="移到回收站"
         cancelLabel="取消"
         danger
         onOk={async () => {
-          if (confirmDeleteData) {
-            await deleteSelected(confirmDeleteData.paneId);
-          }
           setConfirmDelete(null);
+          if (confirmDeleteData) {
+            await deleteSelected(confirmDeleteData.paneId, confirmDeleteData.paths);
+          }
         }}
         onCancel={() => setConfirmDelete(null)}
       />
@@ -491,21 +537,22 @@ export function App() {
         title="确认永久删除"
         message={
           confirmPermanentDeleteData
-            ? `确认永久删除 ${confirmPermanentDeleteData.count} 个项目?\n此操作不可恢复!`
+            ? `要永久删除 ${confirmPermanentDeleteData.paths.length} 个项目吗？`
             : ''
         }
-        warning="⚠ 永久删除后无法恢复,请谨慎操作!"
+        checking={checkingTargets}
+        warning={['永久删除后无法恢复这些项目。', deleteWarning].filter(Boolean).join(' ')}
         okLabel="永久删除"
         cancelLabel="取消"
         danger
         onOk={async () => {
+          setConfirmPermanentDelete(null);
           if (confirmPermanentDeleteData) {
             await permanentDelete(
               confirmPermanentDeleteData.paneId,
               confirmPermanentDeleteData.paths,
             );
           }
-          setConfirmPermanentDelete(null);
         }}
         onCancel={() => setConfirmPermanentDelete(null)}
       />

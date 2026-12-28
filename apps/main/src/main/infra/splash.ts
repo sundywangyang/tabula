@@ -8,12 +8,10 @@
  * - 提供 `closeSplash()` 给 bootstrap 在主窗口 ready 后调用
  * - 提供 `waitForRendererReady()` 由渲染端主动 `splash:ready` 通知(双保险)
  *
- * 不阻塞主进程超过 2s 的保证:
- * - 创建 splash 是同步 BrowserWindow ctor(< 100ms)
- * - 加载 splash.html 是异步的,但不 await(交给 Electron 自己拉)
- * - bootstrap 走"创建 splash → 创建主窗口(异步加载)→ 等主窗口 ready-to-show → 关闭 splash"路径
+ * 主窗口能快速显示时不创建额外的窗口。慢启动时显示最新进度，
+ * 主窗口就绪或关闭时取消等待，最迟 5 秒后关闭启动屏。
  */
-import { BrowserWindow, app } from 'electron';
+import { BrowserWindow, app, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IpcChannels } from '@tabula/bridge';
@@ -25,12 +23,55 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const SPLASH_WIDTH = 480;
 const SPLASH_HEIGHT = 280;
 
+export function scheduleSplash() {
+  let latest: SplashStatus = { progress: 15, message: '用户配置已就绪…' };
+  let finished = false;
+  let loaded = false;
+  const showTimer = setTimeout(() => {
+    const win = createSplash();
+    win.webContents.once('did-finish-load', () => {
+      if (finished) return;
+      loaded = true;
+      setProgress(latest.progress, latest.message);
+    });
+  }, 900);
+  const timeout = setTimeout(finish, 5000);
+  app.once('before-quit', finish);
+
+  function finish() {
+    if (finished) return;
+    finished = true;
+    clearTimeout(showTimer);
+    clearTimeout(timeout);
+    app.removeListener('before-quit', finish);
+    if (!splashWindow) return;
+    if (!splashWindow.isVisible()) {
+      splashWindow.destroy();
+      splashWindow = null;
+      return;
+    }
+    setProgress(100, '准备就绪');
+    closeSplash();
+  }
+
+  return {
+    progress(progress: number, message: string) {
+      latest = { progress, message };
+      if (loaded && !finished) setProgress(progress, message);
+    },
+    finish,
+  };
+}
+
 function createSplashHtml(appearance: WindowAppearance): string {
+  const icon = nativeImage.createFromPath(app.isPackaged
+    ? join(process.resourcesPath, 'resources', '128.png')
+    : join(app.getAppPath(), 'build-assets', 'icon', 'png', '128.png')).toDataURL();
   return /* html */ `<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';" />
     <title>Tabula</title>
     <style>
       :root {
@@ -44,7 +85,7 @@ function createSplashHtml(appearance: WindowAppearance): string {
       }
       html, body { height: 100%; margin: 0; padding: 0; }
       body {
-        background: var(--bg);
+        background: radial-gradient(ellipse at 50% -30%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 85%), var(--bg);
         color: var(--fg);
         font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
         display: flex;
@@ -57,53 +98,23 @@ function createSplashHtml(appearance: WindowAppearance): string {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 18px;
-        padding: 32px 40px;
+        gap: 13px;
+        padding: 18px 78px;
         width: 100%;
         box-sizing: border-box;
       }
       .logo {
         display: flex;
         align-items: center;
-        gap: 10px;
-        font-size: 32px;
-        font-weight: 600;
-        letter-spacing: 0.5px;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 25px;
+        line-height: 1.2;
+        font-weight: 650;
+        letter-spacing: -.7px;
       }
-      .logo-mark {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 44px;
-        height: 44px;
-        background: var(--accent);
-        border-radius: 10px;
-        color: #fff;
-        font-size: 26px;
-        box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent);
-        animation: pulse 2.4s ease-in-out infinite;
-      }
-      @keyframes pulse {
-        0%, 100% { transform: scale(1); }
-        50% { transform: scale(1.03); }
-      }
-      .version {
-        font-size: 12px;
-        color: var(--fg-dim);
-        font-weight: 400;
-        margin-left: 4px;
-      }
-      .spinner {
-        width: 36px;
-        height: 36px;
-        border: 3px solid var(--separator);
-        border-top-color: var(--accent);
-        border-radius: 50%;
-        animation: spin 0.9s linear infinite;
-      }
-      @keyframes spin {
-        to { transform: rotate(360deg); }
-      }
+      .logo-mark { width: 94px; height: 94px; }
+
       .progress-track {
         width: 100%;
         height: 4px;
@@ -149,16 +160,14 @@ function createSplashHtml(appearance: WindowAppearance): string {
   <body>
     <div class="splash">
       <div class="logo">
-        <span class="logo-mark">▣</span>
+        <img class="logo-mark" src="${icon}" alt="" />
         <span>Tabula</span>
-        <span class="version" id="version">v…</span>
       </div>
-      <div class="spinner" aria-label="loading"></div>
       <div class="progress-track indeterminate" id="track">
         <div class="progress-fill" id="fill"></div>
       </div>
       <div class="message" id="msg">正在准备…</div>
-      <div class="tip">多标签 · 多窗格 · 自由浏览</div>
+      <div class="tip" id="version"></div>
     </div>
     <script>
       (function () {

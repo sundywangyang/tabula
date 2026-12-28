@@ -12,10 +12,12 @@
  * - 快捷键
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Palette, Files, MousePointer2, Globe2, Keyboard, Puzzle, Info, X } from 'lucide-react';
+import { Palette, Files, MousePointer2, Globe2, Keyboard, Puzzle, Info, Check, X } from 'lucide-react';
+import { appIcon } from '../../components/app-icon';
 import { useModal } from '../../components/use-modal';
 import { ACCENT_PRESETS, useThemeStore, type ThemeMode } from '../../stores/theme-store';
 import { useSettingsStore, type SortField, type SortDir, type Language } from '../../stores/settings-store';
+import { getCachedPlatform } from '../../platform-cache';
 import { useFileStore } from '../../stores/file-store';
 import { Shortcuts } from './Shortcuts';
 import './Settings.css';
@@ -138,6 +140,21 @@ export function Settings({ onClose }: SettingsProps) {
   const thumbnailSize = useFileStore(s => s.thumbnailSize);
   // 标签页 (P7 v1)
   const [activeTab, setActiveTab] = useState<TabId>('appearance');
+  const [explorer, setExplorer] = useState(false);
+  const [message, setMessage] = useState('');
+  const [changing, setChanging] = useState(false);
+  const updateMenu = async (value?: boolean) => {
+    setChanging(true);
+    try {
+      const result = await window.tabula.windows.explorerMenu(value);
+      if (result.ok) { setExplorer(result.data); setMessage(''); }
+      else setMessage(result.error.message);
+    } catch (e) { setMessage(String(e)); }
+    finally { setChanging(false); }
+  };
+  useEffect(() => {
+    if (activeTab === 'operations' && getCachedPlatform() === 'windows') void updateMenu();
+  }, [activeTab]);
 
   // P7: 取 app version(给"关于"tab 用)
   const [version, setVersion] = useState<string>('');
@@ -152,13 +169,16 @@ export function Settings({ onClose }: SettingsProps) {
   const themeSetAccent = useThemeStore((s) => s.setAccent);
 
   // settings store
-  const showHidden = useSettingsStore((s) => s.showHidden);
+  const pinyinJump = useFileStore(s => s.pinyinJump);
+  const showDotFiles = useFileStore(s => s.showDotFiles);
+  const showSystem = useFileStore(s => s.showSystem);
+  const showHidden = useFileStore((s) => s.showHidden);
   const showExtensions = useSettingsStore((s) => s.showExtensions);
   const sortBy = useSettingsStore((s) => s.sortBy);
   const sortDir = useSettingsStore((s) => s.sortDir);
   const confirmDelete = useSettingsStore((s) => s.confirmDelete);
   const language = useSettingsStore((s) => s.language);
-  const setShowHidden = useSettingsStore((s) => s.setShowHidden);
+  const setVisibility = useFileStore(s => s.setVisibility);
   const setShowExtensions = useSettingsStore((s) => s.setShowExtensions);
   const setSortBy = useSettingsStore((s) => s.setSortBy);
   const setSortDir = useSettingsStore((s) => s.setSortDir);
@@ -205,7 +225,7 @@ export function Settings({ onClose }: SettingsProps) {
         {/* Header */}
         <div className="settings-header">
           <span className="settings-title">设置</span>
-          <button className="settings-close" onClick={onClose} title="关闭 (Esc)">
+          <button className="settings-close" aria-label="关闭设置" onClick={onClose} title="关闭 (Esc)">
             <X size={15} />
           </button>
         </div>
@@ -221,7 +241,7 @@ export function Settings({ onClose }: SettingsProps) {
                 className={`settings-tab ${activeTab === t.id ? 'active' : ''}`}
                 onClick={() => setActiveTab(t.id)}
               >
-                <span className="settings-tab-icon">{t.icon}</span>
+                <span className="settings-tab-icon" data-kind={t.id}>{t.icon}</span>
                 <span className="settings-tab-label">{t.label}</span>
               </button>
             ))}
@@ -236,6 +256,7 @@ export function Settings({ onClose }: SettingsProps) {
                     {THEME_OPTIONS.map((opt) => (
                       <label
                         key={opt.value}
+                        title={opt.desc}
                         className={`settings-radio ${mode === opt.value ? 'active' : ''}`}
                       >
                         <input
@@ -245,8 +266,10 @@ export function Settings({ onClose }: SettingsProps) {
                           checked={mode === opt.value}
                           onChange={() => handleThemeChange(opt.value)}
                         />
+                        <span className={`appearance-preview preview-${opt.value}`} aria-hidden="true">
+                          <span className="appearance-window" />
+                        </span>
                         <span className="settings-radio-label">{opt.label}</span>
-                        <span className="settings-radio-desc">{opt.desc}</span>
                       </label>
                     ))}
                   </div>
@@ -264,7 +287,11 @@ export function Settings({ onClose }: SettingsProps) {
                         style={{ background: p.value }}
                         onClick={() => handleAccentChange(p.value)}
                         title={p.name}
-                      />
+                        aria-label={p.name}
+                        aria-pressed={accentColor.toLowerCase() === p.value.toLowerCase()}
+                      >
+                        <Check size={15} strokeWidth={3} aria-hidden="true" />
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -274,11 +301,21 @@ export function Settings({ onClose }: SettingsProps) {
             {activeTab === 'filelist' && (
               <SettingsSection title="文件列表">
                 <label className="settings-select-row">缩略图尺寸：{thumbnailSize}px <input aria-label="缩略图尺寸" type="range" min="40" max="160" step="8" value={thumbnailSize} onChange={event => useFileStore.getState().setThumbnailSize(Number(event.target.value))} /></label>
+                <Toggle label="拼音首字母定位" description="在文件列表键入名称前缀或拼音首字母，如输入 xm 定位“项目”。"
+                  checked={pinyinJump} onChange={v => useFileStore.getState().setPinyinJump(v)} />
                 <Toggle
                   label="显示隐藏文件"
-                  description="显示以 . 开头的文件"
+                  description="显示带有隐藏属性的项目"
                   checked={showHidden}
-                  onChange={setShowHidden}
+                  onChange={v => setVisibility('showHidden', v)}
+                />
+                <Toggle
+                  label="显示系统文件" description="系统保护项同时带有隐藏属性时，需开启两个选项"
+                  checked={showSystem} onChange={v => setVisibility('showSystem', v)}
+                />
+                <Toggle
+                  label="显示点文件" description="显示名称以 . 开头的文件和目录"
+                  checked={showDotFiles} onChange={v => setVisibility('showDotFiles', v)}
                 />
                 <Toggle
                   label="显示文件扩展名"
@@ -303,6 +340,9 @@ export function Settings({ onClose }: SettingsProps) {
 
             {activeTab === 'operations' && (
               <SettingsSection title="操作">
+                {getCachedPlatform() === 'windows' && <Toggle label="在 Tabula 中打开"
+                  description={message || (changing ? '正在读取资源管理器设置…' : '添加到当前用户的文件夹和目录空白处右键菜单，可在“显示更多选项”中找到。')}
+                  checked={explorer} onChange={value => { if (!changing) void updateMenu(value); }} />}
                 <Toggle
                   label="确认删除"
                   description="删除文件前显示确认对话框"
@@ -333,12 +373,13 @@ export function Settings({ onClose }: SettingsProps) {
             )}
 
             {activeTab === 'about' && (
-              <SettingsSection title="关于 & 诊断">
+              <SettingsSection title="关于与诊断">
                 <div className="settings-row">
+                  <img src={appIcon} className="settings-app-icon" alt="" width="52" height="52" />
                   <div className="settings-row-label">
                     <div className="settings-row-title">Tabula</div>
                     <div className="settings-row-desc">
-                      Windows 文件管理器 · 多标签 · 窗格分区 · 插件扩展
+                      多标签文件管理器
                     </div>
                   </div>
                   <div className="settings-row-value">
@@ -349,7 +390,7 @@ export function Settings({ onClose }: SettingsProps) {
                   <div className="settings-row-label">
                     <div className="settings-row-title">日志目录</div>
                     <div className="settings-row-desc">
-                      主进程与渲染进程的运行日志,排查问题时给开发者
+                      查看主进程与渲染进程的运行日志
                     </div>
                   </div>
                   <div className="settings-row-value">
@@ -365,9 +406,17 @@ export function Settings({ onClose }: SettingsProps) {
                 </div>
                 <div className="settings-row">
                   <div className="settings-row-label">
+                    <div className="settings-row-title">开发者工具</div>
+                  </div>
+                  <button className="settings-link-button" onClick={() => void window.tabula.app.openDevTools()}>
+                    打开 DevTools
+                  </button>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-row-label">
                     <div className="settings-row-title">检查更新</div>
                     <div className="settings-row-desc">
-                      手动触发一次更新检查(开发模式 / 未签名构建将显示"已禁用")
+                      开发模式和未签名版本停用自动更新
                     </div>
                   </div>
                   <div className="settings-row-value">

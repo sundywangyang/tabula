@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   stat: vi.fn(),
+  open: vi.fn(),
   execFile: vi.fn(),
   createFromPath: vi.fn(),
   createThumbnailFromPath: vi.fn(),
 }));
-vi.mock('node:fs', () => ({ promises: { stat: mocks.stat } }));
+vi.mock('node:fs', () => ({ promises: { stat: mocks.stat, open: mocks.open } }));
 vi.mock('node:child_process', () => ({ execFile: mocks.execFile }));
 vi.mock('electron', () => ({ nativeImage: {
   createFromPath: mocks.createFromPath,
@@ -160,5 +161,59 @@ describe('thumbnail generation', () => {
     expect((await getThumbnail('/pictures/photo.jpg')).ok).toBe(false);
     expect(mocks.createThumbnailFromPath).not.toHaveBeenCalled();
     expect(mocks.execFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('Windows thumbnail memory', () => {
+  const close = vi.fn();
+  function header(bytes: Buffer) {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'win32' });
+    mocks.open.mockResolvedValue({
+      read: async (buffer: Buffer) => ({ bytesRead: bytes.copy(buffer) }),
+      close,
+    });
+  }
+  const png = Buffer.from('89504e470d0a1a0a0000000d494844520000100000000800', 'hex');
+
+  it('gets a scaled shell image without decoding a full PNG and closes the header handle', async () => {
+    header(png);
+    const result = await getThumbnail('C:/pictures/photo.PNG');
+    expect(result).toMatchObject({ ok: true, data: { width: 4096, height: 2048, thumbWidth: 128, thumbHeight: 64 } });
+    expect(mocks.createThumbnailFromPath).toHaveBeenCalledWith('C:/pictures/photo.PNG', { width: 128, height: 128 });
+    expect(mocks.createFromPath).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('reads progressive JPEG dimensions after metadata and preserves rotated thumbnail dimensions', async () => {
+    header(Buffer.from('ffd8ffe1000601020304ffc2000b080800100001011100', 'hex'));
+    mocks.createThumbnailFromPath.mockResolvedValueOnce(image(64, 128));
+    expect(await getThumbnail('C:/pictures/photo.jpeg')).toMatchObject({
+      ok: true, data: { width: 4096, height: 2048, thumbWidth: 64, thumbHeight: 128 },
+    });
+    expect(mocks.createFromPath).not.toHaveBeenCalled();
+  });
+
+  it('falls back for a truncated JPEG, a missing shell handler or an empty thumbnail', async () => {
+    header(Buffer.from('ffd8ffe1011000', 'hex'));
+    await getThumbnail('C:/pictures/short.jpg');
+    expect(mocks.createThumbnailFromPath).not.toHaveBeenCalled();
+    header(png);
+    mocks.createThumbnailFromPath.mockRejectedValueOnce(new Error('handler unavailable'))
+      .mockResolvedValueOnce({ isEmpty: () => true });
+    for (const name of ['one', 'two']) {
+      expect(await getThumbnail(name + '.png')).toMatchObject({ ok: true, data: { width: 4096, thumbWidth: 128 } });
+    }
+    expect(mocks.createFromPath).toHaveBeenCalledTimes(3);
+    expect(close).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not ask Windows to enlarge a small file', async () => {
+    const small = Buffer.from(png);
+    small.writeUInt32BE(48, 16);
+    small.writeUInt32BE(24, 20);
+    header(small);
+    mocks.createFromPath.mockReturnValueOnce(image(48, 24));
+    expect(await getThumbnail('small.png')).toMatchObject({ ok: true, data: { thumbWidth: 48, thumbHeight: 24 } });
+    expect(mocks.createThumbnailFromPath).not.toHaveBeenCalled();
   });
 });

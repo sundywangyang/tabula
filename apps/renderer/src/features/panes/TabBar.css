@@ -1,29 +1,29 @@
-/**
- * 标签栏 (macOS Big Sur+ 风格)
- *
- * - 全圆角 pill 形状
- * - 固定 tab 宽度, 让位精确 (--tab-w 180px 默认)
- * - active tab 顶部 accent 高亮条
- * - P2 v2: 拖动相关视觉态(opacity、插入指示线)
- */
-
+/* Keep tab geometry in sync with pointer reordering. */
 .tab-bar {
   --tab-w: 160px;             /* 单个 tab 的最大宽度 (含 padding) */
   --tab-gap: 2px;              /* tab 之间的间距 (与下方 gap 一致) */
   display: flex;
   align-items: stretch;
   height: var(--tabbar-h);
-  background: var(--bg-toolbar);
+  background: color-mix(in srgb, var(--bg-toolbar), var(--fg-primary) 4%);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  padding: 3px 6px;
+  padding: 0 6px;
   gap: var(--tab-gap);
+  min-width: 0;
+}
+.tab-strip {
+  display: flex;
+  min-width: 0;
+  position: relative;
+  gap: var(--tab-gap);
+  padding: 3px 2px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;       /* 隐藏水平滚动条 */
 }
 
-.tab-bar::-webkit-scrollbar {
+.tab-strip::-webkit-scrollbar {
   display: none;
 }
 
@@ -31,9 +31,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px;
+  padding: 0 5px 0 10px;
   flex: 0 1 var(--tab-w, 160px); /* grow 0 不放大, shrink 1 空间不足时缩, basis 160 */
-  min-width: 20px;                /* 最小宽度 (极度压缩时保留可点击区域) */
+  min-width: 68px;
   max-width: 160px;               /* 最大宽度, tab-bar-wrap 宽于 tab 总和时按 160 排 */
   width: var(--tab-w, 160px);     /* 期望宽度, 浏览器按 flex 实际算 */
   height: var(--tab-h);
@@ -41,7 +41,7 @@
   font-size: 12px;
   color: var(--fg-secondary);
   background: transparent;
-  border: 0.5px solid transparent;
+  border: 0;
   cursor: pointer;
   user-select: none;
   touch-action: none;
@@ -82,10 +82,10 @@
 }
 
 .tab-chip.tab-active {
-  background: var(--bg-base);
+  background: var(--bg-elevated);
   color: var(--fg-primary);
-  border-color: var(--border);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--control-shadow);
+  font-weight: 550;
 }
 
 /* macOS-style 顶部 accent 高亮条 */
@@ -198,13 +198,6 @@
   height: 12px;
 }
 
-.tab-title {
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-}
 
 .tab-close {
   display: inline-flex;
@@ -249,7 +242,7 @@
 
 /* 关闭当前窗格按钮 */
 .pane-close-btn {
-  display: inline-flex !important;
+  display: inline-flex;
   margin-left: auto;
   margin-right: 2px;
   align-self: center;
@@ -283,93 +276,30 @@
   color: var(--fg-primary);
 }
 
-/* =================== macOS 风格 chip 调整 ===================
- * 1. 隐藏 folder icon (Safari/Chrome on macOS 风格: 标题文字直接铺开)
- *    pinned/preview tab 的 icon 仍保留 (Pin/Eye 有意义, Folder 没意义)
- * 2. close 按钮放最左 (用 flex order 改视觉顺序, DOM 顺序不动,
- *    不影响拖动 hit-test 和 ctx menu 逻辑)
- * 实现: 渲染时给 folder 类型的 .tab-icon 加 data-kind="folder",
- * CSS 按 [data-kind] 选择器精确隐藏
- */
-.tab-bar.is-mac .tab-icon[data-kind='folder'] {
-  display: none;
+.tab-chip > .tab-close { width: 18px; height: 18px; border-radius: 5px; }
+.tab-chip > .tab-close:hover { background: var(--bg-active); color: var(--fg-primary); }
+.tab-chip:not(.tab-active,:hover,:focus-within) > .tab-close { opacity: 0; }
+.tab-chip:not(.tab-active,:hover):has(+ .tab-chip:not(.tab-active))::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  height: 14px;
+  width: 1px;
+  background: var(--border);
 }
+.pane-unfocused .tab-active { color: var(--fg-secondary); box-shadow: none; background: var(--bg-hover); }
 
-/* close 按钮 order 调到最左 (默认是 0, 设 -1 跑到 icon 前面) */
-.tab-bar.is-mac .tab-chip > .tab-close {
-  order: -1;
-  margin-left: 0;
-  margin-right: 2px;
+/* 缩窄时保留标题，优先让出图标与关闭按钮的位置。 */
+.tab-chip { container: tab / inline-size; }
+@container tab (max-width: 104px) {
+  .tab-chip:not(.tab-pinned) .tab-icon { display: none; }
 }
-/* macOS 下 title 紧跟 close 后面, 左边距归零 */
-.tab-bar.is-mac .tab-chip > .tab-title {
-  margin-left: 0;
+@container tab (max-width: 80px) {
+  .tab-chip:not(:hover,:focus-within) .tab-close { display: none; }
 }
-/* macOS 调 padding: 右侧 10, 左侧 8 (close 按钮视觉呼吸) */
-.tab-bar.is-mac .tab-chip {
-  padding: 0 10px 0 8px;
-  gap: 4px;
-}
-
-/* =================== 极窄 pane渐进收缩 ===================
- * .pane-view 已设置 container-type: inline-size / container-name: pane
- * (Toolbar.css)，tabs 响应 pane 实际宽度收缩。
- */
-
-/* =================== tab 自身宽度过窄的渐进收缩 ===================
- * tab-bar 总宽 < N × 160 时, flex 会把每个 chip 缩到 < 160
- * 用 chip 自身的 container query 让 title/close 在不同时机隐藏
- * .tab-chip 已设置 container-type: inline-size / container-name: tab
- */
-.tab-chip {
-  container-type: inline-size;
-  container-name: tab;
-}
-
-/* chip 宽度 < 100px: 隐藏 title (只剩 icon + close) */
-@container tab (max-width: 100px) {
-  .tab-chip .tab-title {
-    display: none;
-  }
-  .tab-chip {
-    padding: 0 6px;
-    gap: 4px;
-    justify-content: center;
-  }
-}
-
-/* chip 宽度 < 50px: 隐藏 close 按钮 (只剩 icon) */
-@container tab (max-width: 50px) {
-  .tab-chip .tab-close {
-    display: none;
-  }
-  .tab-chip {
-    padding: 0 4px;
-  }
-}
-
-/* 极窄 pane: 渐进收缩 tab 整体 (icon-only 模式) */
-@container pane (max-width: 280px) {
-  .tab-chip {
-    flex-shrink: 1;
-    min-width: 26px;
-    padding: 0 6px;
-    justify-content: center;
-  }
-  .tab-title {
-    display: none;
-  }
-}
-
-/* 更窄: 只保留 icon 和 close */
-@container pane (max-width: 200px) {
-  .tab-chip {
-    flex-shrink: 1;
-    min-width: 22px;
-    padding: 0 2px;
-    gap: 2px;
-    justify-content: center;
-  }
+@container pane (max-width: 360px) {
+  .tab-chip { padding: 0 4px 0 6px; gap: 2px; }
+  .tab-add { margin-left: 0; }
 }
 
 /* =================== 标签右键菜单 =================== */

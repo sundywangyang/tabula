@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { getCachedTags } from '../../../components/context-menu/tags';
+import { getCachedTags } from '../../../stores/file/tag-cache';
 import { FileThumb } from './FileThumb';
 import { RenameInput } from './RenameInput';
 import { buildGroupedRows, computeOverlayStyle, displayName, type FileViewProps } from './shared';

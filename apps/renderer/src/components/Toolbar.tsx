@@ -2,12 +2,13 @@
 import { useState, type ReactNode } from 'react';
 import type { FileTypeCategory, LayoutNode } from '@tabula/bridge';
 import {
-  ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Columns2, Copy, Eye,
+  ArrowDownUp, ChevronLeft, ChevronRight, ChevronUp, CircleEllipsis, Clipboard, Columns2, Copy, Eye,
   FilePlus2, Filter, Folder, FolderPlus, LayoutGrid, LayoutList, Link2, List,
-  MapPin, MoreHorizontal, PanelTop, Pencil, Plus, RotateCw, Scissors, Search,
+  MapPin, PanelTop, Pencil, Plus, RotateCw, Scissors, Search,
   Star, Terminal, Trash2, Type, Wrench,
 } from 'lucide-react';
 import { useFileStore, type GroupByMode, type SortField, type ViewMode } from '../stores/file-store';
+import { sendAcross } from './AcrossPanes';
 import { useUiDialogsStore } from '../stores/ui-dialogs-store';
 import { useFavoritesStore } from '../stores/favorites-store';
 import { useLayoutStore } from '../stores/layout-store';
@@ -17,6 +18,7 @@ import { shortcutLabel } from '../shortcut-label';
 import { parentPath } from '../stores/file/paths';
 import { Tooltip } from './Tooltip';
 import { ToolbarMenu, type ToolbarMenuEntry } from './ToolbarMenu';
+import { SearchBar } from '../features/file-list/SearchBar';
 import './Toolbar.css';
 
 const EMPTY_SET = new Set<string>();
@@ -151,20 +153,23 @@ export function Toolbar({ paneId }: { paneId: string }) {
     { type: 'separator', id: 'group-separator' },
     ...GROUPS.map(({ mode, label }) => ({ id: `group-${mode}`, label, checked: groupBy === mode, action: () => file.setGroupBy(paneId, mode) })),
   ];
+  const selected = useFileStore(s => s.panes[paneId]?.selectedPaths);
   const splitItems: ToolbarMenuEntry[] = [
+    { id: 'to-other-copy', label: '复制到另一栏', disabled: !selected?.size, action: () => sendAcross(paneId, [...(selected ?? [])], 'copy') },
+    { id: 'to-other-move', label: '移动到另一栏', disabled: !selected?.size, action: () => sendAcross(paneId, [...(selected ?? [])], 'move') },
     { id: 'split-horizontal', label: '左右分屏', icon: <Columns2 size={16} />, shortcut: shortcut('pane.split-horizontal'), action: () => useLayoutStore.getState().pane.splitPane(paneId, 'horizontal') },
     { id: 'split-vertical', label: '上下分屏', icon: <PanelTop size={16} />, shortcut: shortcut('pane.split-vertical'), action: () => useLayoutStore.getState().pane.splitPane(paneId, 'vertical') },
   ];
   const moreItems: ToolbarMenuEntry[] = [
-    { id: 'back', label: '后退', icon: <ArrowLeft size={16} />, disabled: !canGoBack, action: goBack },
-    { id: 'forward', label: '前进', icon: <ArrowRight size={16} />, disabled: !canGoForward, action: goForward },
+    { id: 'back', label: '后退', icon: <ChevronLeft size={16} />, disabled: !canGoBack, action: goBack },
+    { id: 'forward', label: '前进', icon: <ChevronRight size={16} />, disabled: !canGoForward, action: goForward },
     { type: 'separator', id: 'edit-separator' },
     { id: 'copy', label: '复制', icon: <Copy size={16} />, shortcut: shortcut('file.copy'), disabled: !hasSelection, action: () => file.copySelected(paneId) },
     { id: 'cut', label: '剪切', icon: <Scissors size={16} />, shortcut: shortcut('file.cut'), disabled: !hasSelection, action: () => file.cutSelected(paneId) },
     { id: 'paste', label: '粘贴', icon: <Clipboard size={16} />, shortcut: shortcut('file.paste'), disabled: !hasClipboard, action: () => { void file.pasteToPane(paneId); } },
     { id: 'rename', label: '重命名', icon: <Pencil size={16} />, shortcut: shortcut('file.rename'), disabled: !hasSelection && !cursorPath, action: rename },
     { id: 'copy-path', label: '复制路径', icon: <Link2 size={16} />, disabled: !hasSelection && !cursorPath, action: () => { void copyPath(); } },
-    { id: 'delete', label: '移到回收站', icon: <Trash2 size={16} />, shortcut: shortcut('file.delete'), disabled: !hasSelection, danger: true, action: () => window.dispatchEvent(new CustomEvent('tabula:confirm-delete', { detail: { paneId, count: selectedPaths.size } })) },
+    { id: 'delete', label: '移到回收站', icon: <Trash2 size={16} />, shortcut: shortcut('file.delete'), disabled: !hasSelection, danger: true, action: () => window.dispatchEvent(new CustomEvent('tabula:confirm-delete', { detail: { paneId, paths: [...selectedPaths] } })) },
     { type: 'separator', id: 'folder-separator' },
     { id: 'new', label: '新建', icon: <Plus size={16} />, children: newItems },
     { id: 'path', label: '转到路径', icon: <MapPin size={16} />, shortcut: shortcut('file.path-bar'), action: () => file.openPathBar(paneId) },
@@ -192,10 +197,10 @@ export function Toolbar({ paneId }: { paneId: string }) {
     : openMenu?.kind === 'more' ? '更多操作' : '浏览历史';
 
   return (
-    <div className="toolbar" role="toolbar" aria-label="文件夹工具栏" data-no-context-menu onContextMenu={(event) => event.preventDefault()}>
+    <div className={`toolbar${searchOpen ? ' searching' : ''}`} role="toolbar" aria-label="文件夹工具栏" data-no-context-menu onContextMenu={(event) => event.preventDefault()}>
       <div className="toolbar-navigation toolbar-group">
-        {([{ direction: 'back', label: '后退', icon: <ArrowLeft size={17} />, enabled: canGoBack, action: goBack },
-          { direction: 'forward', label: '前进', icon: <ArrowRight size={17} />, enabled: canGoForward, action: goForward }] as const).map(({ direction, label, icon, enabled, action }) => (
+        {([{ direction: 'back', label: '后退', icon: <ChevronLeft size={21} />, enabled: canGoBack, action: goBack },
+          { direction: 'forward', label: '前进', icon: <ChevronRight size={21} />, enabled: canGoForward, action: goForward }] as const).map(({ direction, label, icon, enabled, action }) => (
           <Tooltip key={direction} label={`${label}（右键查看历史）`} shortcut="无快捷键">
             <button className="toolbar-btn" aria-label={label} disabled={!enabled} onClick={action} onContextMenu={(event) => { event.preventDefault(); if (enabled) toggleMenu(direction, event.currentTarget); }}>{icon}</button>
           </Tooltip>
@@ -203,12 +208,12 @@ export function Toolbar({ paneId }: { paneId: string }) {
         <Tooltip label="向上一级" shortcut={shortcut('navigation.parent')}>
           <button className="toolbar-btn" aria-label="向上一级" disabled={!parent}
             onClick={() => { if (parent) void useLayoutStore.getState().pane.navigate(paneId, parent); }}>
-            <ArrowUp size={17} />
+            <ChevronUp size={18} />
           </button>
         </Tooltip>
       </div>
       <button className="toolbar-location" title={currentPath || '转到路径'} aria-label={`当前目录：${folderName}，转到路径`} onClick={() => file.openPathBar(paneId)}>
-        <Folder size={17} /><span>{folderName}</span>
+        <span>{folderName}</span>
       </button>
       <div className="toolbar-actions toolbar-group">
         <span className="toolbar-create">
@@ -224,16 +229,22 @@ export function Toolbar({ paneId }: { paneId: string }) {
         <span className="toolbar-arrange"><Tooltip label="排序与分组">
           <button className="toolbar-btn" aria-label="排序与分组" aria-haspopup="menu" aria-expanded={openMenu?.kind === 'arrange'} onClick={(event) => toggleMenu('arrange', event.currentTarget)}><ArrowDownUp size={17} /></button>
         </Tooltip></span>
-        <span className="toolbar-search"><Tooltip label="搜索当前目录" shortcut={shortcut('search.focus')}>
-          <button className={`toolbar-btn ${searchOpen ? 'active' : ''}`} aria-label="搜索当前目录" onClick={openSearch}><Search size={17} /></button>
-        </Tooltip></span>
         <span className="toolbar-split"><Tooltip label="左右分屏" shortcut={shortcut('pane.split-horizontal')}>
           <button className="toolbar-btn" aria-label="左右分屏" onClick={() => useLayoutStore.getState().pane.splitPane(paneId, 'horizontal')}><Columns2 size={17} /></button>
         </Tooltip></span>
         <Tooltip label="更多操作">
-          <button className={`toolbar-btn toolbar-more ${openMenu?.kind === 'more' ? 'active' : ''}`} aria-label="更多操作" aria-haspopup="menu" aria-expanded={openMenu?.kind === 'more'} onClick={(event) => toggleMenu('more', event.currentTarget)}><MoreHorizontal size={19} /></button>
+          <button className={`toolbar-btn toolbar-more ${openMenu?.kind === 'more' ? 'active' : ''}`} aria-label="更多操作" aria-haspopup="menu" aria-expanded={openMenu?.kind === 'more'} onClick={(event) => toggleMenu('more', event.currentTarget)}><CircleEllipsis size={19} /></button>
         </Tooltip>
       </div>
+      {searchOpen ? <SearchBar paneId={paneId} /> : (
+        <span className="toolbar-search">
+          <Tooltip label="搜索当前目录" shortcut={shortcut('search.focus')}>
+            <button className="toolbar-btn" aria-label="搜索当前目录" onClick={openSearch}>
+              <Search size={16} /><span>搜索</span>
+            </button>
+          </Tooltip>
+        </span>
+      )}
       {openMenu && <ToolbarMenu key={openMenu.kind} anchor={openMenu.anchor} label={menuLabel} items={menuItems} paneId={paneId} onClose={closeMenu} />}
     </div>
   );

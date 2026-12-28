@@ -105,6 +105,10 @@ describe('directory request ownership', () => {
 });
 
 describe('conflict execution', () => {
+  beforeEach(() => {
+    // An existing file pair must be readable to offer version comparison.
+    mock.fs.stat.mockResolvedValue({ ok: true, data: { isDirectory: false, size: 3, mtime: 42 } });
+  });
   it('uses the entered keep-both name for an actual copy', async () => {
     mock.fs.exists.mockImplementation(async (path) => path === 'C:\\dest\\a.txt');
     mock.fs.stat.mockResolvedValue({ ok: true, data: { isDirectory: false } });

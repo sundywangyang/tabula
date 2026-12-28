@@ -5,7 +5,16 @@
 
 // =================== 文件系统 ===================
 
+export interface ImagePreview {
+  bytes: Uint8Array;
+  width?: number;
+  height?: number;
+  scaled: boolean;
+}
+
 export interface FsEntry {
+  isHidden?: boolean;
+  isSystem?: boolean;
   customIcon?: string;
   name: string;
   path: string;
@@ -32,6 +41,8 @@ export interface ListDirResult {
   path: string;
   entries: FsEntry[];
   total: number;
+  /** Only tagged entries in this directory. Omitted if the tag store was unavailable. */
+  tagsByPath?: Record<string, string[]>;
 }
 
 /** G010: 设置只读/可写状态，保留其他权限位。 */
@@ -84,7 +95,41 @@ export interface FsError {
   path?: string;
 }
 
+export interface MergeCollision {
+  sourcePath: string;
+  sourceName: string;
+  destPath: string;
+  destDir: string;
+  destName: string;
+  isDirectory: boolean;
+  sourceIsDirectory: boolean;
+  sourceSize: number;
+  destSize: number;
+  sourceMtime: number;
+  destMtime: number;
+  special?: boolean;
+}
+
+export interface FolderPreview {
+  mergeRemoved: number;
+  added: number;
+  replaced: number;
+  removed: number;
+  version: string;
+  additions: { source: string; dest: string; overwrite: boolean }[];
+  conflicts: MergeCollision[];
+  directories: string[];
+}
+
+export interface FolderReview {
+  source: string;
+  destination: string;
+  version: string;
+  merge: boolean;
+}
+
 export interface MoveOrCopyRequest {
+  folderReviews?: FolderReview[];
   sources: string[];
   destination: string;
   overwrite?: boolean;
@@ -109,7 +154,12 @@ export interface MoveOrCopyRequest {
 export interface FileTransferJob {
   id: string;
   mode: 'copy' | 'move';
-  status: 'queued' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+  source?: string;
+  destination?: string;
+  queuePosition?: number;
+  failures?: { path: string; message: string }[];
+  rollback?: 'none' | 'complete' | 'incomplete';
+  status: 'queued' | 'running' | 'pausing' | 'paused' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
   totalItems: number;
   completedItems: number;
   totalBytes: number | null;
@@ -143,6 +193,13 @@ export interface TrashEntry {
   isDirectory: boolean;
 }
 
+export interface DeleteItem {
+  path: string;
+  status: 'success' | 'failed' | 'skipped' | 'notRun';
+  reason?: string;
+}
+export type DeleteResult = Result<void> & { items?: DeleteItem[] };
+
 export interface TrashListResult {
   entries: TrashEntry[];
   total: number;
@@ -150,6 +207,11 @@ export interface TrashListResult {
 
 /** P4 v1: 递归搜索请求参数 */
 export interface SearchRequest {
+  roots?: string[];
+  indexed?: boolean;
+  refreshIndex?: boolean;
+  allDepths?: boolean;
+  visibility?: { showHidden: boolean; showDotFiles?: boolean; showSystem?: boolean };
   /** 搜索根目录 */
   path: string;
   /** 搜索关键词(模糊匹配) */
@@ -184,6 +246,7 @@ export type FileTypeFilter = 'all' | 'image' | 'document' | 'code' | 'archive';
 
 /** P4 v1: 搜索结果条目 */
 export interface SearchHit {
+  root?: string;
   name: string;
   path: string;
   isDirectory: boolean;
@@ -196,7 +259,21 @@ export interface SearchHit {
 }
 
 /** P4 v1: 搜索结果 */
+export interface SearchCoverage {
+  indexedAt?: number;
+  scanned: number;
+  depthLimited: number;
+  unreadable: number;
+  hidden: number;
+  links: number;
+  skippedPaths: string[];
+  hitLimit: boolean;
+  scanLimit: boolean;
+  cancelled: boolean;
+}
+
 export interface SearchResult {
+  coverage?: SearchCoverage;
   entries: SearchHit[];
   total: number;
   /** 搜索用时(ms) */
@@ -419,6 +496,11 @@ export interface FolderViewSettings {
 }
 
 export interface AppConfig {
+  pinyinJump?: boolean;
+  recentFiles?: string[];
+  pinnedFiles?: string[];
+  recordRecent?: boolean;
+  searchRoots?: string[];
   folderViews?: Record<string, FolderViewSettings>;
   sidebarWidth?: number;
   savedSearches?: SavedSearch[];
@@ -428,6 +510,8 @@ export interface AppConfig {
   accentColor?: string;
   language: 'zh-CN' | 'en-US' | string;
   showHidden: boolean;
+  showSystem?: boolean;
+  showDotFiles?: boolean;
   showExtensions: boolean;
   defaultView: 'list' | 'grid' | 'details';
   sortBy: 'name' | 'size' | 'mtime' | 'type';
@@ -793,6 +877,8 @@ export interface ArchiveProgress {
   percent?: number;
   /** phase = error 时 */
   error?: ArchiveError;
+  /** 失败或取消时，已创建或开始写入的路径，最后一项可能仅部分写入。 */
+  writtenPaths?: string[];
 }
 
 /** 归档操作错误码 */

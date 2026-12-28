@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { marked } from 'marked';
-import hljs from 'highlight.js';
+import type { HLJSApi } from 'highlight.js';
 
 // =================== RTF 文档 ===================
 
@@ -21,36 +21,37 @@ export function RtfView({ html }: { html: string; }) {
 // =================== Markdown 渲染 ===================
 
 export function MarkdownView({ text }: { text: string; }) {
-  // 配置 marked:代码块走 highlight.js
-  const html = useMemo(() => {
-    marked.setOptions({
-      gfm: true,
-      breaks: true,
-    });
-    // 拦截 code 节点做高亮
+  const [highlighter, setHighlighter] = useState<HLJSApi>();
+  const { html, hasCode } = useMemo(() => {
+    let hasCode = false;
     const renderer = new marked.Renderer();
-    renderer.code = (codeObj: { text: string; lang?: string; escaped?: boolean; }) => {
-      const code = typeof codeObj === 'string' ? codeObj : codeObj.text;
-      const lang = typeof codeObj === 'string' ? '' : (codeObj.lang ?? '');
+    renderer.code = ({ text: code, lang = '' }) => {
+      hasCode = true;
       let highlighted = escapeHtml(code);
-      if (lang && hljs.getLanguage(lang)) {
+      if (highlighter) {
         try {
-          highlighted = hljs.highlight(code, { language: lang }).value;
+          highlighted = lang && highlighter.getLanguage(lang)
+            ? highlighter.highlight(code, { language: lang }).value
+            : highlighter.highlightAuto(code).value;
         } catch {
-          /* noop */
-        }
-      } else {
-        try {
-          highlighted = hljs.highlightAuto(code).value;
-        } catch {
-          /* noop */
+          // Keep the escaped source for unsupported code.
         }
       }
-      const langClass = lang ? ` class="language-${escapeHtml(lang)} hljs"` : ' class="hljs"';
-      return `<pre><code${langClass}>${highlighted}</code></pre>`;
+      const langClass = lang ? `language-${escapeHtml(lang)} hljs` : 'hljs';
+      return `<pre><code class="${langClass}">${highlighted}</code></pre>`;
     };
-    return marked.parse(text, { renderer, async: false }) as string;
-  }, [text]);
+    const html = marked.parse(text, { renderer, async: false, gfm: true, breaks: true });
+    return { html, hasCode };
+  }, [text, highlighter]);
+
+  useEffect(() => {
+    if (!hasCode || highlighter) return;
+    let active = true;
+    void import('highlight.js').then(({ default: hljs }) => {
+      if (active) setHighlighter(hljs);
+    }).catch(() => { /* The escaped code remains readable if the chunk is unavailable. */ });
+    return () => { active = false; };
+  }, [hasCode, highlighter]);
 
   return (
     <div

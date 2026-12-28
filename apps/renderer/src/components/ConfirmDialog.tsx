@@ -5,7 +5,7 @@
  * 渲染一个简单的模态框。
  */
 import { useEffect, useRef } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { Trash2, TriangleAlert } from 'lucide-react';
 import './ConfirmDialog.css';
 
 export interface ConfirmDialogProps {
@@ -16,6 +16,7 @@ export interface ConfirmDialogProps {
   okLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  checking?: boolean;
   onOk: () => void;
   onCancel: () => void;
 }
@@ -28,16 +29,17 @@ export function ConfirmDialog({
   okLabel = '确定',
   cancelLabel = '取消',
   danger = false,
+  checking = false,
   onOk,
   onCancel,
 }: ConfirmDialogProps) {
   const okRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (open) {
+    if (open && !checking) {
       requestAnimationFrame(() => okRef.current?.focus());
     }
-  }, [open]);
+  }, [open, checking]);
 
   if (!open) return null;
 
@@ -48,9 +50,9 @@ export function ConfirmDialog({
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div className="ui-surface confirm-dialog" role="alertdialog" aria-modal="true">
+      <div className="ui-surface confirm-dialog" role="alertdialog" aria-modal="true" aria-label={title}>
         <div className="confirm-title">
-          {danger && <span className="confirm-icon"><TriangleAlert size={18} /></span>}
+          {danger && <span className="confirm-icon">{warning ? <TriangleAlert size={28} /> : <Trash2 size={26} />}</span>}
           {title}
         </div>
         <div className="confirm-message">{message}</div>
@@ -61,10 +63,11 @@ export function ConfirmDialog({
           </button>
           <button
             ref={okRef}
+            disabled={checking}
             className={`ui-control-button confirm-btn ${danger ? 'confirm-btn-danger' : 'confirm-btn-primary'}`}
             onClick={onOk}
           >
-            {okLabel}
+            {checking ? '正在检查…' : okLabel}
           </button>
         </div>
       </div>

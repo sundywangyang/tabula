@@ -166,16 +166,7 @@ export function runCommandById(commandId: string): boolean {
       }
       return true;
     }
-    case 'file.delete': {
-      const data = file.panes[activePaneId];
-      const selected = data?.selectedPaths ?? new Set<string>();
-      if (selected.size === 0) {
-        showToast('未选中任何项', 'warn');
-        return false;
-      }
-      dialogs.setConfirmDelete({ paneId: activePaneId, count: selected.size });
-      return true;
-    }
+    case 'file.delete':
     case 'file.delete-permanent': {
       const data = file.panes[activePaneId];
       const selected = data?.selectedPaths ?? new Set<string>();
@@ -183,11 +174,9 @@ export function runCommandById(commandId: string): boolean {
         showToast('未选中任何项', 'warn');
         return false;
       }
-      dialogs.setConfirmPermanentDelete({
-        paneId: activePaneId,
-        count: selected.size,
-        paths: Array.from(selected),
-      });
+      const snapshot = { paneId: activePaneId, paths: Array.from(selected) };
+      if (commandId === 'file.delete') dialogs.setConfirmDelete(snapshot);
+      else dialogs.setConfirmPermanentDelete(snapshot);
       return true;
     }
     case 'file.rename': {

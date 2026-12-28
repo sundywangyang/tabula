@@ -18,6 +18,18 @@ export function pathToBreadcrumb(p: string): BreadcrumbSegment[] {
 
   const isWindows = /^[a-zA-Z]:[\\/]?/.test(p);
   const isPosixAbs = p.startsWith('/');
+  if (p.startsWith('\\\\')) {
+    const [host, share, ...rest] = p.split(/[\\/]/).filter(Boolean);
+    if (host && share) {
+      let acc = '\\\\' + host + '\\' + share;
+      segments.push({ name: acc, path: acc + '\\' });
+      for (const part of rest) {
+        acc += '\\' + part;
+        segments.push({ name: part, path: acc });
+      }
+      return segments;
+    }
+  }
 
   if (isWindows) {
     // Windows: C:\Users\foo
@@ -67,7 +79,7 @@ export function joinPath(parent: string, name: string): string {
 }
 
 export function parentPath(p: string): string {
-  if (!p) return '';
+  if (!p || /^\\\\[^\\/]+[\\/][^\\/]+[\\/]?$/.test(p)) return '';
   if (/^[a-zA-Z]:[\\/]?$/.test(p)) return '';
   const m = p.match(/^(.*)[\\/]([^\\/]+)[\\/]?$/);
   if (m) {

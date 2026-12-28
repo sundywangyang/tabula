@@ -29,14 +29,16 @@ export function findShortcutCommand(
 }
 
 function isShortcutModalOpen(): boolean {
+  // Local alerts, including the empty-trash prompt, own Escape and destructive shortcuts.
+  if (document.querySelector('[role="alertdialog"][aria-modal="true"]')) return true;
   const dialogs = useUiDialogsStore.getState();
   const file = useFileStore.getState();
   return Boolean(dialogs.newTabPaneId || dialogs.toolsDialog || dialogs.settingsOpen || dialogs.newFolderOpen || dialogs.newFileOpen || dialogs.confirmDeleteOpen
-    || dialogs.confirmPermanentDeleteOpen || dialogs.batchRename.open || dialogs.propertiesPanel.open || file.pendingConflicts || file.globalSearch.open);
+    || dialogs.confirmPermanentDeleteOpen || dialogs.batchRename.open || dialogs.propertiesPanel.open || file.deletionReport || file.pendingConflicts || file.globalSearch.open);
 }
 
 function isTextInput(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+  return target instanceof Element && !target.hasAttribute('data-typeahead') && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
 }
 
 /** Native menu accelerators must respect the same editing and modal context as keydown. */
@@ -49,7 +51,7 @@ export function handleNativeCloseTabCommand(): void {
 
 /** Capture before component handlers, so a key executes exactly one command. */
 export function handleShortcutKeyDown(event: KeyboardEvent): void {
-  if (event.defaultPrevented || event.isComposing) return;
+  if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
   // Portal menus own navigation and Escape; never dispatch file commands behind them.
   if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
   // The open context menu owns Escape; let its handler close it without clearing selection.

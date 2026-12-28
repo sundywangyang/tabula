@@ -1,78 +1,45 @@
-/**
- * 当前目录搜索栏样式
- */
-
-.search-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 10px;
-  background: var(--bg-toolbar);
-  border-bottom: 1px solid var(--border);
-  animation: search-bar-in 0.12s ease-out;
-}
-
-@keyframes search-bar-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.search-bar-icon {
-  font-size: 12px;
-  color: var(--fg-tertiary);
-  flex-shrink: 0;
-}
-
-.search-bar-input {
-  flex: 1;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  outline: none;
-  color: var(--fg-primary);
-  font-size: 12px;
-  padding: 3px 8px;
-  min-width: 0;
-}
-
-.search-bar-input:focus {
-  border-color: var(--accent);
-}
-
-.search-bar-input::placeholder {
-  color: var(--fg-tertiary);
-}
-
-.search-bar-clear {
-  width: 20px;
-  height: 20px;
-  border-radius: 3px;
-  color: var(--fg-tertiary);
-  font-size: 10px;
+.search-bar, .toolbar-search .toolbar-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: background 0.1s, color 0.1s;
-}
-
-.search-bar-clear:hover {
-  background: var(--bg-active);
-  color: var(--fg-primary);
-}
-
-.search-bar-hint {
-  font-size: 10px;
+  gap: 7px;
+  width: clamp(150px, 17cqw, 230px);
+  height: 30px;
   color: var(--fg-tertiary);
-  flex-shrink: 0;
+  background: var(--control-fill);
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 .5px var(--border);
+  padding: 0 9px;
+  -webkit-app-region: no-drag;
 }
-
-.search-bar { flex-shrink: 0; }
-@container pane (max-width: 420px) { .search-bar-hint { display: none; } }
+.search-bar {
+  flex: none;
+  color: var(--fg-secondary);
+}
+.search-bar:focus-within {
+  background: var(--bg-base);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.search-bar-input, .search-bar-input:focus-visible {
+  background: none;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+}
+.search-bar-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--fg-tertiary);
+  color: var(--bg-base);
+}
+.search-bar-clear:hover { background: var(--fg-secondary); }
+@container pane (max-width: 320px) {
+  .search-bar { flex: 1; width: auto; min-width: 0; }
+  .search-bar-icon { display: none; }
+}

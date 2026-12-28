@@ -2,8 +2,9 @@
  * 面包屑导航
  * P3: 每个路径段作为拖放目标
  */
-import { type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { useLayoutEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { ChevronRight, FolderOpen, HardDrive } from 'lucide-react';
+import { FolderGlyph } from './FileGlyph';
 import './Breadcrumb.css';
 import { useFileStore } from '../stores/file-store';
 import type { BreadcrumbSegment } from '../stores/file-store';
@@ -21,6 +22,19 @@ export function Breadcrumb({
   const setDragTarget = useFileStore((s) => s.setDragTarget);
   const endDrag = useFileStore((s) => s.endDrag);
   const performBulk = useFileStore((s) => s.performBulk);
+
+  const pathRef = useRef<HTMLDivElement>(null);
+  const currentPath = segments.at(-1)?.path;
+  useLayoutEffect(() => {
+    const path = pathRef.current;
+    if (!path) return;
+    const revealCurrent = () => { path.scrollLeft = path.scrollWidth; };
+    revealCurrent();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(revealCurrent);
+    observer.observe(path);
+    return () => observer.disconnect();
+  }, [currentPath]);
 
   const handleSegDragOver = (e: ReactDragEvent<HTMLButtonElement>, targetPath: string) => {
     if (!dragState) return;
@@ -68,6 +82,7 @@ export function Breadcrumb({
         <FolderOpen size={14} strokeWidth={1.6} />
       </button>
       <div
+        ref={pathRef}
         className="breadcrumb-path"
         onDoubleClick={handlePathDoubleClick}
         title="双击空白处复制当前路径"
@@ -92,9 +107,10 @@ export function Breadcrumb({
                   onDrop={(e) => void handleSegDrop(e, seg.path)}
                   title={seg.path}
                 >
-                  {seg.name}
+                  {i === 0 ? <HardDrive size={14} /> : <FolderGlyph size={15} />}
+                  <span>{seg.name}</span>
                 </button>
-                {i < segments.length - 1 && <span className="breadcrumb-sep">›</span>}
+                {i < segments.length - 1 && <ChevronRight className="breadcrumb-sep" size={12} />}
               </span>
             );
           })

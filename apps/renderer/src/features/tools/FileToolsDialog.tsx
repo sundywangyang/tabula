@@ -4,6 +4,7 @@ import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { useUiDialogsStore } from '../../stores/ui-dialogs-store';
 import { useModal } from '../../components/use-modal';
+import { X } from 'lucide-react';
 import './FileToolsDialog.css';
 
 type Dialog = NonNullable<ReturnType<typeof useUiDialogsStore.getState>['toolsDialog']>;
@@ -62,7 +63,7 @@ export function FileToolsDialog({ dialog, onClose }: { dialog: Dialog; onClose: 
   };
   return <div className="ui-overlay file-tools-overlay" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
     <div className="ui-surface file-tools-panel" ref={panel} role="dialog" aria-modal="true" aria-label={labels[dialog.mode]} tabIndex={-1}>
-      <header><h2>{labels[dialog.mode]}</h2><button aria-label="关闭文件工具" onClick={close}>✕</button></header>
+      <header><h2>{labels[dialog.mode]}</h2><button aria-label="关闭文件工具" onClick={close}><X size={15} /></button></header>
       {dialog.mode !== 'network' && <label>路径<input aria-label="工具路径" value={path} onChange={e => setPath(e.target.value)} disabled={busy} /></label>}
       {(dialog.mode === 'content' || dialog.mode === 'duplicates') && <>
         <div className="file-tools-actions"><button disabled={busy} onClick={async () => { const directory = await window.tabula.fs.pickDirectory(); if (directory) setPath(directory); }}>选择文件夹</button>

@@ -3,7 +3,7 @@
  *
  * 结构:
  * - TabBar(一条 tab chips)
- * - Toolbar / SearchBar / FileList / 底部 Breadcrumb
+ * - Toolbar / FileList / 底部 Breadcrumb
  *
  * 焦点 pane 通过选中态和标签前景区分。
  * activeTab.path 变化会触发 file-store.loadDir(用 useEffect 监听)。
@@ -14,13 +14,14 @@
  *  - drop → 调 window.tabula.windows.openWithTab + 从源 pane 移除 tab
  */
 import { useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { LibraryPage } from '../library/LibraryPage';
+import { locationKey, virtualPage } from '../../stores/file/locations';
+import { FolderGlyph } from '../../components/FileGlyph';
 import type { FsEntry, LayoutNode, Tab } from '@tabula/bridge';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { Toolbar } from '../../components/Toolbar';
 import { FileList } from '../file-list/FileList';
-import { SearchBar } from '../file-list/SearchBar';
-import { TrashPane } from '../trash/TrashPane';
+import { TrashPane, TrashToolbar } from '../trash/TrashPane';
 import { useFileStore, type BreadcrumbSegment } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { TabBar, TAB_DND_MIME, type TabDragPayload } from './TabBar';
@@ -65,9 +66,10 @@ export function PaneView({
   const activeTab: Tab | undefined = pane.tabs.find((t) => t.id === pane.activeTabId);
   const activeTabPath = activeTab?.path;
   const isTrash = isTrashPane(activeTabPath);
+  const library = virtualPage(activeTabPath);
   useEffect(() => {
     const path = paneData?.currentPath;
-    if (!path || isTrash || path !== activeTabPath || !window.tabula.fs.watchDirectory) return;
+    if (!path || isTrash || virtualPage(path) || path !== activeTabPath || !window.tabula.fs.watchDirectory) return;
     const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let active = true;
     const off = window.tabula.fs.onDirectoryChanged((event) => {
@@ -87,9 +89,9 @@ export function PaneView({
     if (!activeTab) return;
     if (!isFocused) return;
     if (!activeTabPath) return;
-    if (isTrash) return; // 回收站由 TrashPane 自己加载
+
     const cur = useFileStore.getState().panes[paneId];
-    if (cur?.currentPath !== activeTabPath) {
+    if (cur?.currentPath !== activeTabPath || cur.location !== locationKey(activeTab.id, activeTabPath)) {
       void loadDir(paneId, activeTabPath);
     }
   }, [paneId, activeTab, activeTabPath, loadDir, isFocused, isTrash]);
@@ -252,6 +254,10 @@ export function PaneView({
       onDragLeave={onContainerDragLeave}
       onDrop={onContainerDrop}
     >
+      {library ? <div className="library-bar"><strong>{activeTab?.title}</strong>
+        <button onClick={() => void useFileStore.getState().openGlobalSearch()}>搜索文件</button>
+        <button onClick={handleOpen}>打开文件夹…</button>
+      </div> : isTrash ? <TrashToolbar /> : <Toolbar paneId={paneId} />}
       <div
         className={`tab-bar-wrap ${tabDrag ? 'is-dragging' : ''}`}
         data-no-context-menu
@@ -260,21 +266,16 @@ export function PaneView({
         <TabBar paneId={paneId} pane={pane} />
       </div>
 
-      {!isTrash && (
-        <>
-          <Toolbar paneId={paneId} />
-          <SearchBar paneId={paneId} />
-        </>
-      )}
-
       <div className="pane-content">
         {/* 空窗格(无 tabs):显示引导提示 */}
         {pane.activeTabId === null ? (
           <div className="pane-empty-state">
-            <div className="pane-empty-icon"><FolderOpen size={44} strokeWidth={1.25} /></div>
+            <div className="pane-empty-icon"><FolderGlyph size={64} /></div>
             <div className="pane-empty-title">暂无打开的文件夹</div>
             <div className="pane-empty-hint">双击任意文件夹或在地址栏输入路径开始浏览</div>
           </div>
+        ) : library ? (
+          <LibraryPage paneId={paneId} path={activeTabPath!} key={activeTabPath} />
         ) : isTrash ? (
           <TrashPane paneId={paneId} />
         ) : (
@@ -295,7 +296,7 @@ export function PaneView({
         )}
       </div>
 
-      {!isTrash && (
+      {!library && !isTrash && (
         <div className="pane-pathbar" data-no-context-menu onContextMenu={blockContextMenu}>
           <Breadcrumb segments={breadcrumb} onNavigate={(p) => {
             if (activeTab) replaceTabPath(paneId, activeTab.id, p);

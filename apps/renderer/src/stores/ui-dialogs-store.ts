@@ -33,6 +33,11 @@ export interface BatchRenameState {
   names: string[];
 }
 
+interface DeleteConfirmation {
+  paneId: string;
+  paths: string[];
+}
+
 export interface UiDialogsState {
   newTabPaneId: string | null;
   setNewTabPaneId: (paneId: string | null) => void;
@@ -48,10 +53,10 @@ export interface UiDialogsState {
   newFileTargetPane: string | null;
   /** 移到回收站确认对话框 */
   confirmDeleteOpen: boolean;
-  confirmDeleteData: { paneId: string; count: number } | null;
+  confirmDeleteData: DeleteConfirmation | null;
   /** 永久删除确认对话框 */
   confirmPermanentDeleteOpen: boolean;
-  confirmPermanentDeleteData: { paneId: string; count: number; paths: string[] } | null;
+  confirmPermanentDeleteData: DeleteConfirmation | null;
   /** 设置页 */
   settingsOpen: boolean;
 
@@ -64,10 +69,8 @@ export interface UiDialogsState {
   // setters
   setNewFolder: (open: boolean, paneId?: string | null) => void;
   setNewFile: (open: boolean, paneId?: string | null) => void;
-  setConfirmDelete: (data: { paneId: string; count: number } | null) => void;
-  setConfirmPermanentDelete: (
-    data: { paneId: string; count: number; paths: string[] } | null,
-  ) => void;
+  setConfirmDelete: (data: DeleteConfirmation | null) => void;
+  setConfirmPermanentDelete: (data: DeleteConfirmation | null) => void;
   setSettingsOpen: (open: boolean) => void;
   /** 打开属性面板 */
   openPropertiesPanel: (paneId: string, entry: FsEntry) => void;

@@ -49,6 +49,7 @@ export interface DragState {
 export interface ToastItem {
   id: string;
   message: string;
+  details?: string[];
   kind: 'info' | 'success' | 'warn' | 'error';
   /** ms,0 表示不自动消失 */
   duration: number;
@@ -64,6 +65,13 @@ export interface ProgressInfo {
 
 /** 冲突项:粘贴时若目标已存在 */
 export interface ConflictItem {
+  preview?: import('@tabula/bridge').FolderPreview;
+  sourceIsDirectory?: boolean;
+  sourceSize?: number;
+  sourceMtime?: number;
+  destSize?: number;
+  destMtime?: number;
+  special?: boolean;
   sourcePath: string;
   sourceName: string;
   destPath: string;
@@ -73,10 +81,13 @@ export interface ConflictItem {
 }
 
 /** 冲突解决动作 */
-export type ConflictResolution = 'overwrite' | 'skip' | 'rename' | 'cancelAll';
+export type ConflictResolution = 'overwrite' | 'skip' | 'rename' | 'cancelAll' | 'merge' | 'keepBoth' | 'newer';
 
 /** 等待用户逐个解决的冲突队列 */
 export interface PendingConflicts {
+  reviews?: import('@tabula/bridge').FolderReview[];
+  fileRule?: ConflictResolution;
+  skipped?: boolean;
   /** 发起粘贴的 paneId（用于完成后刷新） */
   paneId: string;
   /** 整批 paste / drop 的参数 */
@@ -93,6 +104,7 @@ export interface PendingConflicts {
 
 /** 单个 pane 持有的文件系统数据(独立于 layout 结构) */
 export interface PaneFileData {
+  location?: string;
   fileType?: FileTypeCategory;
   currentPath: string;
   breadcrumb: BreadcrumbSegment[];
@@ -154,6 +166,9 @@ export interface GlobalSearchHit {
 
 /** 全局搜索状态(全局,单实例) */
 export interface GlobalSearchState {
+  roots?: string[];
+  indexed?: boolean;
+  refreshIndex?: boolean;
   open: boolean;
   query: string;
   /** 文件类型过滤 */
@@ -178,6 +193,10 @@ export interface GlobalSearchState {
   elapsedMs: number;
   criteria?: Pick<SearchRequest, 'minSize' | 'maxSize' | 'modifiedAfter' | 'modifiedBefore'>;
   truncated?: boolean;
+  coverage?: import('@tabula/bridge').SearchCoverage;
+  allDepths?: boolean;
+  limit?: number;
+  cancelled?: boolean;
   hasSearched?: boolean;
 }
 
@@ -206,7 +225,12 @@ export interface FileStore {
   // ===== 共享视图设置(全局)=====
   sortBy: SortField;
   sortDir: SortDir;
+  pinyinJump: boolean;
+  setPinyinJump: (enabled: boolean) => void;
   showHidden: boolean;
+  showDotFiles: boolean;
+  showSystem: boolean;
+  setVisibility: (key: 'showHidden' | 'showSystem' | 'showDotFiles', value: boolean) => void;
   showExtensions: boolean;
 
   // ===== 路径栏(全局模态,操作 targetPaneId)=====
@@ -232,17 +256,12 @@ export interface FileStore {
 
   // ===== P3: 回收站 =====
   /** 回收站条目列表 */
+  deletionReport: { items: import('@tabula/bridge').DeleteItem[]; mode: 'trash' | 'permanent' | 'recycle' | 'restore'; paneId?: string } | null;
   trashItems: TrashEntry[];
   trashLoading: boolean;
   trashError: string | null;
   /** 回收站选中项(itemPath 集合) */
   trashSelectedPaths: Set<string>;
-
-  // ===== P7: 缩略图缓存 =====
-  /** path → 缩略图 dataURL(mtime 一起记,用于后续判定失效) */
-  thumbnails: Map<string, ThumbnailEntry>;
-  /** 正在加载的 path 集合(去重 + UI 状态) */
-  thumbnailLoading: Set<string>;
 
   // ===== Archive (压缩 / 解压) =====
   /** 活跃的归档任务(jobId → 最新进度),包含已完成/失败(用于查询历史) */
@@ -259,7 +278,8 @@ export interface FileStore {
   ensurePane: (paneId: string) => Promise<void>;
   removePaneData: (paneId: string) => void;
   clearPaneDirectory: (paneId: string) => void;
-  loadDir: (paneId: string, path: string) => Promise<void>;
+  /** Committed directory request ID. Failed or superseded loads return null. */
+  loadDir: (paneId: string, path: string) => Promise<number | null>;
   refresh: (paneId: string, preserveSelection?: boolean) => Promise<void>;
 
   // ============ Per-pane: 视图设置(每个 pane 独立)===========
@@ -301,7 +321,7 @@ export interface FileStore {
   ) => Promise<{ ok: boolean; error?: string; }>;
 
   // ============ Per-pane: 删除(走回收站)============
-  deleteSelected: (paneId: string) => Promise<{ ok: boolean; error?: string; count: number; }>;
+  deleteSelected: (paneId: string, confirmedPaths?: string[]) => Promise<{ ok: boolean; error?: string; count: number; }>;
 
   // ============ P3: 永久删除(不走回收站)============
   permanentDelete: (paneId: string, paths: string[]) => Promise<{ ok: boolean; error?: string; count: number; }>;
@@ -314,6 +334,7 @@ export interface FileStore {
   submitPathBar: () => Promise<void>;
 
   // ============ P3: 剪贴板(全局)============
+  copyPaths: (paneId: string, paths: string[]) => void;
   copySelected: (paneId: string) => void;
   cutSelected: (paneId: string) => void;
   syncFileClipboard: () => Promise<void>;
@@ -336,7 +357,7 @@ export interface FileStore {
   openSelected: (paneId: string) => Promise<void>;
 
   // ============ P3: Toast / Progress ============
-  showToast: (message: string, kind?: ToastItem['kind'], durationMs?: number) => string;
+  showToast: (message: string, kind?: ToastItem['kind'], durationMs?: number, details?: string[]) => string;
   dismissToast: (id: string) => void;
   setProgress: (p: ProgressInfo | null) => void;
 
@@ -358,7 +379,7 @@ export interface FileStore {
   updateArchiveJob: (progress: ArchiveProgress) => void;
 
   // ============ P3: 冲突解决 ============
-  resolveConflict: (resolution: ConflictResolution, newName?: string) => Promise<void>;
+  resolveConflict: (resolution: ConflictResolution, newName?: string, applyAll?: boolean) => Promise<void>;
 
   // ============ P3: 回收站 ============
   loadTrash: () => Promise<void>;
@@ -395,7 +416,8 @@ export interface FileStore {
   // ============ P4: 全局搜索(Ctrl+P / Ctrl+Shift+F)============
   openGlobalSearch: () => Promise<void>;
   /** P4 v1: 执行递归搜索 */
-  runGlobalSearch: (query: string, rootPath: string, fileType: FileTypeFilter, criteria?: Pick<SearchRequest, 'minSize' | 'maxSize' | 'modifiedAfter' | 'modifiedBefore'>) => Promise<void>;
+  runGlobalSearch: (query: string, rootPath: string, fileType: FileTypeFilter, criteria?: Pick<SearchRequest, 'minSize' | 'maxSize' | 'modifiedAfter' | 'modifiedBefore'>, allDepths?: boolean, limit?: number) => Promise<void>;
+  cancelGlobalSearch: () => void;
   closeGlobalSearch: () => void;
   setGlobalSearchQuery: (q: string) => void;
   setGlobalSearchFileType: (fileType: FileTypeFilter) => void;
@@ -419,6 +441,8 @@ export interface FileStore {
   ) => Promise<{ ok: boolean; moved: number; error?: string; }>;
 
   // ============ P7: 缩略图 =============
+  /** 只读取当前版本的图片地址，不发起请求或改变 LRU 顺序。 */
+  peekThumbnail: (filePath: string, mtime: number) => string | undefined;
   /**
    * 取某路径的缩略图。命中本地缓存直接返回;未命中走 IPC。
    * 同 path 并发请求会去重(共享一个 Promise)。

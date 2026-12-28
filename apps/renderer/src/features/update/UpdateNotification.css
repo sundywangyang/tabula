@@ -19,9 +19,10 @@
 .update-notif-card {
   pointer-events: auto;
   width: 360px;
-  background: var(--bg-elevated);
+  background: var(--menu-material);
+  backdrop-filter: var(--blur-lg);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   display: flex;
   gap: 12px;

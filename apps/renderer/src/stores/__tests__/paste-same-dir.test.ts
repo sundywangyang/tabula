@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFileStore } from '../file-store';
-import { seedFiles } from './file-fixtures';
+import { entry, seedFiles } from './file-fixtures';
 
 let mock: Awaited<ReturnType<typeof seedFiles>>;
 beforeEach(async () => { vi.useFakeTimers(); mock = await seedFiles(); });
@@ -55,8 +55,20 @@ describe('paste destinations', () => {
     expect(useFileStore.getState().pendingConflicts).toBeNull();
   });
 
+  it('does not authorize replacing a path that disappeared before comparison', async () => {
+    mock.fs.exists.mockResolvedValue(true);
+    mock.fs.stat.mockImplementation(async path => path.startsWith('C:\\source')
+      ? { ok: true, data: entry(path) }
+      : { ok: false, error: { code: 'ENOENT', message: 'missing' } });
+    const result = await useFileStore.getState().performBulk(['C:\\source\\a.txt'], 'C:\\target', 'move');
+    expect(result).toMatchObject({ ok: false, moved: 0, error: 'missing' });
+    expect(useFileStore.getState().pendingConflicts).toBeNull();
+    expect(mock.fs.move).not.toHaveBeenCalled();
+  });
+
   it('still reports an actual name conflict in another directory', async () => {
     mock.fs.exists.mockResolvedValue(true);
+    mock.fs.stat.mockImplementation(async path => ({ ok: true, data: entry(path) }));
     await useFileStore.getState().performBulk(['C:\\source\\a.txt'], 'C:\\target', 'move');
     expect(useFileStore.getState().pendingConflicts?.queue).toHaveLength(1);
     expect(mock.fs.move).not.toHaveBeenCalled();

@@ -10,6 +10,8 @@
  */
 import { app, BrowserWindow, shell } from 'electron';
 import { join } from 'node:path';
+import { externalPath, openInbox } from './window/explorer';
+import { IpcChannels } from '@tabula/bridge';
 import { WindowManager } from './window/window-manager';
 import { updateApplicationMenu } from './window/application-menu';
 import { registerIpcHandlers } from './ipc';
@@ -17,13 +19,7 @@ import { getWindowProvider } from './providers/window';
 import { loadConfig } from './store/config';
 import { initExtensionHost } from './ext-host/extension-host';
 import { initLogger } from './infra/logger';
-import {
-  createSplash,
-  setProgress as setSplashProgress,
-  setMessage as setSplashMessage,
-  closeSplash,
-  getSplash,
-} from './infra/splash';
+import { scheduleSplash } from './infra/splash';
 import { initUpdater, checkForUpdates } from './infra/updater'; // eslint-disable-line @typescript-eslint/no-unused-vars
 import { initKeymap } from './keymap/keymap-manager';
 import { markWhenReady, markWindowReady, markExtHostReady, startMemorySampling } from './perf/perf-service';
@@ -67,14 +63,19 @@ if (process.platform === 'win32') {
 initLogger();
 
 // 单实例锁
-const gotTheLock = app.requestSingleInstanceLock();
+const launchPath = process.platform === 'win32' ? externalPath(process.argv, app.isPackaged) : undefined;
+const gotTheLock = app.requestSingleInstanceLock({ launchPath: launchPath ?? '' });
+openInbox.push(launchPath);
 if (!gotTheLock) {
   app.quit();
   process.exit(0);
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv, _cwd, data) => {
+  const path = (data as { launchPath?: string })?.launchPath || externalPath(argv, app.isPackaged);
+  openInbox.push(path);
   const win = windowManager?.getMainWindow();
+  if (path && win && !win.isDestroyed()) win.webContents.send(IpcChannels.WIN_EXTERNAL_READY);
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
@@ -97,20 +98,16 @@ async function bootstrap() {
   // 在创建任何窗口前读取主题,避免浅色启动时先显示深色启动屏。
   const config = await loadConfig();
 
-  // P7: 启动屏(splash)
-  // 必须在主窗口创建之前,这样用户不会看到空白
-  createSplash();
-  setSplashMessage('正在准备 Tabula…');
-
-  setSplashProgress(15, '用户配置已就绪…');
+  // Give a fast main window the first paint without starting a second renderer.
+  const splash = scheduleSplash();
 
   // 初始化扩展宿主(后台进程)
-  setSplashProgress(35, '正在发现扩展…');
+  splash.progress(35, '正在发现扩展…');
   await initExtensionHost();
   markExtHostReady();
 
   // 创建窗口管理器
-  setSplashProgress(60, '正在构建主窗口…');
+  splash.progress(60, '正在构建主窗口…');
   windowManager = new WindowManager({ isDev });
   const restoredSessions = config.windowSessionsV1 ?? [];
   const mainWindow = windowManager.createMainWindow({ initialPath: undefined, sessionId: restoredSessions[0]?.id, allowLegacy: restoredSessions.length === 0 });
@@ -118,7 +115,7 @@ async function bootstrap() {
   console.error('[main] mainWindow created, webContents id:', mainWindow.webContents.id);
 
   // 注册所有 IPC
-  setSplashProgress(80, '正在注册系统服务…');
+  splash.progress(80, '正在注册系统服务…');
   registerIpcHandlers({ windowManager });
   for (const session of restoredSessions.slice(1)) windowManager.createMainWindow({ sessionId: session.id });
   app.on('before-quit', () => windowManager?.prepareForQuit());
@@ -133,31 +130,12 @@ async function bootstrap() {
   initKeymap();
   updateApplicationMenu();
 
-  // 监听主窗口 ready-to-show → 关闭 splash
-  let splashClosed = false;
-  const tryCloseSplash = () => {
-    if (splashClosed) return;
-    splashClosed = true;
-    setSplashProgress(100, '准备就绪');
-    // 给 splash 一个短暂的"完成"停留,然后平滑淡出
-    setTimeout(() => {
-      closeSplash();
-    }, 220);
-  };
-
+  mainWindow.once('closed', splash.finish);
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
-    tryCloseSplash();
+    splash.finish();
     markWindowReady();
   });
-
-  // 容错: 如果 5s 内主窗口还没 ready,强制关 splash(不能让 splash 卡死 UI)
-  setTimeout(() => {
-    if (getSplash()) {
-      // 还没关
-      tryCloseSplash();
-    }
-  }, 5000);
 
   // 捕获 renderer console 输出到 main stderr(打包后没有 DevTools,只能这样看)
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {

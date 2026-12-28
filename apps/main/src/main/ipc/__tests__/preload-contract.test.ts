@@ -12,6 +12,13 @@ import '../../../preload/index';
 const api = electron.contextBridge.exposeInMainWorld.mock.calls[0][1] as import('@tabula/bridge').TabulaAPI;
 
 describe('preload contracts', () => {
+  it('keeps exclusive creation separate from explicit write', () => {
+    void api.fs.createFile('note.txt');
+    expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(IpcChannels.FS_CREATE_FILE, 'note.txt');
+    void api.fs.writeFile('note.txt', 'replace');
+    expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(IpcChannels.FS_WRITE_FILE, 'note.txt', 'replace');
+  });
+
   it('resolves native files with webUtils instead of the removed File.path', () => {
     const file = new File(['example'], 'a.txt');
     expect((file as File & { path?: string }).path).toBeUndefined();

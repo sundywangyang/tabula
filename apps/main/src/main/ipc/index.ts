@@ -4,7 +4,7 @@
  * 组合各领域的 IPC 注册，保持主进程 API 的统一入口。
  */
 import { ipcMain, dialog, shell, app, clipboard, BrowserWindow, nativeImage } from 'electron';
-import { chmod } from 'node:fs/promises';
+import { chmod, stat } from 'node:fs/promises';
 import { openWindowsApplicationChooser } from '../services/open-with';
 import { getArchiveApplications, openWithArchiveApplication } from '../services/archive-applications';
 import { rmdir } from 'node:fs/promises';
@@ -27,6 +27,9 @@ import {
   handleStartDrag,
   pickPlatformFallbackIcon,
 } from './handlers';
+import { ImageRequests } from '../fs/image-preview';
+import { openInbox, explorerMenu } from '../window/explorer';
+import { previewMerge } from '../fs/folder-merge';
 import * as fsService from '../fs/filesystem';
 import { FileOperations } from '../fs/operations';
 import { DirectoryWatchManager } from '../fs/directory-watch';
@@ -41,7 +44,7 @@ import { getThumbnail } from '../fs/thumbnail';
 import { getConfig, setConfig, getAllConfig } from '../store/config';
 import { extensionHost } from '../ext-host/extension-host';
 import { getLogPaths, readTail, installLogSink } from '../infra/logger';
-import { closeSplash, markRendererReady } from '../infra/splash';
+import { markRendererReady } from '../infra/splash';
 import {
   checkForUpdates,
   downloadUpdate,
@@ -102,6 +105,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   });
   ipcMain.handle(IpcChannels.TRANSFER_LIST, () => transfers.list());
   ipcMain.handle(IpcChannels.TRANSFER_CANCEL, (_event, id: string) => transfers.cancel(id));
+  ipcMain.handle(IpcChannels.TRANSFER_CONTROL, (_event, id, action) => transfers.control(id, action));
   ipcMain.handle(IpcChannels.TRANSFER_RETRY, (_event, id: string) => transfers.retry(id));
   registerFileToolsHandlers(ctx);
 
@@ -137,21 +141,31 @@ export function registerIpcHandlers(ctx: IpcContext) {
     return 'linux';
   });
   ipcMain.handle(IpcChannels.PLATFORM_DEFAULT_ROOT, () => getWindowProvider().getDefaultRootPath());
-  ipcMain.handle(IpcChannels.PLATFORM_SPECIAL_PATHS, () => ({ desktop: app.getPath('desktop'), downloads: app.getPath('downloads'), documents: app.getPath('documents') }));
+  ipcMain.handle(IpcChannels.PLATFORM_SPECIAL_PATHS, () => ({
+    home: app.getPath('home'), desktop: app.getPath('desktop'), downloads: app.getPath('downloads'),
+    documents: app.getPath('documents'), pictures: app.getPath('pictures'), music: app.getPath('music'),
+    videos: app.getPath('videos'),
+  }));
 
   // =================== FS ===================
-  ipcMain.handle(IpcChannels.FS_LIST_DIR, (_e, p: string) => {
-    // eslint-disable-next-line no-console
-    console.error('[ipc] FS_LIST_DIR path=', p);
-    return fsService.listDir(p).then((r) => {
-      if (r.ok) {
-        const icons = folderIcons(r.data.entries.filter(entry => entry.isDirectory).map(entry => entry.path));
-        for (const entry of r.data.entries) entry.customIcon = icons[entry.path];
+  ipcMain.handle(IpcChannels.FS_LIST_DIR, async (_e, p: string) => {
+    const result = await fsService.listDir(p);
+    if (!result.ok) return result;
+    const { entries } = result.data;
+    const folders = entries.filter(entry => entry.isDirectory);
+    if (folders.length) {
+      const icons = folderIcons(folders.map(entry => entry.path));
+      for (const folder of folders) {
+        if (icons[folder.path]) folder.customIcon = icons[folder.path];
       }
-      // eslint-disable-next-line no-console
-      console.error('[ipc] FS_LIST_DIR result ok=', r.ok, 'count=', r.ok ? r.data.entries.length : 'n/a');
-      return r;
-    });
+    }
+    try {
+      result.data.tagsByPath = tagsStore.getDirectoryTags(entries);
+    } catch (error) {
+      // A broken tag file must not block browsing or clear known tags.
+      console.warn('[ipc] Failed to read directory tags', error);
+    }
+    return result;
   });
   ipcMain.handle(IpcChannels.FS_READ_FILE, (_e, p: string, enc?: 'utf-8' | 'binary') =>
     fsService.readFile(p, enc),
@@ -159,6 +173,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.FS_READ_RTF, (_e, p: string) => readRtf(p));
   registerFileOperationHandlers(ipcMain.handle.bind(ipcMain), fileOperations, (mode, request) => transfers.start(mode, request).result);
   ipcMain.handle(IpcChannels.FS_EXISTS, (_e, p: string) => fsService.exists(p));
+  ipcMain.handle(IpcChannels.FS_PREVIEW_MERGE, (_e, source, destination) => previewMerge(source, destination));
   ipcMain.handle(IpcChannels.FS_STAT, (_e, p: string) => fsService.stat(p));
 
   ipcMain.handle(IpcChannels.FS_PICK_DIRECTORY, async (e) => {
@@ -178,7 +193,16 @@ export function registerIpcHandlers(ctx: IpcContext) {
     return opts?.multi ? result.filePaths : result.filePaths[0];
   });
   ipcMain.handle(IpcChannels.FS_SHOW_IN_FOLDER, (_e, p: string) => shell.showItemInFolder(p));
-  ipcMain.handle(IpcChannels.FS_OPEN_PATH, (_e, p: string) => shell.openPath(p));
+  ipcMain.handle(IpcChannels.FS_OPEN_PATH, async (_e, p: string) => {
+    const error = await shell.openPath(p);
+    if (!error && getConfig('recordRecent') !== false && (await stat(p).catch(() => null))?.isFile()) {
+      const key = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path;
+      if (getConfig('recordRecent') !== false) {
+        setConfig('recentFiles', [p, ...(getConfig('recentFiles') ?? []).filter(item => key(item) !== key(p))].slice(0, 50));
+      }
+    }
+    return error;
+  });
   ipcMain.handle(IpcChannels.FS_LIST_DRIVES, () => fsService.listDrives());
 
   // =================== Trash (P3 v1) ===================
@@ -189,7 +213,25 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.FS_TRASH_EMPTY, () => trashService.trashEmpty());
 
   // =================== Search (P4 v1) ===================
-  ipcMain.handle(IpcChannels.FS_SEARCH, (_e, req) => fsService.search(req));
+  const indexes = new WeakMap<Electron.WebContents, fsService.SearchIndex>();
+  const searches = new Map<number, AbortController>();
+  ipcMain.handle(IpcChannels.FS_CANCEL_SEARCH, ({ sender }) => searches.get(sender.id)?.abort());
+  ipcMain.handle(IpcChannels.FS_SEARCH, async ({ sender }, req) => {
+    const id = sender.id;
+    searches.get(id)?.abort();
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    searches.set(id, controller);
+    sender.once('destroyed', cancel);
+    try {
+      const index = indexes.get(sender) ?? {};
+      indexes.set(sender, index);
+      return await fsService.search(req, controller.signal, index);
+    } finally {
+      if (searches.get(id) === controller) searches.delete(id);
+      sender.removeListener('destroyed', cancel);
+    }
+  });
 
   // =================== Dir size (G016: 后台异步 + 取消) ===================
   ipcMain.handle(IpcChannels.FS_GET_DIR_SIZE, (_e, p: string) =>
@@ -272,6 +314,17 @@ export function registerIpcHandlers(ctx: IpcContext) {
   );
 
   // =================== Thumbnail (P7 v1) ===================
+  const images = new WeakMap<Electron.WebContents, ImageRequests>();
+  ipcMain.handle(IpcChannels.FS_CANCEL_IMAGE, ({ sender }) => images.get(sender)?.cancel());
+  ipcMain.handle(IpcChannels.FS_PREVIEW_IMAGE, ({ sender }, path, original) => {
+    let requests = images.get(sender);
+    if (!requests) {
+      requests = new ImageRequests();
+      images.set(sender, requests);
+      sender.once('destroyed', () => requests?.cancel());
+    }
+    return requests.request(path, original === true);
+  });
   ipcMain.handle(IpcChannels.FS_GET_THUMBNAIL, (_e, p: string) => {
     return getThumbnail(p);
   });
@@ -323,6 +376,14 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.PANES_LAYOUT_SET, () => null);
 
   // =================== Windows ===================
+  ipcMain.handle(IpcChannels.WIN_EXTERNAL_TAKE, e =>
+    e.sender === ctx.windowManager.getMainWindow()?.webContents ? openInbox.take() : []);
+  ipcMain.handle(IpcChannels.WIN_EXPLORER_MENU, (_e, enabled?: boolean) => {
+    if (process.platform !== 'win32' || !app.isPackaged) return {
+      ok: false, error: { code: 'UNKNOWN', message: '请在 Windows 安装版或独立版中设置此项' },
+    };
+    return explorerMenu(process.execPath, enabled);
+  });
   ipcMain.handle(IpcChannels.WIN_OPEN, (_e, initialPath?: string) => {
     const win = ctx.windowManager.createMainWindow({ initialPath });
     return win.id.toString();
@@ -448,8 +509,6 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.on(IpcChannels.SPLASH_READY, () => {
     // 渲染端(splash 自身)首次渲染完成,标记 ready
     markRendererReady();
-    // 同时关闭 splash(若主窗口已经 ready-to-show 过)
-    closeSplash();
   });
 
   // =================== P7 Update ===================

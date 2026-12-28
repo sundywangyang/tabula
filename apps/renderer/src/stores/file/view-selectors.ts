@@ -1,13 +1,18 @@
+import { isVisible } from '@tabula/core/visibility';
 import type { FsEntry, FileTypeCategory } from '@tabula/bridge';
 import { matchesCategory } from '@tabula/core/file-rules';
 import type { SortField, SortDir, GroupByMode, GroupSection, PaneFileData } from './types';
+
+const names = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+const extensions = new Intl.Collator('en', { sensitivity: 'base' });
+const typeNames = new Intl.Collator('zh-CN');
 
 export function compareEntries(a: FsEntry, b: FsEntry, field: SortField, dir: SortDir): number {
   if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
   let cmp = 0;
   switch (field) {
     case 'name':
-      cmp = a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
+      cmp = names.compare(a.name, b.name);
       break;
     case 'size':
       cmp = a.size - b.size;
@@ -16,8 +21,8 @@ export function compareEntries(a: FsEntry, b: FsEntry, field: SortField, dir: So
       cmp = a.mtime - b.mtime;
       break;
     case 'type':
-      cmp = (a.ext || '').localeCompare(b.ext || '', 'en', { sensitivity: 'base' });
-      if (cmp === 0) cmp = a.name.localeCompare(b.name, 'zh-CN');
+      cmp = extensions.compare(a.ext || '', b.ext || '');
+      if (cmp === 0) cmp = typeNames.compare(a.name, b.name);
       break;
   }
   return dir === 'desc' ? -cmp : cmp;
@@ -25,24 +30,23 @@ export function compareEntries(a: FsEntry, b: FsEntry, field: SortField, dir: So
 
 export function computeFilteredSorted(
   entries: FsEntry[],
-  opts: { sortBy: SortField; sortDir: SortDir; showHidden: boolean; searchQuery?: string; fileType?: FileTypeCategory; },
+  opts: { sortBy: SortField; sortDir: SortDir; showHidden: boolean; showSystem?: boolean; showDotFiles?: boolean; searchQuery?: string; fileType?: FileTypeCategory; },
 ): FsEntry[] {
   let list = entries;
   if (opts.fileType && opts.fileType !== 'all') list = list.filter(entry => matchesCategory(entry, opts.fileType));
-  if (!opts.showHidden) {
-    list = list.filter((e) => !e.name.startsWith('.'));
-  }
+  list = list.filter(entry => isVisible(entry, opts));
   if (opts.searchQuery) {
     const q = opts.searchQuery.toLowerCase();
     list = list.filter((e) => e.name.toLowerCase().includes(q));
   }
+  if (list === entries) list = entries.slice();
   if (opts.sortDir === null) {
-    return [...list].sort((a, b) => {
+    return list.sort((a, b) => {
       if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
       return 0;
     });
   }
-  return [...list].sort((a, b) => compareEntries(a, b, opts.sortBy, opts.sortDir));
+  return list.sort((a, b) => compareEntries(a, b, opts.sortBy, opts.sortDir));
 }
 
 // =================== G007: 分组 helper ===================
@@ -128,6 +132,8 @@ export function groupEntries(entries: FsEntry[], mode: GroupByMode): GroupSectio
   return sections;
 }
 
-export function displayEntries(data: PaneFileData, opts: { sortBy: SortField; sortDir: SortDir; showHidden: boolean; }): FsEntry[] {
-  return groupEntries(computeFilteredSorted(data.entries, { ...opts, searchQuery: data.searchQuery, fileType: data.fileType }), data.groupBy ?? 'none').flatMap(section => section.entries);
+export function displayEntries(data: PaneFileData, opts: { sortBy: SortField; sortDir: SortDir; showHidden: boolean; showSystem?: boolean; showDotFiles?: boolean; }): FsEntry[] {
+  const sorted = computeFilteredSorted(data.entries, { ...opts, searchQuery: data.searchQuery, fileType: data.fileType });
+  if (!data.groupBy || data.groupBy === 'none') return sorted;
+  return groupEntries(sorted, data.groupBy).flatMap(section => section.entries);
 }

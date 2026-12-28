@@ -75,6 +75,7 @@ export interface TabulaAPI {
     list(): Promise<FileTransferJob[]>;
     cancel(id: string): Promise<boolean>;
     retry(id: string): Promise<string | null>;
+    control(id: string, action: 'pause' | 'resume' | 'up' | 'down'): Promise<boolean>;
     onUpdate(listener: (job: FileTransferJob) => void): () => void;
   };
   tools: import('./tools').FileToolsApi;
@@ -92,7 +93,10 @@ export interface TabulaAPI {
     get(): Promise<PlatformType>;
     /** 默认根路径: Windows 'C:\Users' | Unix '/' */
     defaultRootPath(): Promise<string>;
-    specialPaths(): Promise<{ desktop: string; downloads: string; documents: string }>;
+    specialPaths(): Promise<{
+      home: string; desktop: string; downloads: string; documents: string;
+      pictures: string; music: string; videos: string;
+    }>;
   };
 
   // 性能埋点 (P7 v1)
@@ -160,8 +164,11 @@ export interface TabulaAPI {
     onDirectoryChanged(listener: (event: { paneId: string; path: string; token: string; error?: string }) => void): () => void;
     readFile(path: string, encoding?: 'utf-8' | 'binary'): Promise<Result<string | ArrayBuffer>>;
     readRtf(path: string): Promise<Result<string>>;
+    /** Create an empty file exclusively. Never replace an existing entry. */
+    createFile(path: string): Promise<Result<void>>;
+    /** Write content, explicitly permitting replacement of an existing file. */
     writeFile(path: string, data: string | ArrayBuffer): Promise<Result<void>>;
-    delete(paths: string[], useTrash?: boolean): Promise<Result<void>>;
+    delete(paths: string[], useTrash?: boolean): Promise<import('./types').DeleteResult>;
     rename(oldPath: string, newPath: string): Promise<Result<void>>;
     batchRename(items: Array<{ oldPath: string; newPath: string }>): Promise<Result<void>>;
     getPathForFile(file: File): string;
@@ -173,7 +180,7 @@ export interface TabulaAPI {
     pickDirectory(): Promise<string | null>;
     pickFile(opts?: { multi?: boolean; filters?: Electron.FileFilter[] }): Promise<string | string[] | null>;
     showInFolder(path: string): Promise<void>;
-    openPath(path: string): Promise<void>;
+    openPath(path: string): Promise<string | void>;
     listDrives(): Promise<DriveInfo[]>;
     /** P3 v1: 列出回收站内容 */
     trashList(): Promise<Result<TrashListResult>>;
@@ -182,6 +189,10 @@ export interface TabulaAPI {
     /** P3 v1: 清空回收站 */
     trashEmpty(): Promise<Result<void>>;
     /** P4 v1: 递归搜索文件(按文件名模糊匹配) */
+    previewImage(path: string, original: boolean): Promise<Result<import('./types').ImagePreview>>;
+    cancelImage(): Promise<void>;
+    previewMerge(source: string, destination: string): Promise<Result<import('./types').FolderPreview>>;
+    cancelSearch(): Promise<void>;
     search(req: SearchRequest): Promise<Result<SearchResult>>;
     /**
      * P7 v1: 取图片缩略图(主进程自带 LRU 缓存)。
@@ -282,6 +293,9 @@ export interface TabulaAPI {
 
   // 窗口
   windows: {
+    onExternalReady(listener: () => void): () => void;
+    takeExternal(): Promise<string[]>;
+    explorerMenu(enabled?: boolean): Promise<Result<boolean>>;
     open(initialPath?: string): Promise<string>;
     /** P2 v2: 拖出 tab 到新窗口;新窗口启动后会自动打开 initialPath */
     openWithTab(req: OpenWithTabRequest): Promise<string>;

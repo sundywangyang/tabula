@@ -1,77 +1,64 @@
-/* Draggable app chrome; native macOS controls keep their reserved inset. */
-
 .title-bar {
-  height: var(--titlebar-h);
-  background: var(--bg-toolbar);
-  border-bottom: 1px solid var(--border);
+  height: var(--toolbar-h);
+  flex: none;
   display: flex;
-  align-items: stretch;
-  flex-shrink: 0;
+  align-items: center;
+  padding: 0 13px 0 15px;
   -webkit-app-region: drag;
 }
 
-.title-bar.is-mac {
-  padding-left: 80px;
-}
-
-.title-bar-drag {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-}
-
-/* 窗口控制按钮 — 仅 Windows / Linux 显示 */
-.title-bar-window-controls {
-  display: flex;
-  align-items: stretch;
-  -webkit-app-region: no-drag;
-  margin-left: auto;
-}
-
+.title-bar.is-mac { padding-left: 88px; }
+.title-bar.is-wide { background: var(--bg-toolbar); border-bottom: 1px solid var(--border); }
+.title-bar-window-controls { display: flex; align-items: center; -webkit-app-region: no-drag; }
 .win-ctrl-btn {
-  width: 46px;
-  height: var(--titlebar-h);
-  border: none;
-  background: transparent;
+  width: 20px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  cursor: default;
+}
+.win-ctrl-btn::before, .win-ctrl-btn svg { grid-area: 1 / 1; }
+.win-ctrl-btn::before {
+  content: '';
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  background: var(--signal);
+  box-shadow: inset 0 0 0 .65px #0002, inset 0 1.5px 1.5px #ffffff36;
+}
+.win-ctrl-close { --signal: #ff5f57; color: #6d100b; }
+.win-ctrl-minimize { --signal: #febc2e; color: #805400; }
+.win-ctrl-maximize { --signal: #28c840; color: #065c16; }
+.win-ctrl-btn svg { opacity: 0; width: 10px; height: 10px; stroke-width: 3px; }
+.win-ctrl-maximize svg { width: 8px; height: 8px; }
+.title-bar-window-controls:is(:hover,:focus-within) svg { opacity: 1; }
+.win-ctrl-btn:active::before { filter: brightness(.85); }
+.title-bar-action {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  margin-left: auto;
+  border-radius: 8px;
   color: var(--fg-secondary);
-  display: inline-flex;
+}
+.title-bar-action:hover, .app-settings:hover { background: var(--bg-hover); color: var(--fg-primary); }
+.app-settings {
+  flex: none;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 0.1s, color 0.1s;
-  padding: 0;
-}
-
-.win-ctrl-btn:hover {
-  background: var(--bg-hover);
+  gap: 9px;
+  margin: 8px 10px 12px;
+  padding: 7px 10px 7px 6px;
+  border-radius: 10px;
   color: var(--fg-primary);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.25px;
 }
-
-.win-ctrl-btn:active {
-  background: var(--bg-active);
-}
-
-/* 关闭按钮 — hover 时变红 */
-.win-ctrl-close:hover {
-  background: #e81123;
-  color: #fff;
-}
-
-.win-ctrl-close:active {
-  background: #c42b1c;
-  color: #fff;
-}
-
-/* 最大化按钮 hover 稍亮 */
-.win-ctrl-maximize:hover {
-  background: var(--bg-hover);
-  color: var(--fg-primary);
-}
-
-.title-bar-drag { gap: 16px; min-width: 0; }
-.title-bar-action { width: 30px; height: 28px; align-self: center; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); color: var(--fg-secondary); flex-shrink: 0; }
-.title-bar-action:hover { background: var(--bg-hover); color: var(--fg-primary); }
-.title-bar-settings { margin: 0 12px 0 auto; }
-.title-bar-brand { display: inline-flex; align-items: center; gap: 7px; color: var(--fg-secondary); font-size: 12px; font-weight: 600; }
-.title-bar-window-controls { margin-left: 0; }
+.app-settings img { width: 32px; height: 32px; }
+.app-settings svg { margin-left: auto; color: var(--fg-secondary); }
+.title-bar.is-wide .title-bar-action { margin-left: 14px; }
+.title-bar.is-wide .app-settings { margin: 0 0 0 auto; gap: 10px; }
+.title-bar.is-wide .app-settings img { width: 26px; height: 26px; }

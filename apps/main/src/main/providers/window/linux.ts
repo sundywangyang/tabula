@@ -4,9 +4,8 @@
 import type { WindowProvider, TitleBarStyle } from './types';
 
 export class LinuxWindowProvider implements WindowProvider {
-  getIconPath(devIconDir: string, releaseResourcesDir: string): string {
-    // Linux 用 512.png (electron 自动适配)
-    return `${releaseResourcesDir}/512.png`;
+  getIconPath(iconDir: string, isDev: boolean): string {
+    return isDev ? `${iconDir}/png/512.png` : `${iconDir}/icon.png`;
   }
 
   getTitleBarStyle(): TitleBarStyle {

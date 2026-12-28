@@ -10,16 +10,19 @@
 }
 
 .confirm-dialog {
-  width: min(420px, 90vw);
+  width: min(340px, 90vw);
 
   padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  text-align: center;
+  background: var(--bg-toolbar);
 }
 
 .confirm-title {
-  font-size: 14px;
+  font-size: 15px;
+  flex-direction: column;
   font-weight: 600;
   color: var(--fg-primary);
   display: flex;
@@ -28,65 +31,35 @@
 }
 
 .confirm-icon {
-  color: var(--warning);
-  font-size: 16px;
+  color: var(--danger);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  background: var(--danger-soft);
+  border-radius: 15px;
 }
 
 .confirm-message {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--fg-secondary);
-  line-height: 1.5;
+  line-height: 1.65;
   white-space: pre-wrap;
 }
 
 .confirm-warning {
-  font-size: 11px;
-  color: var(--warning);
-  background: rgba(245, 158, 11, 0.08);
+  font-size: 12px;
+  color: var(--danger);
+  background: var(--danger-soft);
   padding: 6px 10px;
   border-radius: var(--radius-sm);
-  border-left: 2px solid var(--warning);
 }
 
 .confirm-actions {
   display: flex;
   gap: 8px;
-  justify-content: flex-end;
+  justify-content: center;
   margin-top: 4px;
 }
 
-.confirm-btn {
-  height: 30px;
-  padding: 0 16px;
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  color: var(--fg-primary);
-  background: var(--bg-overlay);
-  border: 1px solid var(--border-strong);
-  transition: background 0.1s, color 0.1s, border-color 0.1s;
-}
-
-.confirm-btn:hover {
-  background: var(--bg-active);
-  border-color: var(--accent);
-}
-
-.confirm-btn-primary {
-  background: var(--accent);
-  color: var(--accent-contrast);
-  border-color: var(--accent);
-}
-.confirm-btn-primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-
-.confirm-btn-danger {
-  background: var(--danger);
-  color: var(--danger-contrast);
-  border-color: var(--danger);
-}
-.confirm-btn-danger:hover {
-  background: color-mix(in srgb, var(--danger) 88%, var(--fg-primary));
-  border-color: color-mix(in srgb, var(--danger) 88%, var(--fg-primary));
-}
+.confirm-btn { flex: 1; }

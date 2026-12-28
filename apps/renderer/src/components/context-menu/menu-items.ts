@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import type { MenuItem } from './types';
 import { useFileStore, makeFolderTab } from '../../stores/file-store';
+import { sendAcross } from '../AcrossPanes';
+import { togglePin } from '../../features/library/library';
 import { useFavoritesStore } from '../../stores/favorites-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { isReadOnly } from '../../utils/permissions';
@@ -96,7 +98,7 @@ export function buildMenuItems(args: {
       action: () => {
         if (targetEntry) {
           if (targetEntry.isDirectory) {
-            void actions.loadDir(paneId, targetEntry.path);
+            void useLayoutStore.getState().pane.navigate(paneId, targetEntry.path);
           } else {
             void window.tabula.fs.openPath(targetEntry.path);
           }
@@ -138,6 +140,10 @@ export function buildMenuItems(args: {
     {
       const openSubmenu: MenuItem[] = [];
       if (targetEntry?.isDirectory) {
+        openSubmenu.push({
+          label: '在另一栏打开', icon: menuIcon(PanelsTopLeft),
+          action: () => { hideGlobalMenu(); sendAcross(paneId, [targetEntry.path], 'open'); },
+        });
         openSubmenu.push({
           label: '在新标签页打开',
           icon: menuIcon(Tags),
@@ -262,6 +268,14 @@ export function buildMenuItems(args: {
         },
       });
 
+      for (const operation of ['copy', 'move'] as const) editSubmenu.push({
+        label: operation === 'copy' ? '复制到另一栏' : '移动到另一栏',
+        icon: menuIcon(ArrowRightLeft),
+        action: () => {
+          hideGlobalMenu();
+          sendAcross(paneId, targetEntry && !selectedPaths.has(targetEntry.path) ? [targetEntry.path] : [...selectedPaths], operation);
+        },
+      });
       editSubmenu.push({
         label: '发送到...',
         icon: menuIcon(Send),
@@ -287,8 +301,12 @@ export function buildMenuItems(args: {
       });
 
       if (targetEntry) {
+        if (!targetEntry.isDirectory) editSubmenu.push({
+          label: '收藏文件', icon: menuIcon(Star),
+          action: () => { hideGlobalMenu(); void togglePin(targetEntry.path, true); },
+        });
         editSubmenu.push({
-          label: '添加到收藏夹',
+          label: targetEntry.isDirectory ? '添加到收藏夹' : '收藏所在目录',
           icon: menuIcon(Star),
           action: () => {
             if (targetEntry) {
@@ -587,7 +605,7 @@ export function buildMenuItems(args: {
         if (selectedPaths.size > 0) {
           window.dispatchEvent(
             new CustomEvent('tabula:confirm-delete', {
-              detail: { paneId, count: selectedPaths.size },
+              detail: { paneId, paths: Array.from(selectedPaths) },
             }),
           );
         }

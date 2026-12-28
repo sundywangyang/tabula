@@ -7,8 +7,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SavedSearch, SearchRequest } from '@tabula/bridge';
-import { Search, Folder, File } from 'lucide-react';
+import { Search, SlidersHorizontal } from 'lucide-react';
+import { FileGlyph, FolderGlyph } from '../../components/FileGlyph';
 import { useFileStore, type FileTypeFilter } from '../../stores/file-store';
+import { keepResults } from '../library/library';
+import { SearchScope } from './SearchScope';
 import { useLayoutStore } from '../../stores/layout-store';
 import { getCachedRootPath } from '../../platform-cache';
 import './GlobalSearch.css';
@@ -46,6 +49,7 @@ export function GlobalSearch() {
   const setFileType = useFileStore((s) => s.setGlobalSearchFileType);
   const setSelected = useFileStore((s) => s.setGlobalSearchSelectedIndex);
   const setPage = useFileStore((s) => s.setGlobalSearchPage);
+  const cancelSearch = useFileStore(s => s.cancelGlobalSearch);
   const runSearch = useFileStore((s) => s.runGlobalSearch);
   const loadDir = useFileStore((s) => s.loadDir);
   const showToast = useFileStore((s) => s.showToast);
@@ -54,6 +58,7 @@ export function GlobalSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
   const keyboardSelection = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
   const [minMb, setMinMb] = useState('');
   const [maxMb, setMaxMb] = useState('');
   const [after, setAfter] = useState('');
@@ -66,6 +71,7 @@ export function GlobalSearch() {
   useEffect(() => {
     let active = true;
     if (gs.open) {
+      setExpanded(false);
       setMinMb(''); setMaxMb(''); setAfter(''); setBefore(''); setRecentDays('');
       setPresetName(''); setSelectedPreset(''); setFilterError(''); keyboardSelection.current = false;
       void window.tabula.config.all().then(config => { if (active) setPresets(config.savedSearches ?? []); }).catch(console.warn);
@@ -178,7 +184,7 @@ export function GlobalSearch() {
     const criteria = { minSize: preset.minSize, maxSize: preset.maxSize,
       modifiedAfter: preset.modifiedWithinDays ? Date.now() - preset.modifiedWithinDays * 86400000 : preset.modifiedAfter,
       modifiedBefore: preset.modifiedBefore };
-    useFileStore.setState(s => ({ globalSearch: { ...s.globalSearch, query: preset.query, rootPath: preset.rootPath, fileType: preset.fileType } }));
+    useFileStore.setState(s => ({ globalSearch: { ...s.globalSearch, roots: undefined, indexed: false, query: preset.query, rootPath: preset.rootPath, fileType: preset.fileType } }));
     void runSearch(preset.query, preset.rootPath, preset.fileType, criteria);
   };
   const deletePreset = async () => {
@@ -206,14 +212,15 @@ export function GlobalSearch() {
         if (e.target === e.currentTarget) close();
       }}
     >
-      <div className="ui-surface gs-panel">
+      <div className="ui-surface gs-panel" role="dialog" aria-label="全局搜索" aria-modal="true">
         <div className="gs-header">
           <span className="gs-icon"><Search size={20} strokeWidth={1.6} /></span>
           <input
             ref={inputRef}
             className="gs-input"
             value={gs.query}
-            placeholder="搜索文件名(输入后按 Enter 搜索,支持递归)"
+            placeholder="搜索当前文件夹和子文件夹"
+            aria-label="搜索文件名"
             spellCheck={false}
             onChange={(e) => { keyboardSelection.current = false; setQuery(e.target.value); }}
             onKeyDown={(e) => {
@@ -244,30 +251,39 @@ export function GlobalSearch() {
               <span className="loading-spinner-small" /> 搜索中…
             </span>
           )}
+          <button type="button" className="gs-filter-toggle" aria-expanded={expanded}
+            aria-controls="gs-filter-options" onClick={() => setExpanded(!expanded)}>
+            <SlidersHorizontal size={15} />
+            {minMb || maxMb || recentDays || after || before ? '已设筛选' : '筛选与保存'}
+          </button>
         </div>
 
-        <div className="gs-advanced">
-          <label>最小大小 MB<input aria-label="最小大小 MB" type="number" min="0" value={minMb} onChange={e => setMinMb(e.target.value)} /></label>
-          <label>最大大小 MB<input aria-label="最大大小 MB" type="number" min="0" value={maxMb} onChange={e => setMaxMb(e.target.value)} /></label>
-          <label>修改时间<select aria-label="修改时间" value={recentDays} onChange={e => setRecentDays(e.target.value)}><option value="">指定日期</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
-          {!recentDays && <><label>起始日期<input aria-label="起始日期" type="date" value={after} onChange={e => setAfter(e.target.value)} /></label><label>结束日期<input aria-label="结束日期" type="date" value={before} onChange={e => setBefore(e.target.value)} /></label></>}
-          <button type="button" onClick={handleSearch}>搜索</button>
+        <SearchScope />
+        <div className="gs-options" hidden={!expanded} id="gs-filter-options">
+          <div className="gs-advanced">
+            <label>最小大小 MB<input aria-label="最小大小 MB" type="number" min="0" value={minMb} onChange={e => setMinMb(e.target.value)} /></label>
+            <label>最大大小 MB<input aria-label="最大大小 MB" type="number" min="0" value={maxMb} onChange={e => setMaxMb(e.target.value)} /></label>
+            <label>修改时间<select aria-label="修改时间" value={recentDays} onChange={e => setRecentDays(e.target.value)}><option value="">指定日期</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
+            {!recentDays && <><label>起始日期<input aria-label="起始日期" type="date" value={after} onChange={e => setAfter(e.target.value)} /></label><label>结束日期<input aria-label="结束日期" type="date" value={before} onChange={e => setBefore(e.target.value)} /></label></>}
+            <button type="button" onClick={handleSearch}>搜索</button>
+          </div>
+          <div className="gs-advanced">
+            <input aria-label="搜索名称" placeholder="保存搜索名称" value={presetName} onChange={e => setPresetName(e.target.value)} />
+            <button type="button" onClick={() => void savePreset()}>保存搜索</button>
+            <select aria-label="已保存的搜索" value={selectedPreset} onChange={e => { const preset = presets.find(item => item.id === e.target.value); if (preset) applyPreset(preset); else setSelectedPreset(''); }}>
+              <option value="">选择已保存的搜索</option>{presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+            </select>
+            <button type="button" disabled={!selectedPreset} onClick={() => void deletePreset()}>删除搜索</button>
+          </div>
         </div>
-        <div className="gs-advanced">
-          <input aria-label="搜索名称" placeholder="保存搜索名称" value={presetName} onChange={e => setPresetName(e.target.value)} />
-          <button type="button" onClick={() => void savePreset()}>保存搜索</button>
-          <select aria-label="已保存的搜索" value={selectedPreset} onChange={e => { const preset = presets.find(item => item.id === e.target.value); if (preset) applyPreset(preset); else setSelectedPreset(''); }}>
-            <option value="">选择已保存的搜索</option>{presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
-          </select>
-          <button type="button" disabled={!selectedPreset} onClick={() => void deletePreset()}>删除搜索</button>
-          {filterError && <span role="alert">{filterError}</span>}
-        </div>
+        {filterError && <div className="gs-error" role="alert">{filterError}</div>}
 
         {/* 文件类型过滤 */}
         <div className="gs-filters">
           {(Object.keys(FILE_TYPE_LABELS) as FileTypeFilter[]).map((type) => (
             <button
               key={type}
+              aria-pressed={gs.fileType === type}
               className={`gs-filter-btn ${gs.fileType === type ? 'active' : ''}`}
               onClick={() => handleFileTypeChange(type)}
               type="button"
@@ -277,30 +293,43 @@ export function GlobalSearch() {
           ))}
         </div>
 
-        <div className="gs-stats">
-          {gs.scanning ? (
-            <span>正在递归搜索: {gs.rootPath || 'C:\\'}…</span>
-          ) : (
-            <span>
-              {gs.hasSearched ? (
-                <>
-                  找到 {gs.results.length} 项
-                  {gs.truncated && '（结果已截断，请缩小搜索范围）'}
-                  {gs.elapsedMs > 0 && ` (${gs.elapsedMs}ms)`}
-                  {totalPages > 1 && ` · 第 ${gs.page + 1}/${totalPages} 页`}
-                </>
-              ) : (
-                '输入关键字后按 Enter 搜索'
-              )}
-              {gs.scanError && <span className="gs-scan-error"> · {gs.scanError}</span>}
-            </span>
-          )}
+        <div className="gs-stats" aria-live="polite">
+          <div className="gs-scope" title={(gs.roots ?? [gs.rootPath]).join('\n')}>{(gs.roots ?? [gs.rootPath]).join(' · ')}</div>
+          {gs.coverage?.indexedAt && <div>本地索引 · {new Date(gs.coverage.indexedAt).toLocaleTimeString()} 建立，文件变动后请更新</div>}
+          <div>{gs.allDepths ? '所有子目录' : '快速搜索 · 深度 5 层'} · 最多 {gs.limit ?? 500} 项 · 最多扫描 10 万项</div>
+          {gs.scanning ? <>正在搜索… <button onClick={cancelSearch}>中断搜索</button></>
+            : gs.cancelled ? '搜索已中断'
+            : gs.scanError ? <span className="gs-scan-error">搜索失败 · {gs.scanError}</span>
+            : gs.hasSearched && <>
+              <span>找到 {gs.results.length} 项 · {gs.elapsedMs}ms
+                {totalPages > 1 && ` · 第 ${gs.page + 1}/${totalPages} 页`}
+              </span>
+              {gs.truncated && <div className="gs-reasons">
+                结果受限
+                {!!gs.coverage?.depthLimited && ` · 超出深度 ${gs.coverage.depthLimited} 个目录`}
+                {!!gs.coverage?.unreadable && ` · 无法读取 ${gs.coverage.unreadable} 项`}
+                {!!gs.coverage?.hidden && ` · 按显示设置跳过 ${gs.coverage.hidden} 项`}
+                {!!gs.coverage?.links && ` · 未跟随 ${gs.coverage.links} 个链接`}
+                {gs.coverage?.hitLimit && ' · 达到命中上限，请扩大上限或缩小范围'}
+                {gs.coverage?.scanLimit && ' · 已扫描 10 万项，请进入子目录搜索'}
+                {!!gs.coverage?.skippedPaths.length && <details>
+                  <summary>跳过的位置（前 20 项）</summary>
+                  {gs.coverage.skippedPaths.map((path, i) => <div key={i}>{path}</div>)}
+                </details>}
+              </div>}
+              {!!gs.results.length && <button onClick={() => {
+                keepResults(activePaneId, gs); close();
+              }}>保留为结果标签页</button>}
+              {!gs.allDepths && <button onClick={() => void runSearch(gs.query, gs.rootPath, gs.fileType, gs.criteria, true, gs.limit)}>继续搜索所有子目录</button>}
+              {gs.coverage?.hitLimit && (gs.limit ?? 500) < 10000 &&
+                <button onClick={() => void runSearch(gs.query, gs.rootPath, gs.fileType, gs.criteria, gs.allDepths, 10000)}>扩大上限至 1 万项</button>}
+            </>}
         </div>
 
         <div className="gs-list" ref={listRef}>
           {visibleResults.length === 0 && !gs.scanning && (
             <div className="gs-empty">
-              {gs.hasSearched ? '无匹配结果' : '输入关键字或选择筛选条件开始搜索'}
+              {gs.cancelled ? '搜索已中断' : gs.scanError ? '当前范围无法搜索' : gs.truncated ? '已搜索范围内没有匹配结果' : gs.hasSearched ? '无匹配结果' : '输入关键字或选择筛选条件开始搜索'}
             </div>
           )}
           {visibleResults.map((hit, i) => (
@@ -311,7 +340,7 @@ export function GlobalSearch() {
               onMouseEnter={() => setSelected(gs.page * gs.pageSize + i)}
               onClick={() => handleSelect(gs.page * gs.pageSize + i)}
             >
-              <span className="gs-row-icon">{hit.isDirectory ? <Folder size={17} /> : <File size={17} />}</span>
+              <span className="gs-row-icon">{hit.isDirectory ? <FolderGlyph size={23} /> : <FileGlyph size={23} ext={hit.name.match(/\.[^.]+$/)?.[0] ?? ''} />}</span>
               <button className="gs-reveal" aria-label={`定位 ${hit.name}`} onClick={event => { event.stopPropagation(); void useFileStore.getState().revealInPane(activePaneId, hit.path).then(close); }}>定位</button>
               <span className="gs-row-name" title={hit.name}>
                 <HighlightMatch name={hit.name} query={gs.query} />
@@ -357,7 +386,7 @@ export function GlobalSearch() {
           <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
           <span><kbd>Enter</kbd> 搜索/打开</span>
           <span><kbd>Esc</kbd> 关闭</span>
-          <span className="gs-footer-hint">提示:<kbd>Ctrl+F</kbd> 当前目录过滤</span>
+          <span className="gs-footer-hint"><kbd>Ctrl+F</kbd> 当前目录过滤</span>
         </div>
       </div>
     </div>

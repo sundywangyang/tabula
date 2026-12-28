@@ -5,8 +5,12 @@
  * 显示回收站条目列表，支持排序、右键菜单、键盘快捷键。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useModal } from '../../components/use-modal';
+import { useLayoutStore } from '../../stores/layout-store';
 import type { TrashEntry } from '@tabula/bridge';
-import { ChevronDown, ChevronUp, File as FileIcon, Folder, RefreshCw, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
+import { FileGlyph, FolderGlyph } from '../../components/FileGlyph';
+import { ChevronDown, ChevronUp, RefreshCw, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
 import { useFileStore } from '../../stores/file-store';
 import './TrashPane.css';
 
@@ -26,18 +30,15 @@ export function TrashPane({ paneId }: Props) {
   const loadTrash = useFileStore((s) => s.loadTrash);
   const restoreTrashItems = useFileStore((s) => s.restoreTrashItems);
   const permanentDeleteItems = useFileStore((s) => s.permanentDeleteItems);
-  const emptyTrash = useFileStore((s) => s.emptyTrash);
   const trashSelectOne = useFileStore((s) => s.trashSelectOne);
   const trashToggleSelect = useFileStore((s) => s.trashToggleSelect);
   const trashRangeSelect = useFileStore((s) => s.trashRangeSelect);
   const trashClearSelection = useFileStore((s) => s.trashClearSelection);
   const trashSelectAll = useFileStore((s) => s.trashSelectAll);
-  const showToast = useFileStore((s) => s.showToast);
 
   const [sortBy, setSortBy] = useState<TrashSortField>('deletedTime');
   const [sortDir, setSortDir] = useState<TrashSortDir>('desc');
   const [ctxMenu, setCtxMenu] = useState<{ itemPath: string; x: number; y: number } | null>(null);
-  const [emptyConfirm, setEmptyConfirm] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // 挂载时加载
@@ -115,15 +116,10 @@ export function TrashPane({ paneId }: Props) {
     await permanentDeleteItems([itemPath]);
   };
 
-  // 清空回收站
-  const handleEmptyTrash = async () => {
-    setEmptyConfirm(false);
-    await emptyTrash();
-  };
-
   // 键盘快捷键
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (useLayoutStore.getState().activePaneId !== paneId || document.querySelector('[aria-modal="true"]')) return;
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
 
@@ -152,7 +148,7 @@ export function TrashPane({ paneId }: Props) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ctxMenu, trashSelected, permanentDeleteItems, restoreTrashItems, loadTrash, trashSelectAll, trashClearSelection]);
+  }, [paneId, ctxMenu, trashSelected, permanentDeleteItems, restoreTrashItems, loadTrash, trashSelectAll, trashClearSelection]);
 
   // 自动 focus
   useEffect(() => {
@@ -184,23 +180,6 @@ export function TrashPane({ paneId }: Props) {
 
   return (
     <div className="trash-pane" ref={containerRef} tabIndex={0}>
-      {/* 工具栏 */}
-      <div className="trash-toolbar">
-        <span className="trash-title"><Trash2 size={16} aria-hidden="true" /> 回收站</span>
-        <span className="trash-count">{trashItems.length} 项</span>
-        <div className="trash-toolbar-actions">
-          <button className="trash-refresh-btn" onClick={() => void loadTrash()} title="刷新(F5)" aria-label="刷新回收站"><RefreshCw size={15} aria-hidden="true" /></button>
-          <button
-            className="trash-empty-btn"
-            onClick={() => setEmptyConfirm(true)}
-            disabled={trashItems.length === 0}
-            title="清空回收站"
-          >
-            清空
-          </button>
-        </div>
-      </div>
-
       {/* 表头 */}
       <div className="trash-header">
         <SortTh field="name" label="名称" sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-name" />
@@ -227,7 +206,7 @@ export function TrashPane({ paneId }: Props) {
               title={`原始路径: ${item.originalPath ?? '未知'}\n回收站路径: ${item.itemPath}`}
             >
               <div className="col col-name">
-                <span className="row-icon">{item.isDirectory ? <Folder size={16} aria-hidden="true" /> : <FileIcon size={16} aria-hidden="true" />}</span>
+                <span className="row-icon">{item.isDirectory ? <FolderGlyph /> : <FileGlyph ext={item.name.match(/\.[^.]+$/)?.[0] ?? ''} />}</span>
                 <span className="row-name">{item.name}</span>
               </div>
               <div className="col col-size">{item.isDirectory ? '—' : formatSize(item.size)}</div>
@@ -261,24 +240,49 @@ export function TrashPane({ paneId }: Props) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
 
-      {/* 清空确认 */}
-      {emptyConfirm && (
-        <div className="confirm-overlay" onMouseDown={() => setEmptyConfirm(false)}>
-          <div className="confirm-dialog" role="alertdialog" aria-modal="true">
-            <div className="confirm-title"><TriangleAlert size={16} aria-hidden="true" /> 清空回收站</div>
-            <div className="confirm-message">
-              确定要永久删除回收站中的全部 {trashItems.length} 项吗？<br />
-              此操作不可恢复。
-            </div>
-            <div className="confirm-warning">建议：先恢复需要保留的文件</div>
-            <div className="confirm-actions">
-              <button className="confirm-btn" onClick={() => setEmptyConfirm(false)}>取消</button>
-              <button className="confirm-btn confirm-btn-danger" onClick={handleEmptyTrash}>清空</button>
-            </div>
-          </div>
+export function TrashToolbar() {
+  const count = useFileStore((s) => s.trashItems.length);
+  const busy = useFileStore((s) => s.trashLoading || Boolean(s.trashError));
+  const loadTrash = useFileStore((s) => s.loadTrash);
+  const [confirm, setConfirm] = useState(false);
+  const close = useCallback(() => setConfirm(false), []);
+  return (
+    <div className="trash-toolbar" data-no-context-menu>
+      <span className="trash-title"><Trash2 size={19} aria-hidden /> 回收站</span>
+      <div className="trash-toolbar-actions">
+        <button className="trash-refresh-btn" onClick={() => void loadTrash()} title="刷新 (F5)" aria-label="刷新回收站">
+          <RefreshCw size={16} aria-hidden />
+        </button>
+        <button className="trash-empty-btn" onClick={() => setConfirm(true)} disabled={busy || !count} title="清空回收站">
+          清空
+        </button>
+      </div>
+      {confirm && createPortal(<EmptyTrashConfirmation count={count} close={close} />, document.body)}
+    </div>
+  );
+}
+
+function EmptyTrashConfirmation({ count, close }: { count: number; close: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useModal(panel, close);
+  return (
+    <div className="ui-overlay confirm-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div ref={panel} className="ui-surface confirm-dialog" role="alertdialog" aria-modal="true" aria-label="清空回收站">
+        <div className="confirm-title"><span className="confirm-icon"><TriangleAlert size={28} aria-hidden /></span>清空回收站</div>
+        <div className="confirm-message">要永久删除回收站中的全部 {count} 项吗？</div>
+        <div className="confirm-warning">清空后无法恢复这些项目。</div>
+        <div className="confirm-actions">
+          <button className="ui-control-button confirm-btn" onClick={close}>取消</button>
+          <button className="ui-control-button confirm-btn confirm-btn-danger" onClick={() => {
+            close();
+            void useFileStore.getState().emptyTrash();
+          }}>清空</button>
         </div>
-      )}
+      </div>
     </div>
   );
 }

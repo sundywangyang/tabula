@@ -185,8 +185,8 @@ describe('native close-tab context', () => {
     ['new tab', () => useUiDialogsStore.getState().setNewTabPaneId('p')],
     ['new folder', () => useUiDialogsStore.getState().setNewFolder(true, 'p')],
     ['new file', () => useUiDialogsStore.getState().setNewFile(true, 'p')],
-    ['delete confirmation', () => useUiDialogsStore.getState().setConfirmDelete({ paneId: 'p', count: 1 })],
-    ['permanent delete', () => useUiDialogsStore.getState().setConfirmPermanentDelete({ paneId: 'p', count: 1, paths: ['C:\\initial\\a.txt'] })],
+    ['delete confirmation', () => useUiDialogsStore.getState().setConfirmDelete({ paneId: 'p', paths: ['C:\\initial\\a.txt'] })],
+    ['permanent delete', () => useUiDialogsStore.getState().setConfirmPermanentDelete({ paneId: 'p', paths: ['C:\\initial\\a.txt'] })],
     ['settings', () => useUiDialogsStore.getState().setSettingsOpen(true)],
     ['batch rename', () => useUiDialogsStore.getState().openBatchRename('p', [], [])],
     ['properties', () => useUiDialogsStore.getState().openPropertiesPanel('p', entry('C:\\initial\\a.txt'))],
@@ -245,4 +245,14 @@ describe('native close-tab context', () => {
     handleNativeCloseTabCommand();
     expect(tabIds()).toContain(closingTabId);
   });
+});
+
+it('leaves Escape and file shortcuts to modal alerts outside the dialogs store', () => {
+  target.setAttribute('role', 'alertdialog');
+  target.setAttribute('aria-modal', 'true');
+  useKeymapStore.setState({ bindings: new Map([['file.delete', combo('Delete')]]) });
+  expect(press('Escape').defaultPrevented).toBe(false);
+  expect(press('Delete').defaultPrevented).toBe(false);
+  expect(useFileStore.getState().panes.p.selectedPaths.size).toBe(1);
+  expect(useUiDialogsStore.getState().confirmDeleteOpen).toBe(false);
 });

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, type BigIntStats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { MoveOrCopyRequest, Result } from '@tabula/bridge';
+import type { DeleteItem, DeleteResult, MoveOrCopyRequest, Result } from '@tabula/bridge';
 import { UndoManager, undoManager } from '../undo/undo-manager';
 import { batchRename, type RenameItem } from './batch-rename';
+import { planMerge } from './folder-merge';
 import { copy } from './copy';
 import { move } from './move';
 import { assertAbsent, containsPath, fileError, pathExists, pathKey, samePath } from './path-safety';
@@ -19,8 +20,20 @@ function unwrap<T>(result: Result<T>): T {
   return result.data;
 }
 
+/** Windows can return dev=0 for a path lookup. Verify through a handle before undoing. */
+async function statForCreateUndo(path: string): Promise<BigIntStats> {
+  const stat = await fs.lstat(path, { bigint: true });
+  if (!stat.isFile() || stat.dev !== 0n) return stat;
+  const handle = await fs.open(path, 'r');
+  try {
+    return await handle.stat({ bigint: true });
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Metadata of the complete tree, without following symlinks. Undo must not erase later edits. */
-async function fingerprint(path: string): Promise<string | null> {
+export async function fingerprint(path: string): Promise<string | null> {
   if (!await pathExists(path)) return null;
   const entries: unknown[] = [];
   const visit = async (current: string, relative: string): Promise<void> => {
@@ -86,8 +99,20 @@ export class FileOperations {
       sourceBefore: undefined as string | null | undefined,
       copiedStage: false,
       removalStarted: false,
+      stagingStarted: false,
+      staged: false,
     })).filter((plan) => !samePath(plan.source, plan.destination));
-    if (!plans.length) return ok(undefined);
+    const reviews = request.folderReviews ?? [];
+    const directories: string[] = [];
+    const removed: string[] = [];
+    const restoreDirectories = async () => {
+      for (const path of removed) await assertAbsent(path);
+      while (removed.length) {
+        await fs.mkdir(removed[removed.length - 1]);
+        removed.pop();
+      }
+    };
+    if (!plans.length && !(mode === 'move' && reviews.some(review => review.merge))) return ok(undefined);
 
     const undoPlan = async (plan: typeof plans[number]) => {
       if (plan.done) {
@@ -119,6 +144,14 @@ export class FileOperations {
 
     return this.execute(`${mode === 'copy' ? '复制' : '移动'} ${plans.length} 项`, async () => {
       const activeControl = firstExecution ? control : undefined;
+      if (firstExecution) {
+        for (const review of reviews) {
+          if (activeControl) checkCancelled(activeControl.signal);
+          const plan = await planMerge(review.source, review.destination);
+          if (plan.version !== review.version) throw fileError('EBUSY', '文件夹在预览后发生变化，请重新确认');
+          if (mode === 'move' && review.merge) directories.push(...plan.directories);
+        }
+      }
       firstExecution = false;
       if (activeControl) checkCancelled(activeControl.signal);
       const targets = new Set(plans.map((plan) => pathKey(plan.destination)));
@@ -137,10 +170,13 @@ export class FileOperations {
         for (const plan of plans) {
           if (activeControl) checkCancelled(activeControl.signal);
           activeControl?.onFile(plan.source);
+          await activeControl?.checkpoint?.();
           plan.copiedStage = false;
           plan.removalStarted = false;
           // Write to a private name first. A failed copy must not remove a racing destination.
           await assertAbsent(plan.staging);
+          plan.stagingStarted = true;
+          plan.staged = false;
           if (!activeControl) {
             unwrap(await (mode === 'copy' ? copy : move)({
               sources: [plan.source], destination: dirname(plan.staging), destinations: [plan.staging], overwrite: false,
@@ -160,7 +196,9 @@ export class FileOperations {
               await fs.rm(plan.source, { recursive: true });
             }
           }
+          plan.staged = true;
           if (activeControl) checkCancelled(activeControl.signal);
+          await activeControl?.checkpoint?.();
           await assertUnchanged(plan.destination, plan.before!);
           if (plan.before !== null) {
             await relocate(plan.destination, plan.backup);
@@ -168,16 +206,35 @@ export class FileOperations {
           }
           await relocate(plan.staging, plan.destination);
           plan.done = true;
+          plan.stagingStarted = false;
           plan.after = await fingerprint(plan.destination);
           activeControl?.onItem();
+          await activeControl?.checkpoint?.();
         }
         if (activeControl) checkCancelled(activeControl.signal);
+        // Only remove empty shared source directories. A skipped or newly added
+        // item keeps its original folder. Recreate removed parents before undo.
+        for (const path of [...directories].reverse()) {
+          try {
+            await fs.rmdir(path);
+            removed.push(path);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error;
+          }
+        }
         this.hooks.migrate?.(plans.map(p => ({ source: p.source, destination: p.destination })), mode === 'copy');
       } catch (error) {
         const rollbackErrors: string[] = [];
+        try { await restoreDirectories(); } catch (error) { rollbackErrors.push(String(error)); }
         for (const plan of [...plans].reverse()) {
           try {
-            if (plan.done || plan.saved || await pathExists(plan.staging)) await undoPlan(plan);
+            // A disconnected volume can make both the staging path and its
+            // parent look missing. Absence alone does not prove cleanup.
+            if (plan.stagingStarted && !await pathExists(plan.staging)) {
+              await fs.stat(dirname(plan.staging));
+              if (plan.staged) throw new Error(`无法确认临时文件状态，请检查: ${plan.staging}`);
+            }
+            if (plan.done || plan.saved || plan.stagingStarted) await undoPlan(plan);
           } catch (rollbackError) { rollbackErrors.push(String(rollbackError)); }
         }
         if (rollbackErrors.length) throw new Error(`${String(error)}; 回滚未完成，可恢复备份: ${backup}; ${rollbackErrors.join('; ')}`);
@@ -190,6 +247,7 @@ export class FileOperations {
         await assertUnchanged(plan.destination, plan.after);
         if (mode === 'move') await assertAbsent(plan.source);
       }
+      await restoreDirectories();
       for (const plan of [...plans].reverse()) await undoPlan(plan);
       if (mode === 'move') this.hooks.migrate?.(plans.map(p => ({ source: p.destination, destination: p.source })));
     }, backup, plans.map(p => p.source), plans.map(p => p.destination));
@@ -221,6 +279,27 @@ export class FileOperations {
     return result.ok ? ok(target) : result;
   }
 
+  createFile(path: string): Promise<Result<void>> {
+    let created: BigIntStats;
+    return this.execute('新建文件', async () => {
+      // Exclusive open is the commit point on both create and redo. A failed open
+      // never owns the destination, so it must not move or remove anything.
+      const handle = await fs.open(path, 'wx');
+      try {
+        created = await handle.stat({ bigint: true });
+      } finally {
+        await handle.close();
+      }
+    }, async () => {
+      const stat = await statForCreateUndo(path);
+      if (!stat.isFile() || stat.size !== 0n || stat.dev !== created.dev || stat.ino !== created.ino ||
+        stat.mode !== created.mode || stat.mtimeNs !== created.mtimeNs || stat.birthtimeNs !== created.birthtimeNs) {
+        throw fileError('EBUSY', `文件已发生变化，操作已停止: ${path}`);
+      }
+      await fs.unlink(path);
+    }, undefined, [path]);
+  }
+
   async writeFile(path: string, data: string | ArrayBuffer): Promise<Result<void>> {
     const backup = join(this.backupRoot, randomUUID());
     const savedPath = join(backup, 'original');
@@ -247,24 +326,60 @@ export class FileOperations {
     }, backup, [path]);
   }
 
-  async delete(paths: string[], useTrash = true): Promise<Result<void>> {
-    if (!paths.length) return ok(undefined);
+  async delete(paths: string[], useTrash = true): Promise<DeleteResult> {
+    const selected = new Set(paths.map(pathKey));
+    const seen = new Set<string>();
+    const items: DeleteItem[] = paths.map(path => {
+      const key = pathKey(path);
+      if (seen.has(key)) return { path, status: 'skipped', reason: '重复路径' };
+      seen.add(key);
+      for (let child = key, parent = dirname(child); parent !== child; child = parent, parent = dirname(child)) {
+        if (selected.has(parent)) return { path, status: 'skipped', reason: '已包含在父目录中' };
+      }
+      return { path, status: 'notRun' };
+    });
+    const pending = items.filter(item => item.status === 'notRun');
+    const failed = (item: DeleteItem, error: unknown) => {
+      item.status = 'failed';
+      item.reason = String(error);
+    };
+    if (!pending.length) return { ...ok(undefined), items };
     if (!useTrash) {
       try {
         await this.history.enqueue(async () => {
-          for (const path of paths) await fs.rm(path, { recursive: true });
-          this.hooks.record?.({ operation: '永久删除', phase: 'do', paths });
+          const removed: string[] = [];
+          try {
+            for (const item of pending) {
+              try {
+                await fs.rm(item.path, { recursive: true });
+                item.status = 'success';
+                removed.push(item.path);
+              } catch (error) {
+                failed(item, error);
+                throw error;
+              }
+            }
+          } finally {
+            if (removed.length) {
+              try { this.hooks.record?.({ operation: '永久删除', phase: 'do', paths: removed }); }
+              catch (error) { console.warn('操作历史写入失败', error); }
+            }
+          }
         });
-        return ok(undefined);
-      } catch (error) { return mapError(error); }
+        return { ...ok(undefined), items };
+      } catch (error) { return { ...mapError(error), items }; }
     }
+
     const backup = join(this.backupRoot, randomUUID());
-    const plans = paths.filter((path, index) => paths.findIndex((other) => samePath(path, other)) === index)
-      .filter((path) => !paths.some((other) => containsPath(other, path)))
-      .map((path, index) => ({ path, backup: join(backup, String(index)), signature: undefined as string | null | undefined, restored: false }));
+    const plans = pending.map((item, index) => ({
+      path: item.path, item, backup: join(backup, String(index)),
+      signature: undefined as string | null | undefined, restored: false,
+    }));
     let backedUp = false;
-    return this.execute(`删除 ${plans.length} 项`, async () => {
+    let active = pending[0];
+    const result = await this.execute(`删除 ${plans.length} 项`, async () => {
       for (const plan of plans) {
+        active = plan.item;
         if (plan.signature !== undefined) await assertUnchanged(plan.path, plan.signature);
         else {
           await fs.lstat(plan.path);
@@ -272,18 +387,34 @@ export class FileOperations {
         }
       }
       if (!backedUp) {
+        active = pending[0];
         await fs.mkdir(backup, { recursive: true });
-        for (const plan of plans) await fs.cp(plan.path, plan.backup, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+        for (const plan of plans) {
+          active = plan.item;
+          await fs.cp(plan.path, plan.backup, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+        }
         backedUp = true;
       }
       const deleted: typeof plans = [];
       try {
         for (const plan of plans) {
+          active = plan.item;
           await assertUnchanged(plan.path, plan.signature!);
-          await this.trashItem(plan.path); deleted.push(plan); plan.restored = false;
+          await this.trashItem(plan.path);
+          deleted.push(plan);
+          plan.item.status = 'success';
+          plan.restored = false;
         }
       } catch (error) {
-        for (const plan of deleted) await fs.cp(plan.backup, plan.path, { recursive: true, force: false, errorOnExist: true, preserveTimestamps: true });
+        for (const plan of deleted) {
+          try {
+            await fs.cp(plan.backup, plan.path, { recursive: true, force: false, errorOnExist: true, preserveTimestamps: true });
+            plan.item.status = 'skipped';
+            plan.item.reason = '已回滚，原路径已恢复';
+          } catch (restoreError) {
+            failed(plan.item, `自动恢复失败，请保留备份 ${plan.backup} · ${restoreError}`);
+          }
+        }
         throw error;
       }
     }, async () => {
@@ -295,6 +426,8 @@ export class FileOperations {
         }
         plan.signature = await fingerprint(plan.path);
       }
-    }, backup, paths);
+    }, backup, pending.map(item => item.path));
+    if (!result.ok) failed(active, result.error.message);
+    return { ...result, items };
   }
 }

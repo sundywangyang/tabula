@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      fswin:
+        specifier: 3.25.1108
+        version: 3.25.1108
       pdfjs-dist:
         specifier: ^4.0.189
         version: 4.0.189
@@ -90,6 +93,9 @@ importers:
         specifier: ^0.8.3
         version: 0.8.3
 
+      fswin:
+        specifier: 3.25.1108
+        version: 3.25.1108
       jszip:
         specifier: ^3.10.1
         version: 3.10.1
@@ -126,6 +132,9 @@ importers:
       pdfjs-dist:
         specifier: ^4.0.189
         version: 4.0.189
+      pinyin-pro:
+        specifier: 3.26.0
+        version: 3.26.0
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -1418,6 +1427,10 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
+  fswin@3.25.1108:
+    resolution: {integrity: sha512-GyWixip07xo7+8oWheDynqdTn96h7W9Nlv6mHTK/jfDXAD+sSucWuqrk5mipLJKxe7vOsM22bisJPyGgLjdoIw==}
+    engines: {node: '>= 8.0'}
+
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
 
@@ -1996,6 +2009,9 @@ packages:
   plist@3.1.1:
     resolution: {integrity: sha512-ZIfcLJC+7E7FBFnDxm9MPmt7D+DidyQ26lewieO75AdhA2ayMtsJSES0iWzqJQbcVRSrTufQoy0DR94xHue0oA==}
     engines: {node: '>=10.4.0'}
+
+  pinyin-pro@3.26.0:
+    resolution: {integrity: sha512-HcBZZb0pvm0/JkPhZHWA5Hqp2cWHXrrW/WrV+OtaYYM+kf35ffvZppIUuGmyuQ7gDr1JDJKMkbEE+GN0wfMoGg==}
 
   postcss@8.5.15:
     resolution: {integrity: sha512-FfR8sjd4em2T6fb3I2MwAJU7HWVMr9zba+enmQeeWFfCbm+UOC/0X4DS8XtpUTMwWMGbjKYP7xjfNekzyGmB3A==}
@@ -2581,6 +2597,8 @@ packages:
         optional: true
 
 snapshots:
+
+  pinyin-pro@3.26.0: {}
 
   '@ampproject/remapping@2.3.0':
     dependencies:
@@ -3969,6 +3987,8 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
+
+  fswin@3.25.1108: {}
 
   function-bind@1.1.2: {}
 

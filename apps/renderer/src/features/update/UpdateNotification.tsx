@@ -14,6 +14,8 @@
  */
 import { useEffect, useState } from 'react';
 import type { UpdateInfo, DownloadProgress } from '@tabula/bridge';
+import { X } from 'lucide-react';
+import { appIcon } from '../../components/app-icon';
 import './UpdateNotification.css';
 
 type Phase = 'idle' | 'available' | 'downloading' | 'downloaded' | 'error';
@@ -63,7 +65,7 @@ export function UpdateNotification() {
   return (
     <div className="update-notif" role="dialog" aria-label="软件更新">
       <div className="update-notif-card">
-        <div className="update-notif-icon">⬆</div>
+        <img src={appIcon} alt="" className="update-notif-icon" width={42} height={42} />
         <div className="update-notif-body">
           {phase === 'available' && (
             <>
@@ -156,7 +158,7 @@ export function UpdateNotification() {
           onClick={() => setDismissed(true)}
           title="关闭"
         >
-          ✕
+          <X size={14} />
         </button>
       </div>
     </div>

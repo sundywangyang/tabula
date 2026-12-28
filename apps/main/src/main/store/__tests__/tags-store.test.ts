@@ -142,6 +142,22 @@ async function loadStore() {
 }
 
 describe('tags-store (G008)', () => {
+  it('reads a single sparse snapshot for a directory including legacy dotted paths', async () => {
+    const { getDirectoryTags } = await loadStore();
+    memoryStore.set('tags', {
+      'C:/data/a.v1.txt': ['work'],
+      'C:/data/b': { txt: ['legacy'] },
+      'C:/data/empty.txt': [],
+      'C:/other/hidden.txt': ['private'],
+    });
+    const read = vi.spyOn(memoryStore, 'get');
+    const entries = ['a.v1.txt', 'b.txt', 'empty.txt', ...Array.from({ length: 413 }, (_, i) => String(i))];
+    expect(getDirectoryTags(entries.map(name => ({ path: 'C:/data/' + name })))).toEqual({
+      'C:/data/a.v1.txt': ['work'], 'C:/data/b.txt': ['legacy'],
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('getTags:不存在的路径 → []', async () => {
     const { getTags } = await loadStore();
     expect(getTags('C:/no/such/file.txt')).toEqual([]);

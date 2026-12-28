@@ -7,7 +7,8 @@
  * - done=true 时取消订阅,显示结果;组件卸载时也取消订阅
  */
 import { useEffect, useRef, useState } from 'react';
-import { Folder, File, Link2 } from 'lucide-react';
+import { Link2, X } from 'lucide-react';
+import { FileGlyph, FolderGlyph } from '../../components/FileGlyph';
 import type { FsEntry } from '@tabula/bridge';
 import './PropertiesPanel.css';
 import { useModal } from '../../components/use-modal';
@@ -120,7 +121,11 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
     void window.tabula.fs.showInFolder(entry.path);
   };
 
-  const icon = entry.isDirectory ? <Folder size={36} strokeWidth={1.4} /> : entry.isSymlink ? <Link2 size={36} strokeWidth={1.4} /> : <File size={36} strokeWidth={1.4} />;
+  const icon = entry.isDirectory
+    ? <FolderGlyph size={36} />
+    : entry.isSymlink
+      ? <Link2 size={36} strokeWidth={1.4} />
+      : <FileGlyph ext={entry.ext} size={36} />;
 
   return (
     <div
@@ -144,7 +149,7 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
             {entry.name}
           </span>
           <button className="properties-close" onClick={onClose} aria-label="关闭">
-            ✕
+            <X size={15} />
           </button>
         </div>
 

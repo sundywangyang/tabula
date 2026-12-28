@@ -160,3 +160,16 @@
   background: rgba(239, 68, 68, 0.12);
   color: var(--danger);
 }
+
+.conflict-dialog { max-height: 90vh; overflow: auto; }
+.conflict-header .conflict-progress { margin-left: auto; white-space: nowrap; }
+.conflict-body .conflict-label { width: 44px; }
+.conflict-path { display: block; padding: 6px 9px; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.conflict-info { font-family: var(--font-sans, system-ui); color: var(--fg-secondary); font-size: 12px; margin-top: 3px; }
+.conflict-preview { background: var(--accent-soft); padding: 10px 12px; border-radius: 9px; font-size: 13px; line-height: 1.7; }
+.conflict-apply { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.conflict-rename-row { flex-direction: row; align-items: center; }
+.conflict-rename-input { min-width: 0; flex: 1; }
+.conflict-actions { flex-wrap: wrap; }
+.conflict-actions .conflict-btn { white-space: nowrap; padding: 6px 10px; }
+.conflict-actions .conflict-merge { color: white; background: var(--accent); }

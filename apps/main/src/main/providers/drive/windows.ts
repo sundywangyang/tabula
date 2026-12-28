@@ -2,18 +2,30 @@
  * Windows DriveProvider — 用 PowerShell Get-PSDrive -PSProvider FileSystem
  * 列出所有文件系统盘符, JSON 输出后解析。
  */
-import { execSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { DriveInfo } from '@tabula/bridge';
 import type { DriveProvider } from './types';
 
+const runFile = promisify(execFile);
+
 export class WindowsDriveProvider implements DriveProvider {
-  async listDrives(): Promise<DriveInfo[]> {
+  private pending?: Promise<DriveInfo[]>;
+
+  listDrives(): Promise<DriveInfo[]> {
+    // Restored windows share the same scan. Do not block directory IPC while
+    // PowerShell starts or waits for a network drive.
+    return this.pending ??= this.scan().finally(() => { this.pending = undefined; });
+  }
+
+  private async scan(): Promise<DriveInfo[]> {
     try {
-      const ps = execSync(
-        'powershell.exe -NoProfile -NonInteractive -Command ' +
-          '"Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n=\'Label\';e={$_.VolumeLabel}},@{n=\'Total\';e={if($_.Used+$_.Free){$_.Used+$_.Free}else{0}}},@{n=\'Free\';e={if($_.Free){$_.Free}else{0}}},@{n=\'Root\';e={$_.Root}} | ConvertTo-Json -Compress"',
-        { encoding: 'utf-8', timeout: 5000, windowsHide: true },
-      ).trim();
+      const { stdout } = await runFile('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-Command',
+        '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ' +
+        'Get-PSDrive -PSProvider FileSystem | Select-Object Name,VolumeLabel,Used,Free,Root | ConvertTo-Json -Compress',
+      ], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+      const ps = stdout.trim();
       if (!ps) return this.fallback();
       const parsed = JSON.parse(ps);
       const arr = Array.isArray(parsed) ? parsed : [parsed];
@@ -21,11 +33,11 @@ export class WindowsDriveProvider implements DriveProvider {
         .filter((d: any) => d && d.Root)
         .map((d: any) => {
           const mount: string = d.Root;
-          const total = Number(d.Total) || 0;
           const free = Number(d.Free) || 0;
+          const total = (Number(d.Used) || 0) + free;
           return {
             mount,
-            label: d.Label && String(d.Label).trim() ? String(d.Label) : mount.replace(/\\$/, ''),
+            label: d.VolumeLabel && String(d.VolumeLabel).trim() ? String(d.VolumeLabel) : mount.replace(/\\$/, ''),
             totalBytes: total,
             freeBytes: free,
             type: 'fixed' as const,

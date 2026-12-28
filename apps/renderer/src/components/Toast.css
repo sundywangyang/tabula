@@ -1,7 +1,7 @@
 /* Toast 通知 */
 .toast-host {
   position: fixed;
-  top: 40px;
+  top: calc(var(--toolbar-h) + 8px);
   right: 12px;
   z-index: 9000;
   display: flex;
@@ -16,12 +16,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg-elevated);
+  padding: 11px 14px;
+  backdrop-filter: var(--blur-lg);
+  background: var(--menu-material);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--fg-primary);
   cursor: pointer;
   animation: toast-in 0.18s ease-out;
@@ -38,7 +39,21 @@
 
 .toast-message {
   flex: 1;
-  word-break: break-all;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast-details {
+  margin-top: 6px;
+}
+
+.toast-details > div {
+  cursor: text;
+  margin-top: 4px;
+  max-height: 35vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
 }
 
 .toast-close {

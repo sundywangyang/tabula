@@ -4,8 +4,8 @@
 import type { WindowProvider, TitleBarStyle } from './types';
 
 export class WindowsWindowProvider implements WindowProvider {
-  getIconPath(devIconDir: string, releaseResourcesDir: string): string {
-    return `${releaseResourcesDir}/Tabula.ico`;
+  getIconPath(iconDir: string): string {
+    return `${iconDir}/Tabula.ico`;
   }
 
   getTitleBarStyle(): TitleBarStyle {

@@ -18,7 +18,9 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import type { FsEntry } from '@tabula/bridge';
-import { FolderOpen, TriangleAlert } from 'lucide-react';
+import { Search, TriangleAlert } from 'lucide-react';
+import { useTypeahead } from './use-typeahead';
+import { FolderGlyph } from '../../components/FileGlyph';
 import { useFileStore } from '../../stores/file-store';
 import { parentPath as parentOf, sameFilePath } from '../../stores/file/paths';
 import { DetailsView } from './views/DetailsView';
@@ -26,7 +28,7 @@ import { ListView } from './views/ListView';
 import { GridView } from './views/GridView';
 import { DetailsHeader } from './views/DetailsHeader';
 import { useLayoutStore } from '../../stores/layout-store';
-import { loadTagsForPath, subscribeTagsCache } from '../../components/context-menu/tags';
+import { subscribeTagsCache } from '../../stores/file/tag-cache';
 import { useFileListPerfReport } from '../../perf/use-file-list-perf';
 import './FileList.css';
 import { buildViewRows, entriesInBox, FILE_VIEW_METRICS, gridColumnCount, gridRowHeight } from './view-layout';
@@ -47,6 +49,8 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   // 全部状态从 store 拉
   const sortBy = useFileStore((s) => s.panes[paneId]?.sortBy ?? s.sortBy);
   const sortDir = useFileStore((s) => s.panes[paneId]?.sortDir !== undefined ? s.panes[paneId].sortDir! : s.sortDir);
+  const showDotFiles = useFileStore(s => s.showDotFiles);
+  const showSystem = useFileStore(s => s.showSystem);
   const showHidden = useFileStore((s) => s.showHidden);
   const showExtensions = useFileStore((s) => s.showExtensions);
 
@@ -105,19 +109,12 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   const sortedEntries = useMemo(
     () => getFilteredSortedEntries(paneId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [entries, sortBy, sortDir, showHidden, paneId, paneData?.searchQuery, paneData?.fileType, groupBy],
+    [entries, sortBy, sortDir, showHidden, showSystem, showDotFiles, paneId, paneData?.searchQuery, paneData?.fileType, groupBy],
   );
 
-  // G008: 订阅 tags cache 变化(异步 loadTagsForPath 返回后强制 re-render)
+  // 目录列表已携带标签。仅在标签变化时同步其他面板和右键菜单。
   const [, setTick] = useState(0);
   useEffect(() => subscribeTagsCache(() => setTick((n) => n + 1)), []);
-
-  // G008: 当 entries 变化时,批量预拉每个 entry 的 tags(填入 cache)
-  useEffect(() => {
-    for (const e of entries) {
-      void loadTagsForPath(e.path);
-    }
-  }, [entries]);
 
   // P7 v1:file-list 渲染时间埋点(从排序完成到 React commit)
   useFileListPerfReport(viewMode, sortedEntries.length);
@@ -127,6 +124,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   // G004: 橡皮筋拖框 — ref 指向视图 body(滚动容器),用于坐标原点
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [gridCols, setGridCols] = useState(4);
+  const jump = useTypeahead(paneId, sortedEntries, bodyRef, gridCols);
 
   // G004: rubber-band 状态。当前鼠标位置 + 起点的 clientX/Y。
   // 当不为 null 时,说明正在拖框;UI 会渲染 .rubber-band-rect overlay。
@@ -309,7 +307,12 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   // === 键盘导航(组件级)===
   const handleKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (renameTarget) return; // 重命名中让 input 自己处理
+      if (renameTarget || e.nativeEvent.isComposing || e.key === 'Process' || e.target instanceof HTMLInputElement && e.target !== jump.input.current) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== ' ') {
+        e.preventDefault();
+        void jump.type(e.key);
+        return;
+      }
       const list = sortedEntries;
       if (list.length === 0) return;
 
@@ -358,6 +361,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       }
     },
     [
+      jump.type,
       renameTarget,
       sortedEntries,
       copySelected,
@@ -396,6 +400,12 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       setCursor(paneId, null);
     }
   }, [sortedEntries, cursorPath, setCursor, paneId]);
+
+  const handleRenameSubmit = useCallback(
+    (oldPath: string, newName: string) => renameEntry(paneId, oldPath, newName),
+    [paneId, renameEntry],
+  );
+  const handleRenameCancel = useCallback(() => endRename(paneId), [endRename, paneId]);
 
   // === 点击处理 ===
   const handleRowClick = useCallback(
@@ -565,6 +575,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   }
 
   if (sortedEntries.length === 0) {
+    const filtered = Boolean(paneData?.searchQuery || (paneData?.fileType && paneData.fileType !== 'all'));
     return (
       <div
         className={`file-list file-list-${viewMode} file-list-empty-wrap ${dragState ? 'file-list-dropping' : ''}`}
@@ -578,8 +589,10 @@ export function FileList({ paneId, onOpenEntry }: Props) {
         onDrop={handleContainerDrop}
       >
         <div className="file-list-empty">
-          <div className="empty-icon"><FolderOpen size={42} strokeWidth={1.25} aria-hidden="true" /></div>
-          <div>{showHidden ? '此目录为空' : '此目录为空(隐藏文件已隐藏)'}</div>
+          <div className="empty-icon">
+            {filtered ? <Search size={40} strokeWidth={1.4} aria-hidden /> : <FolderGlyph size={64} />}
+          </div>
+          <div>{filtered ? '未找到符合条件的项目' : entries.length ? '没有可见的项目' : '文件夹为空'}</div>
         </div>
       </div>
     );
@@ -601,6 +614,8 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       style={{ ...FILE_VIEW_STYLE, '--detail-columns': ['minmax(100px, 1fr)', ...(['size', 'mtime', 'type'] as const).filter(key => paneData?.visibleColumns?.[key] !== false).map(key => `${paneData?.columnWidths?.[key] ?? ({ size: 100, mtime: 160, type: 100 })[key]}px`)].join(' ') } as React.CSSProperties}
       tabIndex={0}
       onKeyDown={handleKeyDown}
+      onFocus={e => { if (e.target === e.currentTarget) jump.focus(); }}
+      onMouseUp={e => { if ((e.target as Element).closest('[data-entry-path]') && !(e.target instanceof HTMLInputElement)) jump.focus(); }}
       onMouseOverCapture={prepareDragIcon}
       onMouseDownCapture={prepareDragIcon}
       onMouseDown={handleBlankAreaMouseDown}
@@ -608,6 +623,10 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       onDragLeave={handleContainerDragLeave}
       onDrop={handleContainerDrop}
     >
+      {!renameTarget && <input ref={jump.input} data-typeahead="" tabIndex={-1} aria-label="键入文件名前缀定位" className="file-typeahead"
+        onCompositionEnd={event => { void jump.type(event.data); event.currentTarget.value = ''; }}
+        onInput={event => { if (!(event.nativeEvent as InputEvent).isComposing) event.currentTarget.value = ''; }} />}
+      {jump.prefix && <output className="file-jump-prefix">{jump.prefix}</output>}
       {viewMode === 'details' && (
         <DetailsHeader key={currentPath} settings={paneData ?? {}} sortBy={sortBy} sortDir={sortDir} onSort={field => cycleSort(field, paneId)} onChange={(settings, persist) => setDetailColumns(paneId, settings, persist)} />
       )}
@@ -627,8 +646,8 @@ export function FileList({ paneId, onOpenEntry }: Props) {
           dropTargetPath={dragState?.targetKind === 'pane' ? dragState.targetPath : null}
           onRowClick={handleRowClick}
           onRowDoubleClick={handleRowDoubleClick}
-          onRenameSubmit={(oldPath, newName) => renameEntry(paneId, oldPath, newName)}
-          onRenameCancel={() => endRename(paneId)}
+          onRenameSubmit={handleRenameSubmit}
+          onRenameCancel={handleRenameCancel}
           onRowDragStart={handleRowDragStart}
           onRowDragEnd={handleRowDragEnd}
           onDragOver={handleContainerDragOver}
@@ -650,8 +669,8 @@ export function FileList({ paneId, onOpenEntry }: Props) {
           dropTargetPath={dragState?.targetKind === 'pane' ? dragState.targetPath : null}
           onRowClick={handleRowClick}
           onRowDoubleClick={handleRowDoubleClick}
-          onRenameSubmit={(oldPath, newName) => renameEntry(paneId, oldPath, newName)}
-          onRenameCancel={() => endRename(paneId)}
+          onRenameSubmit={handleRenameSubmit}
+          onRenameCancel={handleRenameCancel}
           onRowDragStart={handleRowDragStart}
           onRowDragEnd={handleRowDragEnd}
           onDragOver={handleContainerDragOver}
@@ -675,8 +694,8 @@ export function FileList({ paneId, onOpenEntry }: Props) {
           dropTargetPath={dragState?.targetKind === 'pane' ? dragState.targetPath : null}
           onRowClick={handleRowClick}
           onRowDoubleClick={handleRowDoubleClick}
-          onRenameSubmit={(oldPath, newName) => renameEntry(paneId, oldPath, newName)}
-          onRenameCancel={() => endRename(paneId)}
+          onRenameSubmit={handleRenameSubmit}
+          onRenameCancel={handleRenameCancel}
           onRowDragStart={handleRowDragStart}
           onRowDragEnd={handleRowDragEnd}
           onDragOver={handleContainerDragOver}

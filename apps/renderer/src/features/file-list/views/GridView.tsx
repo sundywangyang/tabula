@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { getCachedTags } from '../../../components/context-menu/tags';
+import { getCachedTags } from '../../../stores/file/tag-cache';
 import { FileThumb } from './FileThumb';
 import { RenameInput } from './RenameInput';
 import { computeOverlayStyle, displayName, type FileViewProps } from './shared';

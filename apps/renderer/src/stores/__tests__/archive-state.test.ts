@@ -101,6 +101,23 @@ describe('archive operations through the composed file store', () => {
     expect(useFileStore.getState().archiveJobs.size).toBe(0);
   });
 
+  it.each(['error', 'cancelled'] as const)('keeps all written paths visible after %s until dismissed', async phase => {
+    await useFileStore.getState().startExtract('C:\\archive\\a.zip', undefined, 'p');
+    const writtenPaths = ['C:\\out\\目录', 'C:\\out\\目录\\a.txt'];
+    useFileStore.getState().updateArchiveJob({
+      jobId: 'extract', phase, processed: 2, total: 3, writtenPaths,
+      error: phase === 'error' ? { code: 'DESTINATION_EXISTS', message: 'b.txt 已存在' } : undefined,
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(useFileStore.getState().archiveJobs.size).toBe(0);
+    const [notice] = useFileStore.getState().toasts;
+    expect(notice).toMatchObject({ duration: 0, details: writtenPaths, kind: phase === 'error' ? 'error' : 'warn' });
+    expect(notice.message).toContain('已写入 2 项');
+    expect(notice.message).toContain(phase === 'error' ? 'b.txt 已存在' : '已取消');
+    useFileStore.getState().dismissToast(notice.id);
+    expect(useFileStore.getState().toasts).toHaveLength(0);
+  });
+
   it('keeps an error visible while removing its completed task bookkeeping', async () => {
     await useFileStore.getState().startCompress(['C:\\initial\\a.txt'], 'p');
     useFileStore.getState().updateArchiveJob({ jobId: 'compress', phase: 'error', processed: 0, total: 1, error: { code: 'ARCHIVE_INVALID', message: 'broken archive' } });

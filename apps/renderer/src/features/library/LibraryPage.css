@@ -1,0 +1,27 @@
+.library-bar, .library-actions, .library-row { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.library-bar { padding:8px 14px; min-height:42px; border-bottom:1px solid var(--border); flex-wrap:nowrap; }
+.library-bar strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.library-page { flex:1; width:100%; min-height:0; padding:18px; overflow:auto; font-size:13px; }
+.library-page h2 { font-size:16px; margin:12px 0; }
+.library-page p, .library-page small { color:var(--fg-secondary); font-size:12px; }
+.library-row { padding:7px 5px; border-bottom:1px solid var(--border); flex-wrap:nowrap; }
+.library-row:hover { background:var(--bg-hover); border-radius:7px; }
+.library-page button, .library-bar button, .library-actions input:not([type=checkbox]) { padding:5px 9px; font-size:12px; color:var(--fg-primary); background:var(--bg-overlay); border-radius:7px; border:1px solid var(--border); white-space:nowrap; }
+.library-actions input:not([type=checkbox]) { width:112px; }
+.library-page button:disabled { opacity:.45; }
+.library-page button:hover:not(:disabled), .library-bar button:hover { background:var(--accent-soft); }
+.library-row button.library-file { text-align:left; flex:1; min-width:0; font-weight:500; font-size:13px; border:none; background:transparent; }
+.library-file, .library-file small { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.library-file small { margin-top:3px; font-weight:400; }
+.library-results { display:flex; flex-direction:column; gap:10px; overflow-wrap:anywhere; }
+.library-result-list { flex:1; min-height:100px; overflow:auto; }
+
+.across-panel { margin:auto; width:min(510px,90vw); color:var(--fg-primary); padding:20px; font-size:13px; overflow-wrap:anywhere; border:1px solid var(--border); }
+.across-panel::backdrop { background:#0004; }
+.across-paths { max-height:20vh; overflow:auto; color:var(--fg-secondary); margin:12px 0; }
+.across-panel label { display:block; padding:9px; border-radius:8px; background:var(--bg-overlay); margin-bottom:6px; }
+.across-panel input { margin-right:8px; }
+.across-panel footer { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+.across-panel button { padding:6px 16px; background:var(--bg-hover); border-radius:8px; }
+.across-panel button:last-child { background:var(--accent); color:white; }
+.across-panel button:disabled { opacity:.4; }

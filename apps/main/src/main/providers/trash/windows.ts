@@ -15,35 +15,43 @@ function psInline(script: string): string {
   return script.replace(/"/g, '\\"');
 }
 
+async function enumerateRecycleBin(): Promise<string> {
+  const ps = [
+    "$ErrorActionPreference='Stop'",
+    '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
+    '$s=New-Object -Com Shell.Application',
+    '$rb=$s.Namespace(0xa)',
+    'if($null -eq $rb){throw 1}',
+    '$items=@()',
+    'foreach($i in $rb.Items()){',
+    '  $recyclePath=$i.Path',
+    '  $origPath=$rb.GetDetailsOf($i,1)',
+    '  $delTimeStr=$rb.GetDetailsOf($i,2)',
+    '  $size=[long]$i.Size',
+    '  $isDir=[bool]$i.IsFolder',
+    '  $deletedAt=0',
+    'if($delTimeStr){try{$deletedAt=[DateTime]::Parse($delTimeStr).ToUniversalTime().ToFileTimeUtc()}catch{}}',
+    '  $items+=[PSCustomObject]@{recyclePath=$recyclePath;origPath=$origPath;deletedAt=$deletedAt;size=$size;isDir=$isDir}',
+    '}',
+    'ConvertTo-Json -InputObject $items -Compress -Depth 3',
+  ].join(';');
+  const { stdout } = await execFileAsync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', psInline(ps)],
+    { encoding: 'utf-8', timeout: 15_000, windowsHide: true },
+  );
+  return stdout;
+}
+
 export class WindowsTrashProvider implements TrashProvider {
+  constructor(private readonly enumerate: () => Promise<string> = enumerateRecycleBin) {}
   async list(): Promise<Result<TrashListResult>> {
     try {
-      const ps = [
-        '$s=New-Object -Com Shell.Application',
-        '$rb=$s.Namespace(0xa)',
-        '$items=@()',
-        'foreach($i in $rb.Items()){',
-        '  $recyclePath=$i.Path',
-        '  $origPath=$rb.GetDetailsOf($i,1)',
-        '  $delTimeStr=$rb.GetDetailsOf($i,2)',
-        '  $size=[long]$i.Size',
-        '  $isDir=[bool]$i.IsFolder',
-        '  $deletedAt=0',
-        'if($delTimeStr){try{$deletedAt=[DateTime]::Parse($delTimeStr).ToUniversalTime().ToFileTimeUtc()}catch{}}',
-        '  $items+=[PSCustomObject]@{recyclePath=$recyclePath;origPath=$origPath;deletedAt=$deletedAt;size=$size;isDir=$isDir}',
-        '}',
-        '$items|ConvertTo-Json -Compress -Depth 3',
-      ].join(';');
-      const { stdout } = await execFileAsync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', psInline(ps)],
-        { encoding: 'utf-8', timeout: 15_000, windowsHide: true },
-      );
-      if (!stdout || stdout === 'null') {
-        return { ok: true, data: { entries: [], total: 0 } };
+      const stdout = await this.enumerate();
+      const arr = JSON.parse(stdout.trim());
+      if (!Array.isArray(arr) || arr.some(item => !item || typeof item.recyclePath !== 'string' || !item.recyclePath)) {
+        throw new Error('回收站返回的数据格式无效');
       }
-      const parsed = JSON.parse(stdout);
-      const arr: any[] = Array.isArray(parsed) ? parsed : [parsed];
       const entries: TrashEntry[] = arr
         .filter((item) => item && item.recyclePath)
         .map((item) => {
@@ -74,8 +82,10 @@ export class WindowsTrashProvider implements TrashProvider {
         });
       return { ok: true, data: { entries, total: entries.length } };
     } catch (err) {
-      console.warn('[trash-provider] Windows list failed:', err);
-      return { ok: true, data: { entries: [], total: 0 } };
+      return {
+        ok: false,
+        error: { code: toFsErrorCode((err as NodeJS.ErrnoException).code), message: (err as Error).message },
+      };
     }
   }
 

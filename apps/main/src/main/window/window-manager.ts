@@ -55,7 +55,7 @@ export class WindowManager {
       ? join(appRoot, 'build-assets', 'icon')
       : join(process.resourcesPath, 'resources');
     const winProvider = getWindowProvider();
-    const platformIcon = winProvider.getIconPath(iconDir, process.resourcesPath);
+    const platformIcon = winProvider.getIconPath(iconDir, this.isDev);
 
     const win = new BrowserWindow({
       ...bounds,
@@ -64,6 +64,7 @@ export class WindowManager {
       show: false,            // 先隐藏,准备好再显示(避免白闪)
       frame: false,           // 自定义标题栏(现代化)
       titleBarStyle: winProvider.getTitleBarStyle(),
+      ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 18, y: 21 } } : {}),
       backgroundColor: getWindowAppearance().background,
       autoHideMenuBar: winProvider.getAutoHideMenuBar(),
       icon: platformIcon,

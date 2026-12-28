@@ -42,6 +42,7 @@ const api: TabulaAPI = {
   transfers: {
     start: (mode, request) => ipcRenderer.invoke(IpcChannels.TRANSFER_START, mode, request),
     list: () => ipcRenderer.invoke(IpcChannels.TRANSFER_LIST),
+    control: (id, action) => ipcRenderer.invoke(IpcChannels.TRANSFER_CONTROL, id, action),
     cancel: (id) => ipcRenderer.invoke(IpcChannels.TRANSFER_CANCEL, id),
     retry: (id) => ipcRenderer.invoke(IpcChannels.TRANSFER_RETRY, id),
     onUpdate: (listener) => {
@@ -173,6 +174,7 @@ const api: TabulaAPI = {
     },
     readFile: (p, enc) => ipcRenderer.invoke(IpcChannels.FS_READ_FILE, p, enc),
     readRtf: (p) => ipcRenderer.invoke(IpcChannels.FS_READ_RTF, p),
+    createFile: (p) => ipcRenderer.invoke(IpcChannels.FS_CREATE_FILE, p),
     writeFile: (p, data) => ipcRenderer.invoke(IpcChannels.FS_WRITE_FILE, p, data),
     delete: (paths, useTrash) => ipcRenderer.invoke(IpcChannels.FS_DELETE, paths, useTrash),
     rename: (oldPath, newPath) => ipcRenderer.invoke(IpcChannels.FS_RENAME, oldPath, newPath),
@@ -192,6 +194,10 @@ const api: TabulaAPI = {
     trashRestore: (itemPath, originalPath) =>
       ipcRenderer.invoke(IpcChannels.FS_TRASH_RESTORE, itemPath, originalPath),
     trashEmpty: () => ipcRenderer.invoke(IpcChannels.FS_TRASH_EMPTY),
+    previewImage: (path, original) => ipcRenderer.invoke(IpcChannels.FS_PREVIEW_IMAGE, path, original),
+    cancelImage: () => ipcRenderer.invoke(IpcChannels.FS_CANCEL_IMAGE),
+    previewMerge: (source, destination) => ipcRenderer.invoke(IpcChannels.FS_PREVIEW_MERGE, source, destination),
+    cancelSearch: () => ipcRenderer.invoke(IpcChannels.FS_CANCEL_SEARCH),
     search: (req) => ipcRenderer.invoke(IpcChannels.FS_SEARCH, req),
     getThumbnail: (p) => ipcRenderer.invoke(IpcChannels.FS_GET_THUMBNAIL, p),
     // G016: 后台异步目录大小计算。invoke 立即返回 { jobId },进度走 fs:dir-size-progress 推送
@@ -254,6 +260,13 @@ const api: TabulaAPI = {
   },
 
   windows: {
+    onExternalReady: listener => {
+      const notify = () => listener();
+      ipcRenderer.on(IpcChannels.WIN_EXTERNAL_READY, notify);
+      return () => { ipcRenderer.removeListener(IpcChannels.WIN_EXTERNAL_READY, notify); };
+    },
+    takeExternal: () => ipcRenderer.invoke(IpcChannels.WIN_EXTERNAL_TAKE),
+    explorerMenu: enabled => ipcRenderer.invoke(IpcChannels.WIN_EXPLORER_MENU, enabled),
     open: (initialPath) => ipcRenderer.invoke(IpcChannels.WIN_OPEN, initialPath),
     openWithTab: (req) => ipcRenderer.invoke(IpcChannels.WIN_OPEN_WITH_TAB, req),
     getBootPath: () => ipcRenderer.invoke(IpcChannels.WIN_GET_BOOT_PATH),

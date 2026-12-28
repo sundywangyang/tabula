@@ -24,16 +24,13 @@ import {
   useRef,
   useEffect,
 } from 'react';
-import { Copy, Eye, Folder, Pin, X } from 'lucide-react';
+import { Copy, Eye, Pin, Plus, Trash2, Undo2, X } from 'lucide-react';
+import { FolderGlyph } from '../../components/FileGlyph';
 import type { LayoutNode, Tab } from '@tabula/bridge';
 import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { useUiDialogsStore } from '../../stores/ui-dialogs-store';
-import { getCachedPlatform } from '../../platform-cache';
 import './TabBar.css';
-
-/** macOS 下 tab chip 不显示 folder icon, 关闭按钮放最左 (Safari 风格) */
-const IS_MAC = getCachedPlatform() === 'macos';
 
 /** HTML5 DnD mime 标识:跟 P3 文件拖放(application/x-tabula-paths)区分 */
 export const TAB_DND_MIME = 'application/x-tabula-tab';
@@ -147,16 +144,30 @@ export function TabBar({
   const [dragOffsetX, setDragOffsetX] = useState(0);
   // 被拖的 tab id (用于给 .tab-chip 加 transform)
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
-  // 被拖 tab 原始 left (px, 相对 .tab-bar 容器)
+  // 被拖 tab 原始 left (px, 相对 .tab-strip 容器)
   const [dragSourceLeft, setDragSourceLeft] = useState(0);
   // 按下时鼠标在 tab 内的 X 偏移(相对 tab 左边缘) — 用于保持"抓取点"稳定
   const [grabOffsetX, setGrabOffsetX] = useState(0);
-  // 固定 tab 宽度 + gap, 让位精确 (与 .tab-bar 的 --tab-w + --tab-gap 一致)
-  const TAB_W = 160; // tab 最大宽度 (与 .tab-bar 的 --tab-w 一致)
-  const DRAG_W = 80; // 拖动中显示宽度(原始一半)
-  const TAB_GAP = 2;
-  const dropSlotWidth = TAB_W + TAB_GAP;
-  const tabBarRef = useRef<HTMLDivElement | null>(null);
+  const DRAG_W = 90;
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  // 标签过多时只滚动标签区，保留新建标签、关闭窗格两个操作。
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const revealActive = () => {
+      const chip = strip.querySelector<HTMLElement>('.tab-active');
+      if (!chip) return;
+      const end = chip.offsetLeft + chip.offsetWidth;
+      if (chip.offsetLeft < strip.scrollLeft) strip.scrollLeft = chip.offsetLeft;
+      else if (end > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = end - strip.clientWidth;
+    };
+    revealActive();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(revealActive);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [pane.activeTabId, pane.tabs.length]);
 
   /** 一个 tab 是否可拖(pinned/placeholder 不可拖) */
   const isDraggableTab = (tab: Tab): boolean => {
@@ -261,12 +272,12 @@ export function TabBar({
     // 防御: 只在 chip 自身 (currentTarget) 按下才启动 drag, 子元素 (close button
     // 已有 onPointerDown stopPropagation, 此处双保险) 不会进入 drag 候选
     if (e.target !== e.currentTarget) return;
-    // 测量被拖 tab 相对 .tab-bar 容器的 left (后续用 position: absolute 时定位)
+    // 测量被拖 tab 相对 .tab-strip 容器的 left (后续用 position: absolute 时定位)
     const tabBar = e.currentTarget.parentElement;
     if (tabBar) {
       const tabRect = e.currentTarget.getBoundingClientRect();
       const barRect = tabBar.getBoundingClientRect();
-      const sourceLeft = tabRect.left - barRect.left;
+      const sourceLeft = tabRect.left - barRect.left + tabBar.scrollLeft;
       setDragSourceLeft(sourceLeft);
       // 记录鼠标按下时相对 tab 左边缘的偏移, 拖动时让"抓取点"跟随光标
       // (无论在 tab 哪个位置按下, 抓取点都是同一点, 不会突然跳到中心)
@@ -324,103 +335,111 @@ export function TabBar({
 
   return (
     <div
-      className={`tab-bar ${IS_MAC ? 'is-mac' : ''} ${tabDrag?.dropTarget?.paneId === paneId && pane.tabs.length === 0 ? 'tab-drop-empty' : ''}`}
+      className={`tab-bar ${tabDrag?.dropTarget?.paneId === paneId && pane.tabs.length === 0 ? 'tab-drop-empty' : ''}`}
       data-tab-bar-pane-id={paneId}
       onClick={handleClick}
     >
-      {pane.tabs.map((tab, index) => {
-        const active = tab.id === pane.activeTabId;
-        const isSource = tabDrag?.tabId === tab.id;
-        const dropSide =
-          tabDrag?.dropTarget &&
-          tabDrag.dropTarget.paneId === paneId &&
-          tabDrag.dropTarget.index === index
-            ? tabDrag.dropTarget.side
-            : null;
-        const isFileDropOver =
-          fileDragState &&
-          fileDragState.targetKind === 'tab' &&
-          fileDragState.targetPath === tab.path;
-        const isBeingDragged = draggingTabId === tab.id;
+      <div
+        ref={stripRef}
+        className="tab-strip"
+        onWheel={(event) => {
+          if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
+        }}
+      >
+        {pane.tabs.map((tab, index) => {
+          const active = tab.id === pane.activeTabId;
+          const isSource = tabDrag?.tabId === tab.id;
+          const dropSide =
+            tabDrag?.dropTarget &&
+            tabDrag.dropTarget.paneId === paneId &&
+            tabDrag.dropTarget.index === index
+              ? tabDrag.dropTarget.side
+              : null;
+          const isFileDropOver =
+            fileDragState &&
+            fileDragState.targetKind === 'tab' &&
+            fileDragState.targetPath === tab.path;
+          const isBeingDragged = draggingTabId === tab.id;
 
-        // Step 2.7: 拖动中 tab 缩到一半 (90px) + 透明度 50%, tab 中心 = 鼠标 X
-        // 鼠标按下时, 鼠标在 tab 上的 X = dragSourceLeft + grabOffsetX (在 .tab-bar 坐标系)
-        // 鼠标当前 X = (dragSourceLeft + grabOffsetX) + dragOffsetX
-        // 期望: tab 中心 (现在宽 DRAG_W) = 鼠标当前 X
-        //   → tab 左边缘 = 鼠标 X - DRAG_W/2
-        // tab 现在 absolute 在 dragSourceLeft + transform
-        //   → transform = (dragSourceLeft + grabOffsetX + dragOffsetX) - DRAG_W/2 - dragSourceLeft
-        //   → transform = grabOffsetX + dragOffsetX - DRAG_W/2
-        const halfDragW = DRAG_W / 2; // 45
-        let chipStyle: React.CSSProperties | undefined;
-        if (isBeingDragged) {
-          chipStyle = {
-            position: 'absolute',
-            left: `${dragSourceLeft}px`,
-            top: 4,
-            zIndex: 100,
-            transform: `translateX(${grabOffsetX + dragOffsetX - halfDragW}px)`,
-            willChange: 'transform',
-          };
-        }
-        // 不再做"让位 transform", 依赖 flex 流自动塌缩 (无闪烁)
+          // Step 2.7: 拖动中 tab 缩到一半 (90px) + 透明度 50%, tab 中心 = 鼠标 X
+          // 鼠标按下时, 鼠标在 tab 上的 X = dragSourceLeft + grabOffsetX (在 .tab-bar 坐标系)
+          // 鼠标当前 X = (dragSourceLeft + grabOffsetX) + dragOffsetX
+          // 期望: tab 中心 (现在宽 DRAG_W) = 鼠标当前 X
+          //   → tab 左边缘 = 鼠标 X - DRAG_W/2
+          // tab 现在 absolute 在 dragSourceLeft + transform
+          //   → transform = (dragSourceLeft + grabOffsetX + dragOffsetX) - DRAG_W/2 - dragSourceLeft
+          //   → transform = grabOffsetX + dragOffsetX - DRAG_W/2
+          const halfDragW = DRAG_W / 2; // 45
+          let chipStyle: React.CSSProperties | undefined;
+          if (isBeingDragged) {
+            chipStyle = {
+              position: 'absolute',
+              left: `${dragSourceLeft}px`,
+              top: 4,
+              zIndex: 100,
+              transform: `translateX(${grabOffsetX + dragOffsetX - halfDragW}px)`,
+              willChange: 'transform',
+            };
+          }
+          // 不再做"让位 transform", 依赖 flex 流自动塌缩 (无闪烁)
 
-        const className = [
-          'tab-chip',
-          active ? 'tab-active' : '',
-          tab.pinned ? 'tab-pinned' : '',
-          isSource ? 'tab-dragging' : '',
-          dropSide === 'left' ? 'drop-before' : '',
-          dropSide === 'right' ? 'drop-after' : '',
-          isFileDropOver ? 'drag-over' : '',
-          isBeingDragged ? 'is-dragging-active' : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
+          const className = [
+            'tab-chip',
+            active ? 'tab-active' : '',
+            tab.pinned ? 'tab-pinned' : '',
+            isSource ? 'tab-dragging' : '',
+            dropSide === 'left' ? 'drop-before' : '',
+            dropSide === 'right' ? 'drop-after' : '',
+            isFileDropOver ? 'drag-over' : '',
+            isBeingDragged ? 'is-dragging-active' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
 
-        return (
-          <div
-            key={tab.id}
-            className={className}
-            title={tab.path ?? tab.title}
-            data-tab-index={index}
-            data-pane-id={paneId}
-            style={chipStyle}
-            onClick={(e) => onClickTab(tab, e)}
-            onPointerDown={(e) => onTabPointerDown(e, tab, index)}
-            onAuxClick={(e) => onAuxClick(tab, e)}
-            onContextMenu={(e) => onTabCtxMenu(tab, e)}
-            onDragOver={(e) => onTabDragOver(e, tab, index)}
-            onDrop={(e) => onTabDrop(e, tab, index)}
-          >
-            <span
-              className="tab-icon"
-              aria-hidden
-              data-kind={tab.pinned ? 'pinned' : tab.type === 'preview' ? 'preview' : 'folder'}
+          return (
+            <div
+              key={tab.id}
+              className={className}
+              title={tab.path ?? tab.title}
+              data-tab-index={index}
+              data-pane-id={paneId}
+              style={chipStyle}
+              onClick={(e) => onClickTab(tab, e)}
+              onPointerDown={(e) => onTabPointerDown(e, tab, index)}
+              onAuxClick={(e) => onAuxClick(tab, e)}
+              onContextMenu={(e) => onTabCtxMenu(tab, e)}
+              onDragOver={(e) => onTabDragOver(e, tab, index)}
+              onDrop={(e) => onTabDrop(e, tab, index)}
             >
-              {tab.pinned ? <Pin size={12} /> : tab.type === 'preview' ? <Eye size={12} /> : <Folder size={12} />}
-            </span>
-            <span className="tab-title">{tab.title || '空'}</span>
-            {tab.closable && (
-              <button
-                type="button"
-                className="tab-close"
-                onClick={(e) => onClose(tab, e)}
-                onMouseDown={(e) => e.stopPropagation()}
-                // 阻止 pointerdown 冒泡到 chip 的 onTabPointerDown
-                // 否则 chip 会 setPointerCapture(pointerId), 把后续 pointer 事件
-                // 全 capture 到 chip, close button 的 mousedown/mouseup/click 链断裂
-                onPointerDown={(e) => e.stopPropagation()}
-                title="关闭 (Ctrl+W)"
-                aria-label="关闭标签"
-                disabled={isTabDragging}
+              <span
+                className="tab-icon"
+                aria-hidden
+                data-kind={tab.pinned ? 'pinned' : tab.type === 'preview' ? 'preview' : 'folder'}
               >
-                <X size={11} />
-                           </button>
-            )}
-          </div>
-        );
-      })}
+                {tab.pinned ? <Pin size={12} /> : tab.type === 'preview' ? <Eye size={12} /> : tab.path === 'trash:///' ? <Trash2 size={14} /> : <FolderGlyph size={16} />}
+              </span>
+              <span className="tab-title">{tab.title || '空'}</span>
+              {tab.closable && (
+                <button
+                  type="button"
+                  className="tab-close"
+                  onClick={(e) => onClose(tab, e)}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  // 阻止 pointerdown 冒泡到 chip 的 onTabPointerDown
+                  // 否则 chip 会 setPointerCapture(pointerId), 把后续 pointer 事件
+                  // 全 capture 到 chip, close button 的 mousedown/mouseup/click 链断裂
+                  onPointerDown={(e) => e.stopPropagation()}
+                  title="关闭 (Ctrl+W)"
+                  aria-label="关闭标签"
+                  disabled={isTabDragging}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
 
       {/* 新建标签按钮 */}
       <button
@@ -430,7 +449,7 @@ export function TabBar({
         title="新建标签 (Ctrl+T)"
         aria-label="新建标签"
       >
-        +
+        <Plus size={14} />
       </button>
 
       {/* 关闭当前窗格按钮 — 多窗格时显示 */}
@@ -442,7 +461,7 @@ export function TabBar({
           title="关闭当前窗格 (Ctrl+Alt+Shift+\)"
           aria-label="关闭当前窗格"
         >
-          ✕
+          <X size={14} />
         </button>
       )}
 
@@ -481,7 +500,7 @@ export function TabBar({
             useLayoutStore.getState().pane.reopenClosedTab();
             closeCtxMenu();
           }}>
-            <span className="tab-ctx-icon">↶</span>
+            <span className="tab-ctx-icon"><Undo2 size={14} /></span>
             <span>恢复关闭的标签</span>
           </button>
           <button
@@ -505,7 +524,7 @@ export function TabBar({
               closeCtxMenu();
             }}
           >
-            <span className="tab-ctx-icon">✕</span>
+            <span className="tab-ctx-icon"><X size={14} /></span>
             <span>关闭标签</span>
           </button>
         </div>

@@ -14,6 +14,7 @@ import { readRtf } from '../rtf';
 let root: string;
 let history: UndoManager;
 let operations: FileOperations;
+const record = vi.fn();
 let handlers: Map<string, (event: unknown, ...args: any[]) => any>;
 let trashIndex = 0;
 const fixtureParent = resolve('out', 'test-fixtures');
@@ -30,11 +31,12 @@ beforeEach(async () => {
   await fs.mkdir(fixtureParent, { recursive: true });
   root = await fs.mkdtemp(join(fixtureParent, 'tabula-operations-'));
   history = new UndoManager();
+  record.mockClear();
   operations = new FileOperations(join(root, 'backups'), async (path) => {
     const recycled = join(root, 'recycle', String(++trashIndex));
     await fs.mkdir(dirname(recycled), { recursive: true });
     await fs.rename(path, recycled);
-  }, history);
+  }, history, { record });
   handlers = new Map();
   registerFileOperationHandlers((channel, handler) => handlers.set(channel, handler), operations);
 });
@@ -47,6 +49,89 @@ afterEach(async () => {
 });
 
 describe('actual file-operation IPC boundary', () => {
+  it.each(['file', 'empty directory', 'nonempty directory'])('does not replace a late %s on exclusive create', async kind => {
+    const target = join(root, 'late');
+    expect(await pathExists(target)).toBe(false);
+    if (kind === 'file') await file('late', 'external');
+    else {
+      await fs.mkdir(target);
+      if (kind === 'nonempty directory') await file('late/keep.txt', 'external');
+    }
+    const { ino, mode, size, mtimeMs } = await fs.lstat(target);
+    const result = await handlers.get(IpcChannels.FS_CREATE_FILE)!(null, target);
+    expect(result).toMatchObject({ ok: false, error: { code: 'EEXIST' } });
+    expect(await fs.lstat(target)).toMatchObject({ ino, mode, size, mtimeMs });
+    expect(await fs.readdir(root)).toEqual(['late']);
+    if (kind === 'file') expect(await fs.readFile(target, 'utf8')).toBe('external');
+    else {
+      expect(await fs.readdir(target)).toEqual(kind === 'empty directory' ? [] : ['keep.txt']);
+      if (kind === 'nonempty directory') expect(await fs.readFile(join(target, 'keep.txt'), 'utf8')).toBe('external');
+    }
+    expect(history.getStack()).toEqual({ undo: [], redo: [] });
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('serializes two window creates, and supports undo, redo and conflict on redo', async () => {
+    const path = join(root, '新建.txt');
+    const create = handlers.get(IpcChannels.FS_CREATE_FILE)!;
+    const results = await Promise.all([1, 2].map(id => create({ sender: { id } }, path)));
+    expect(results.filter(r => r.ok)).toHaveLength(1);
+    expect(results.find(r => !r.ok)).toMatchObject({ error: { code: 'EEXIST' } });
+    expect(await fs.readFile(path, 'utf8')).toBe('');
+    expect(history.getUndoSize()).toBe(1);
+    expect(record).toHaveBeenCalledTimes(1);
+    await history.undo();
+    expect(await pathExists(path)).toBe(false);
+    await history.redo();
+    expect(await fs.readFile(path, 'utf8')).toBe('');
+    await history.undo();
+    await fs.writeFile(path, 'external');
+    await expect(history.redo()).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(await fs.readFile(path, 'utf8')).toBe('external');
+    expect(history.getRedoSize()).toBe(1);
+    expect(record.mock.calls.map(([event]) => event.phase)).toEqual(['do', 'undo', 'redo', 'undo']);
+  });
+
+  it('checks the file handle when a path lookup omits the device number', async () => {
+    const path = join(root, 'missing-device.txt');
+    expect(await handlers.get(IpcChannels.FS_CREATE_FILE)!(null, path)).toMatchObject({ ok: true });
+    const metadata = await fs.lstat(path, { bigint: true });
+    vi.spyOn(fs, 'lstat').mockResolvedValueOnce(Object.assign(metadata, { dev: 0n }));
+    const open = vi.spyOn(fs, 'open');
+    await history.undo();
+    expect(open).toHaveBeenCalledWith(path, 'r');
+    expect(await pathExists(path)).toBe(false);
+  });
+
+  it('refuses to undo a different empty file at the same path', async () => {
+    const path = join(root, 'replaced.txt');
+    expect(await handlers.get(IpcChannels.FS_CREATE_FILE)!(null, path)).toMatchObject({ ok: true });
+    await fs.rename(path, join(root, 'moved.txt'));
+    await fs.writeFile(path, '');
+    await expect(history.undo()).rejects.toMatchObject({ code: 'EBUSY' });
+    expect(await pathExists(path)).toBe(true);
+    expect(history.getUndoSize()).toBe(1);
+  });
+
+  it('keeps the new file and undo entry if another writer has edited it', async () => {
+    const path = join(root, 'editing.txt');
+    expect(await handlers.get(IpcChannels.FS_CREATE_FILE)!(null, path)).toMatchObject({ ok: true });
+    await fs.writeFile(path, 'edited');
+    await expect(history.undo()).rejects.toMatchObject({ code: 'EBUSY' });
+    expect(await fs.readFile(path, 'utf8')).toBe('edited');
+    expect(history.getUndoSize()).toBe(1);
+  });
+
+  it('returns a create permission error without deleting or moving the target', async () => {
+    const path = await file('untouched.txt', 'keep');
+    vi.spyOn(fs, 'open').mockRejectedValueOnce(Object.assign(new Error('write denied'), { code: 'EACCES' }));
+    expect(await handlers.get(IpcChannels.FS_CREATE_FILE)!(null, path))
+      .toMatchObject({ ok: false, error: { code: 'EACCES', message: 'write denied' } });
+    expect(await fs.readFile(path, 'utf8')).toBe('keep');
+    expect(history.getUndoSize()).toBe(0);
+    expect(record).not.toHaveBeenCalled();
+  });
+
   it('rejects a conflicting move with overwrite=false without changing either file', async () => {
     const source = await file('source/a.txt', 'SOURCE');
     const target = await file('target/a.txt', 'TARGET');

@@ -33,6 +33,7 @@ extraResources:
     to: 'resources/256.png'
 
 asarUnpack:
+  - 'node_modules/fswin/**'
   - 'resources/**'
   - 'out/main/ext-host/**'
   - 'out/preload/**'
@@ -64,6 +65,7 @@ win:
   # certificatePassword: ''
 
 nsis:
+  include: build-assets/tabula-menu.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

@@ -140,13 +140,18 @@ export const createArchiveSlice: FileSlice<Actions> = (set, get) => ({
       );
       // 清理 map 项(终态后)
       scheduleJobCleanup(set, jobId);
-    } else if (phase === 'error') {
+    } else if (phase === 'error' || phase === 'cancelled') {
       get().dismissToast(toastId);
-      get().showToast(`归档失败: ${error?.message ?? '未知错误'}`, 'error', 4000);
-      scheduleJobCleanup(set, jobId);
-    } else if (phase === 'cancelled') {
-      get().dismissToast(toastId);
-      get().showToast('已取消', 'info', 2000);
+      const message = phase === 'error' ? `归档失败: ${error?.message ?? '未知错误'}` : '已取消';
+      const paths = progress.writtenPaths;
+      if (paths?.length) {
+        get().showToast(
+          `${message}。已写入 ${paths.length} 项，内容可能不完整，请检查`,
+          phase === 'error' ? 'error' : 'warn', 0, paths,
+        );
+      } else {
+        get().showToast(message, phase === 'error' ? 'error' : 'info', phase === 'error' ? 4000 : 2000);
+      }
       scheduleJobCleanup(set, jobId);
     } else {
       // 进行中:更新文案

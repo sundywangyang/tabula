@@ -133,10 +133,10 @@ describe('closing the last tab', () => {
     await act(async () => { await startSingle([tab('old')]); });
     const pending = deferred<ReturnType<typeof listing>>();
     mock.fs.listDir.mockImplementation(path => path === 'C:\\old' ? pending.promise : Promise.resolve(listing(path, ['default.txt'])));
-    let oldRequest!: Promise<void>;
+    let oldRequest!: Promise<number | null>;
     await act(async () => { oldRequest = useFileStore.getState().loadDir('p', 'C:\\old'); });
     await act(async () => useLayoutStore.getState().pane.closeTab('p', 'old'));
-    await act(async () => { pending.resolve(listing('C:\\old', ['stale.txt'])); await oldRequest; });
+    await act(async () => { pending.resolve(listing('C:\\old', ['stale.txt'])); expect(await oldRequest).toBeNull(); });
     expect(useFileStore.getState().panes.p.currentPath).toBe('C:\\');
     expect(useFileStore.getState().panes.p.entries.map(e => e.name)).toEqual(['default.txt']);
   });

@@ -1,4 +1,4 @@
-/* 属性详情面板 - 从右侧滑入的侧边面板 */
+/* 文件信息 */
 .properties-overlay {
   position: fixed;
   inset: 0;
@@ -213,5 +213,6 @@
   border-color: var(--accent);
 }
 
-.properties-header { background: var(--bg-toolbar); }
+.properties-header { background: var(--bar-material); }
+.properties-close { order: -1; border-radius: 50%; background: var(--control-fill); margin-right: 5px; }
 .properties-icon { color: var(--accent); display: inline-flex; }

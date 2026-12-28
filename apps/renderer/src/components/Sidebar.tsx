@@ -10,11 +10,12 @@
  * 拖放:P3 已支持 — favorites / drives / 当前 都作为 drop target。
  */
 import { type DragEvent as ReactDragEvent, useEffect, useState } from 'react';
-import { ChevronRight, Download, FileText, HardDrive, History, Monitor, Plus, Plug, RefreshCw, Star, Trash2, X } from 'lucide-react';
-import type { DriveInfo } from '@tabula/bridge';
+import { ChevronRight, CircleArrowDown, FileText, Film, Folder, HardDrive, History, House, Images, Monitor, Music2, Plus, Plug, RefreshCw, Star, Trash2, X } from 'lucide-react';
+import type { DriveInfo, TabulaAPI } from '@tabula/bridge';
 import { useFileStore } from '../stores/file-store';
 import { useFavoritesStore } from '../stores/favorites-store';
 import { useLayoutStore } from '../stores/layout-store';
+import { openHome } from '../features/library/library';
 import { SidebarTree } from './SidebarTree';
 import './Sidebar.css';
 
@@ -60,9 +61,9 @@ export function Sidebar({
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState<string>('');
   const [historyCollapsed, setHistoryCollapsed] = useState(true);
-  const [drivesCollapsed, setDrivesCollapsed] = useState(true);
+  const [drivesCollapsed, setDrivesCollapsed] = useState(false);
   const [favoritesCollapsed, setFavoritesCollapsed] = useState(false);
-  const [specialPaths, setSpecialPaths] = useState<{ desktop: string; downloads: string; documents: string } | null>(null);
+  const [specialPaths, setSpecialPaths] = useState<Awaited<ReturnType<TabulaAPI['platform']['specialPaths']>> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -173,12 +174,19 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-section" aria-label="常用位置">
         <div className="sidebar-header-row"><span className="sidebar-header">常用位置</span></div>
-        {specialPaths && ([['桌面', specialPaths.desktop, Monitor], ['下载', specialPaths.downloads, Download], ['文档', specialPaths.documents, FileText]] as const).map(([label, path, Icon]) =>
+        <button className={`sidebar-item ${currentPath === 'tabula://home' ? 'active' : ''}`} onClick={() => openHome(useLayoutStore.getState().activePaneId)}>
+          <span className="sidebar-icon"><House size={14} /></span><span className="sidebar-name">首页</span>
+        </button>
+        {specialPaths && ([
+          ['个人目录', specialPaths.home, House], ['桌面', specialPaths.desktop, Monitor],
+          ['文档', specialPaths.documents, FileText], ['下载', specialPaths.downloads, CircleArrowDown],
+          ['图片', specialPaths.pictures, Images], ['音乐', specialPaths.music, Music2], ['影片', specialPaths.videos, Film],
+        ] as const).map(([label, path, Icon]) => path &&
           <button key={label} className={`sidebar-item ${currentPath === path ? 'active' : ''} ${dragState?.targetKind === 'sidebar' && dragState.targetPath === path ? 'drag-over' : ''}`} title={path} onClick={() => onOpenPath(path)}
             onDragOver={e => handleItemDragOver(e, path)} onDragLeave={() => setDragTarget(null, null, dragState?.effect ?? 'move')} onDrop={e => void handleItemDrop(e, path)}>
             <span className="sidebar-icon"><Icon size={14} /></span><span className="sidebar-name">{label}</span>
           </button>)}
-        <button className="sidebar-item" onClick={() => {
+        <button className={`sidebar-item ${currentPath === 'trash:///' ? 'active' : ''}`} onClick={() => {
           const layout = useLayoutStore.getState();
           const path = 'trash:///';
           layout.pane.openTab(layout.activePaneId, { id: `trash-${Date.now()}`, type: 'folder', path, title: '回收站', pinned: false, closable: true, history: [path], historyIndex: 0 });
@@ -207,7 +215,9 @@ export function Sidebar({
           )}
         </div>
         {!favoritesCollapsed && (favorites.length === 0 ? (
-          <div className="sidebar-empty">右键当前目录或点 ＋ 收藏</div>
+          <button className="sidebar-item sidebar-add" onClick={handleAddCurrent} disabled={!currentPath}>
+            <span className="sidebar-icon"><Star size={16} /></span>收藏当前文件夹
+          </button>
         ) : (
           favorites.map((f) => {
             const isOver =
@@ -231,7 +241,7 @@ export function Sidebar({
                 tabIndex={0}
                 onKeyDown={(e) => { if (e.key === 'Enter') onOpenPath(f.path); }}
               >
-                <span className="sidebar-icon"><Star size={13} /></span>
+                <span className="sidebar-icon"><Folder size={16} /></span>
                 {isRenaming ? (
                   <input
                     className="sidebar-rename-input"
@@ -326,6 +336,9 @@ export function Sidebar({
                 <span className="sidebar-icon"><HardDrive size={13} /></span>
                 <span className="sidebar-drive-info">
                   <span className="sidebar-name">{labelDisplay}</span>
+                  {d.totalBytes > 0 && <span className="drive-meter" aria-hidden="true">
+                    <span style={{ width: `${Math.max(0, Math.min(100, 100 * (1 - d.freeBytes / d.totalBytes)))}%` }} />
+                  </span>}
                   {sizeText && <span className="sidebar-meta">{sizeText}</span>}
                 </span>
               </button>

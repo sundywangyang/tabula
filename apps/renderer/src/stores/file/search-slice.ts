@@ -42,6 +42,7 @@ function filterGlobalHits(entries: GlobalSearchHit[], query: string): GlobalSear
 type Actions =
   | 'openGlobalSearch'
   | 'runGlobalSearch'
+  | 'cancelGlobalSearch'
   | 'closeGlobalSearch'
   | 'setGlobalSearchQuery'
   | 'setGlobalSearchFileType'
@@ -52,18 +53,30 @@ type Actions =
 export const createSearchSlice: FileSlice<Actions> = (set, get) => {
   let searchSequence = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  function interrupt() {
+    searchSequence++;
+    if (timer) clearTimeout(timer);
+    if (get().globalSearch.scanning) void window.tabula.fs.cancelSearch?.().catch(() => {});
+  }
   return ({
+  cancelGlobalSearch: () => {
+    interrupt();
+    set(s => ({ globalSearch: { ...s.globalSearch, scanning: false, cancelled: true, results: [], entries: [] } }));
+  },
   // ============ P4: 全局搜索 (Ctrl+P / Ctrl+Shift+F) ============
   openGlobalSearch: async () => {
-    searchSequence++; if (timer) clearTimeout(timer);
+    interrupt();
     // 获取当前 pane 的路径作为搜索根目录
     const layout = useLayoutStore.getState();
     const activePaneId = layout.activePaneId;
     const paneNode = findPaneInLayout(layout.rootLayout, activePaneId);
-    const rootPath = paneNode?.type === 'pane'
+    const localPath = paneNode?.type === 'pane'
       ? get().getPanePath(activePaneId) || getCachedRootPath()
       : getCachedRootPath();
 
+    const rootPath = /^(tabula|trash):/.test(localPath)
+      ? (paneNode?.type === 'pane' && paneNode.tabs.find(t => t.path && !/^(tabula|trash):/.test(t.path))?.path || getCachedRootPath())
+      : localPath;
     set({
       globalSearch: {
         open: true,
@@ -84,9 +97,11 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
   },
 
   /** P4 v1: 执行递归搜索 */
-  runGlobalSearch: async (query, rootPath, fileType, criteria = get().globalSearch.criteria ?? {}) => {
-    if (timer) clearTimeout(timer);
-    const requestId = ++searchSequence;
+  runGlobalSearch: async (query, rootPath, fileType, criteria = get().globalSearch.criteria ?? {}, allDepths = false, limit = 500) => {
+    interrupt();
+    const requestId = searchSequence;
+    const { roots, indexed, refreshIndex } = get().globalSearch;
+    if (indexed) allDepths = true;
     if (!query.trim() && fileType === 'all' && Object.values(criteria).every(value => value === undefined)) {
       set((s) => ({
         globalSearch: {
@@ -94,20 +109,26 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
           entries: [],
           results: [],
           elapsedMs: 0, scanning: false, criteria, hasSearched: false,
+          coverage: undefined, truncated: false, cancelled: false, allDepths, limit, scanError: null,
         },
       }));
       return;
     }
 
     set((s) => ({
-      globalSearch: { ...s.globalSearch, scanning: true, scanError: null, criteria },
+      globalSearch: {
+        ...s.globalSearch, query, fileType, rootPath, scanning: true, refreshIndex: false, scanError: null, criteria,
+        cancelled: false, allDepths, limit, coverage: undefined, hasSearched: false,
+        entries: [], results: [], page: 0, selectedIndex: 0, truncated: false,
+      },
     }));
 
     let res;
     try { res = await window.tabula.fs.search({
-      path: rootPath,
+      path: rootPath, roots, indexed, refreshIndex,
       query: query.trim(),
-      maxResults: 500,
+      maxResults: limit, allDepths,
+      visibility: { showHidden: get().showHidden, showSystem: get().showSystem, showDotFiles: get().showDotFiles },
       fileType,
       maxDepth: 5,
       ...criteria,
@@ -132,7 +153,7 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
       isDirectory: e.isDirectory,
       size: e.size,
       mtime: e.mtime,
-      driveRoot: rootPath,
+      driveRoot: e.root ?? rootPath,
       score: e.score,
       matchType: e.matchType,
     }));
@@ -147,19 +168,22 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
         page: 0,
         elapsedMs: res.data.elapsedMs,
         truncated: res.data.truncated,
+        coverage: res.data.coverage,
+        cancelled: res.data.coverage?.cancelled,
         hasSearched: true,
       },
     }));
   },
 
   closeGlobalSearch: () => {
-    searchSequence++; if (timer) clearTimeout(timer);
+    interrupt();
     set((s) => ({ globalSearch: { ...s.globalSearch, open: false, query: '' } }));
   },
 
   setGlobalSearchQuery: (q) => {
-    searchSequence++; if (timer) clearTimeout(timer);
-    set(s => ({ globalSearch: { ...s.globalSearch, query: q, selectedIndex: 0, scanning: false } }));
+    interrupt();
+    set(s => ({ globalSearch: { ...s.globalSearch, query: q, selectedIndex: 0, scanning: false, cancelled: false,
+      results: [], entries: [], hasSearched: false, truncated: false, coverage: undefined, scanError: null } }));
     timer = setTimeout(() => { const cur = get().globalSearch; if (cur.open) void get().runGlobalSearch(q, cur.rootPath || getCachedRootPath(), cur.fileType); }, 250);
   },
 

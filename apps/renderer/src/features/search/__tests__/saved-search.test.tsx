@@ -21,7 +21,15 @@ it('saves a combined search and applies it again from the saved list', async () 
   const container = document.createElement('div'); document.body.append(container); const root = createRoot(container);
   try {
     await act(async () => { root.render(<GlobalSearch />); await useFileStore.getState().openGlobalSearch(); });
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-controls="gs-filter-options"]')!;
+    const options = container.querySelector<HTMLElement>('#gs-filter-options')!;
+    expect(options.hidden).toBe(true);
+    await act(async () => toggle.click());
+    expect(options.hidden).toBe(false);
     await act(async () => setInput(container.querySelector<HTMLInputElement>('[aria-label="最小大小 MB"]')!, '2'));
+    await act(async () => toggle.click());
+    expect(toggle.textContent).toContain('已设筛选');
+    await act(async () => toggle.click());
     await act(async () => setInput(container.querySelector<HTMLInputElement>('[aria-label="搜索名称"]')!, '大文档'));
     await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === '文档')!.click());
     await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === '保存搜索')!.click());

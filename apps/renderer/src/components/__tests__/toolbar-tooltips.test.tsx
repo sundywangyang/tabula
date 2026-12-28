@@ -61,6 +61,19 @@ const click = async (element: HTMLElement) => act(async () => element.click());
 const key = async (value: string) => act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })));
 
 describe('Finder toolbar', () => {
+  it('passes the target pane and its paths to the delete dialog from More', async () => {
+    const listener = vi.fn();
+    window.addEventListener('tabula:confirm-delete', listener, { once: true });
+    const paths = ['C:\\right\\one.txt', 'C:\\right\\two.txt'];
+    await act(async () => useFileStore.setState(state => ({
+      panes: { ...state.panes, right: { ...state.panes.right, selectedPaths: new Set(paths) } },
+    })));
+    await click(button('更多操作'));
+    await click(item('delete'));
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener.mock.calls[0][0].detail).toEqual({ paneId: 'right', paths });
+  });
+
   it('keeps parent navigation for the targeted pane and disables it at a drive root', async () => {
     expect(button('向上一级').disabled).toBe(false);
     await click(button('向上一级'));

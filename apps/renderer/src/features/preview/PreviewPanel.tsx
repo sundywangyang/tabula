@@ -12,11 +12,8 @@
  * 大文件(>1MB 文本)截断到 100 行;图片 >5MB 拒绝加载。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Archive, Ban, ChevronLeft, ChevronRight, FileCode2, FileText, Film,
-  Image as ImageIcon, Lightbulb, Minus, Music, Plus, Presentation, Sheet,
-  TriangleAlert, Type, X, type LucideIcon,
-} from 'lucide-react';
+import { Ban, ChevronLeft, ChevronRight, Lightbulb, Minus, Plus, TriangleAlert, X } from 'lucide-react';
+import { FileGlyph } from '../../components/FileGlyph';
 import 'highlight.js/styles/atom-one-dark.css';
 import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
@@ -38,29 +35,13 @@ import {
   mimeFromExt,
 } from './preview-formats';
 import type { PreviewKind } from './preview-formats';
+import { ImageView } from './views/ImageView';
 import { MediaView } from './views/MediaView';
 import { XlsxView, PptxView, DocxView } from './views/OfficeViews';
 import { RtfView, MarkdownView, TextWithLineNumbers } from './views/TextViews';
 import { ArchiveView } from './views/ArchiveView';
 import { FontView } from './views/FontView';
 export { parseArchive } from './views/ArchiveView';
-
-const PREVIEW_ICONS: Record<PreviewKind, LucideIcon> = {
-  image: ImageIcon,
-  video: Film,
-  audio: Music,
-  pdf: FileText,
-  font: Type,
-  archive: Archive,
-  docx: FileText,
-  xlsx: Sheet,
-  pptx: Presentation,
-  rtf: FileText,
-  markdown: FileText,
-  code: FileCode2,
-  text: FileText,
-  unsupported: Ban,
-};
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -142,6 +123,10 @@ export function PreviewPanel() {
 
     const run = async () => {
       try {
+        if (initialKind === 'image' && typeof window.tabula.fs.previewImage === 'function') {
+          setPreviewData({ text: '' });
+          return;
+        }
         if (initialKind === 'rtf') {
           const result = await window.tabula.fs.readRtf(entry.path);
           if (cancelled) return;
@@ -284,7 +269,6 @@ export function PreviewPanel() {
   }, [preview]);
 
   if (!preview || !entry) return null;
-  const PreviewIcon = PREVIEW_ICONS[kind];
 
   return (
     <div
@@ -297,8 +281,16 @@ export function PreviewPanel() {
     >
       <div className="ui-surface preview-panel" ref={containerRef} tabIndex={-1}>
         <div className="preview-header">
+          <button
+            className="preview-close"
+            onClick={closePreview}
+            title="关闭 (Esc)"
+            aria-label="关闭预览"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
           <div className="preview-title">
-            <span className="preview-icon"><PreviewIcon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
+            <span className="preview-icon"><FileGlyph size={22} ext={entry.ext} /></span>
             <span className="preview-filename" title={entry.path}>{entry.name}</span>
             <span className="preview-meta">
               {formatSize(entry.size)} · {formatDate(entry.mtime)} · {entry.ext || '文件'}
@@ -332,14 +324,6 @@ export function PreviewPanel() {
                 </button>
               </>
             )}
-            <button
-              className="preview-close"
-              onClick={closePreview}
-              title="关闭 (Esc)"
-              aria-label="关闭预览"
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
           </div>
         </div>
 
@@ -385,6 +369,7 @@ export function PreviewPanel() {
 
           {!preview.error && !preview.loading && (
             <>
+              {kind === 'image' && !preview.blobUrl && <ImageView key={entry.path} entry={entry} />}
               {kind === 'image' && preview.blobUrl && (
                 <div className="preview-image-wrap">
                   <img

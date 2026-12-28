@@ -37,9 +37,11 @@ export class ExtensionHost {
   /** 已发现的插件列表（内存） */
   private discovered: ExtensionManifest[] = [];
   private _initialized = false;
+  private hostStart?: Promise<void>;
 
   constructor() {
     this.rpcChannel = new JsonRpcChannel();
+    this.rpcChannel.onNotification((method, params) => this.handleExtHostNotification(method, params));
     this.activationManager = new ActivationManager();
   }
 
@@ -52,8 +54,7 @@ export class ExtensionHost {
   /**
    * 初始化扩展宿主
    * - 扫描插件目录
-   * - 启动 ext-host 子进程
-   * - 注册主进程通知处理器
+   * - 有插件时启动 ext-host 子进程
    */
   async init(userExtensionsDir: string): Promise<void> {
     if (this._initialized) return;
@@ -65,22 +66,25 @@ export class ExtensionHost {
     this.discovered = await discoverExtensions(userExtensionsDir, devMode);
     console.log(`[tabula] extension host: discovered ${this.discovered.length} extensions`);
 
-    // 2. 启动子进程
-    this.rpcChannel.start();
-
-    // 3. 注册通知处理器（接收 ext-host → 主进程的贡献点注册通知）
-    this.rpcChannel.onNotification((method, params) => {
-      this.handleExtHostNotification(method, params);
-    });
-
-    // 4. 初始化 ext-host（传递插件列表）
-    await this.rpcChannel.request<void>(ExtHostMethods.INITIALIZE, {
-      extensions: this.discovered,
-      userExtensionsDir,
-    });
-
+    // 空目录不需要常驻 Node 子进程。安装第一个插件时再启动。
+    if (this.discovered.length) await this.ensureHost(userExtensionsDir);
     this._initialized = true;
     console.log('[tabula] extension host: initialized');
+  }
+
+  private ensureHost(userExtensionsDir: string): Promise<void> {
+    if (!this.hostStart) {
+      this.rpcChannel.start();
+      this.hostStart = this.rpcChannel.request<void>(ExtHostMethods.INITIALIZE, {
+        extensions: this.discovered,
+        userExtensionsDir,
+      }).catch(error => {
+        this.hostStart = undefined;
+        this.rpcChannel.stop();
+        throw error;
+      });
+    }
+    return this.hostStart;
   }
 
   /**
@@ -88,6 +92,7 @@ export class ExtensionHost {
    */
   dispose(): void {
     this.rpcChannel.stop();
+    this.hostStart = undefined;
     this._initialized = false;
   }
 
@@ -130,6 +135,7 @@ export class ExtensionHost {
   ): Promise<ExtensionManifest> {
     const manifest = await installExtension(sourcePath, userExtensionsDir);
     this.discovered.push(manifest);
+    await this.ensureHost(userExtensionsDir);
     return manifest;
   }
 
@@ -146,6 +152,8 @@ export class ExtensionHost {
 
   /** ext:invoke-command */
   async invokeCommand(command: string, ...args: unknown[]): Promise<unknown> {
+    if (!this.hostStart) throw new Error(`Command not found: ${command}`);
+    await this.hostStart;
     // 命令 handler 实际存在 ext-host 子进程的 commandHandlers map 里
     // (REGISTER_COMMAND 只发元信息通知,handler 留在子进程)。
     // 直接转发到 ext-host,ext-host 会处理 "Command not found" 错误。

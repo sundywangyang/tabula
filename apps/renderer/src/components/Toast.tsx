@@ -28,7 +28,15 @@ export function ToastHost() {
       {toasts.map((t) => (
         <div key={t.id} className={`toast toast-${t.kind}`} role="status" onClick={() => dismiss(t.id)}>
           <span className="toast-icon">{KIND_ICON[t.kind] ?? <Info size={16} />}</span>
-          <span className="toast-message">{t.message}</span>
+          <div className="toast-message">
+            {t.message}
+            {t.details?.length ? (
+              <details className="toast-details" onClick={event => event.stopPropagation()}>
+                <summary>查看路径清单</summary>
+                <div tabIndex={0}>{t.details.join('\n')}</div>
+              </details>
+            ) : null}
+          </div>
           {[...archiveToasts].find(([, id]) => id === t.id) && <button className="toast-cancel" onClick={event => { event.stopPropagation(); const job = [...archiveToasts].find(([, id]) => id === t.id)?.[0]; if (job) void useFileStore.getState().cancelArchive(job); }}>取消任务</button>}
           <button className="toast-close" onClick={(e) => { e.stopPropagation(); dismiss(t.id); }} title="关闭">
             <X size={12} />

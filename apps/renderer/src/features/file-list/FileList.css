@@ -59,6 +59,8 @@
   padding: 0 16px;
 }
 
+.file-list-list .file-list-row.row-list { padding-inline: 8px; }
+.file-list-body-virtual .file-list-row { width: calc(100% - 16px); }
 .file-list-list .col-name-full {
   display: flex;
   align-items: center;
@@ -69,13 +71,13 @@
 }
 
 .file-list-header {
-  height: 28px;
-  background: var(--bg-elevated);
+  height: 31px;
+  background: var(--bg-base);
   border-bottom: 1px solid var(--border);
   color: var(--fg-tertiary);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0;
   user-select: none;
   flex-shrink: 0;
   overflow: hidden;
@@ -103,14 +105,16 @@
 
 .file-list-row {
   height: var(--file-row-h);
-  border-bottom: 1px solid transparent;
+  border-radius: 6px;
+  margin-inline: 8px;
+  padding-inline: 8px;
   cursor: default;
   color: var(--fg-primary);
   outline: none;
 }
 
 .file-list-row:nth-child(even) {
-  background: color-mix(in srgb, var(--fg-primary) 2.5%, var(--bg-base));
+  background: var(--bg-stripe);
 }
 
 .file-list-row:hover {
@@ -159,16 +163,16 @@
 
 .row-icon {
   font-size: 14px;
-  width: 18px;
+  width: 20px;
   text-align: center;
   flex-shrink: 0;
 }
 
 /* P7 v1: 真实图片缩略图(行内小图) */
 .row-icon-thumb {
-  width: 18px;
-  height: 18px;
-  object-fit: cover;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
   border-radius: 2px;
   flex-shrink: 0;
   background: var(--bg-elevated);
@@ -185,7 +189,7 @@
 .col-mtime,
 .col-type {
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--fg-secondary);
 }
 
@@ -194,9 +198,9 @@
   border: none;
   color: var(--fg-tertiary);
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0;
   padding: 0;
   text-align: left;
   cursor: pointer;
@@ -298,9 +302,9 @@
   width: var(--thumbnail-size, 64px);
   height: var(--thumbnail-size, 64px);
   max-width: 100%;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 4px;
-  background: var(--bg-elevated);
+  filter: drop-shadow(0 2px 2px #11182729);
   display: block;
   /* 防止 64x64 内的大图缩放抖动 */
   image-rendering: -webkit-optimize-contrast;
@@ -312,9 +316,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  width: 100%;
+  max-width: 100%;
   min-width: 0;
-  padding: 0 4px;
+  padding: 1px 5px;
   border-radius: var(--radius-xs);
 }
 
@@ -481,6 +485,13 @@
   font-size: 12px;
 }
 
+.file-list-empty {
+  color: var(--fg-secondary);
+  text-align: center;
+  font-weight: 500;
+  font-size: 14px;
+  gap: 6px;
+}
 .empty-icon,
 .error-icon {
   display: inline-flex;
@@ -515,37 +526,20 @@
   }
 }
 
-/* =================== 文件图标颜色 (lucide SVG) =================== */
-.row-icon,
-.grid-icon {
+.row-icon, .grid-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  flex: none;
 }
-
-.row-icon svg,
-.grid-icon svg {
-  width: 14px;
-  height: 14px;
+.file-glyph { display: block; flex: none; pointer-events: none; }
+.grid-icon { width: 100%; height: 100%; }
+.grid-icon > .file-glyph {
+  width: min(100%, var(--thumbnail-size, 64px));
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 1px #20355518);
 }
-
-.grid-icon svg {
-  width: 32px;
-  height: 32px;
-}
-
-/* macOS Finder 风格:不同文件类型有语义化颜色 */
-.file-icon-folder { color: var(--accent); }
-.file-icon-image  { color: #34c759; } /* system green */
-.file-icon-video  { color: #ff3b30; } /* system red */
-.file-icon-audio  { color: #af52de; } /* system purple */
-.file-icon-archive{ color: #ff9500; } /* system orange */
-.file-icon-exec   { color: var(--fg-tertiary); }
-.file-icon-doc    { color: #5856d6; } /* system indigo */
-.file-icon-code   { color: #ff9500; } /* system orange */
-.file-icon-text   { color: var(--fg-secondary); }
-.file-icon-default{ color: var(--fg-tertiary); }
 
 /* =================== G004: 橡皮筋拖框 ===================
  * - 渲染在 file-list-body 的 children(由 inline style 定位),所以
@@ -608,5 +602,9 @@
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 10px;
   }
+  .file-list-details .file-list-row { padding-inline: 2px; }
   .file-list-details .col-size { display: none; }
 }
+
+.file-typeahead { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; left:10px; top:36px; }
+.file-jump-prefix { position:absolute; right:22px; bottom:22px; z-index:4; background:var(--accent); color:white; box-shadow:0 3px 12px #0002; border-radius:10px; padding:6px 14px; pointer-events:none; }

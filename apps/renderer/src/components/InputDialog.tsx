@@ -5,11 +5,13 @@
  * 也用于批量删除确认(替代 window.confirm 风格)。
  */
 import { useEffect, useRef, useState } from 'react';
+import { FileGlyph, FolderGlyph } from './FileGlyph';
 import './InputDialog.css';
 
 export interface InputDialogProps {
   open: boolean;
   title: string;
+  kind?: 'folder' | 'file';
   placeholder?: string;
   defaultValue?: string;
   okLabel?: string;
@@ -22,6 +24,7 @@ export interface InputDialogProps {
 export function InputDialog({
   open,
   title,
+  kind,
   placeholder = '',
   defaultValue = '',
   okLabel = '确定',
@@ -55,10 +58,15 @@ export function InputDialog({
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div className="ui-surface input-dialog" role="dialog" aria-modal="true">
-        <div className="input-dialog-title">{title}</div>
+      <div className="ui-surface input-dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="input-dialog-title">
+          {kind === 'folder' && <FolderGlyph size={36} />}
+          {kind === 'file' && <FileGlyph ext=".txt" size={36} />}
+          {title}
+        </div>
         <input
           ref={inputRef}
+          aria-label={placeholder || title}
           className="input-dialog-input"
           value={value}
           onChange={(e) => setValue(e.target.value)}

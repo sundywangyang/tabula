@@ -1,0 +1,8 @@
+.deletion-report { width: min(540px, 90vw); margin: auto; border: 1px solid var(--border-strong); padding: 20px; color: var(--fg-primary); font-size: 13px; }
+.deletion-report::backdrop { background: rgb(0 0 0 / 26%); }
+.deletion-report h3 { margin: 0 0 6px; }
+.deletion-items { margin: 12px 0; max-height: 48vh; overflow: auto; user-select: text; }
+.deletion-items section { padding: 10px 4px; border-top: 1px solid var(--border); overflow-wrap: anywhere; line-height: 1.6; }
+.deletion-items [data-status=failed] strong { color: #d54b43; }
+.deletion-report footer { display: flex; justify-content: space-between; align-items: center; }
+.deletion-report button { padding: 5px 10px; margin: 6px 5px 0 0; }

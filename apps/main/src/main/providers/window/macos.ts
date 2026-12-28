@@ -5,9 +5,8 @@ import { app, nativeImage } from 'electron';
 import type { WindowProvider, TitleBarStyle } from './types';
 
 export class MacosWindowProvider implements WindowProvider {
-  getIconPath(devIconDir: string, releaseResourcesDir: string): string {
-    // 选 Tabula.icns (macOS 原生格式, dock 自动蒙版/缩放)
-    return `${devIconDir}/Tabula.icns`.replace('/dev', releaseResourcesDir) || `${releaseResourcesDir}/Tabula.icns`;
+  getIconPath(iconDir: string): string {
+    return `${iconDir}/Tabula.icns`;
   }
 
   getTitleBarStyle(): TitleBarStyle {

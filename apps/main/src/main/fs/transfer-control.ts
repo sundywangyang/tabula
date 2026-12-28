@@ -7,6 +7,7 @@ export interface TransferControl {
   onFile(path: string): void;
   onBytes(bytes: number): void;
   onItem(): void;
+  checkpoint?(): Promise<void> | void;
 }
 
 export function checkCancelled(signal: AbortSignal): void {
@@ -16,6 +17,7 @@ export function checkCancelled(signal: AbortSignal): void {
 /** Copies into an operation-owned staging path; no source is modified. */
 export async function copyControlled(source: string, destination: string, control: TransferControl): Promise<void> {
   checkCancelled(control.signal);
+  await control.checkpoint?.();
   const stat = await fs.lstat(source);
   if (stat.isSymbolicLink()) {
     // Preserve Node's platform-specific symlink behaviour.
@@ -28,8 +30,14 @@ export async function copyControlled(source: string, destination: string, contro
   } else if (stat.isFile()) {
     control.onFile(source);
     const input = createReadStream(source);
-    input.on('data', (chunk) => control.onBytes(chunk.length));
-    await pipeline(input, createWriteStream(destination, { flags: 'wx', mode: stat.mode }), { signal: control.signal });
+    await pipeline(input, async function* (stream) {
+      for await (const chunk of stream) {
+        await control.checkpoint?.();
+        checkCancelled(control.signal);
+        yield chunk;
+        control.onBytes(chunk.length);
+      }
+    }, createWriteStream(destination, { flags: 'wx', mode: stat.mode }), { signal: control.signal });
   } else {
     throw new Error(`不支持复制此类型的文件: ${source}`);
   }

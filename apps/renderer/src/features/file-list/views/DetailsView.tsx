@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { getCachedTags } from '../../../components/context-menu/tags';
+import { getCachedTags } from '../../../stores/file/tag-cache';
 import { FileThumb } from './FileThumb';
 import { RenameInput } from './RenameInput';
 import {
@@ -98,14 +98,9 @@ export function DetailsView({
             <DetailsRow
               key={row.key}
               entry={row.entry}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                transform: `translateY(${virtualRow.start}px)`,
-                height: `${virtualRow.size}px`,
-              }}
+              tags={getCachedTags(row.entry.path)}
+              top={virtualRow.start}
+              height={virtualRow.size}
               showExtensions={showExtensions}
               selected={selectedPaths.has(row.entry.path)}
               cursor={cursorPath === row.entry.path}
@@ -127,7 +122,9 @@ export function DetailsView({
 
 interface RowProps {
   entry: FsEntry;
-  style?: React.CSSProperties;
+  tags: string[];
+  top: number;
+  height: number;
   showExtensions: boolean;
   selected: boolean;
   cursor: boolean;
@@ -141,9 +138,11 @@ interface RowProps {
   onDragEnd: () => void;
 }
 
-function DetailsRow({
+const DetailsRow = memo(function DetailsRow({
   entry,
-  style,
+  tags,
+  top,
+  height,
   showExtensions,
   selected,
   cursor,
@@ -158,7 +157,7 @@ function DetailsRow({
 }: RowProps) {
   return (
     <div
-      style={style}
+      style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${top}px)`, height }}
       className={`file-list-row ${dropTarget ? 'file-drop-target' : ''} ${selected ? 'selected' : ''} ${cursor ? 'cursor' : ''}`}
       title="普通拖动可拖出应用；按住 Alt 拖动到应用内移动"
       onClick={(e) => onClick(entry, e)}
@@ -170,17 +169,11 @@ function DetailsRow({
     >
       <div className="col col-name">
         <FileThumb entry={entry} variant="row" />
-        {(() => {
-          const tags = getCachedTags(entry.path);
-          if (tags.length === 0) return null;
-          return (
-            <span className="row-tags">
-              {tags.map((t) => (
-                <span key={t} className="row-tag-chip">{t}</span>
-              ))}
-            </span>
-          );
-        })()}
+        {tags.length > 0 && (
+          <span className="row-tags">
+            {tags.map(tag => <span key={tag} className="row-tag-chip">{tag}</span>)}
+          </span>
+        )}
         {renaming ? (
           <RenameInput
             entry={entry}
@@ -201,4 +194,4 @@ function DetailsRow({
       <div className="col col-type">{entry.isDirectory ? '文件夹' : entry.ext || '文件'}</div>
     </div>
   );
-}
+});

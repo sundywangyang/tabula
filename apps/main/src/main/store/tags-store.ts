@@ -23,6 +23,17 @@ export function getTags(path: string): string[] {
   return getAllTags()[path] ?? [];
 }
 
+/** Read electron-store once per listing, without exposing tags outside that listing. */
+export function getDirectoryTags(entries: readonly { path: string }[]): Record<string, string[]> {
+  const tags: Record<string, string[]> = {};
+  if (!entries.length) return tags;
+  const all = getAllTags();
+  for (const { path } of entries) {
+    if (all[path]?.length) tags[path] = all[path];
+  }
+  return tags;
+}
+
 export function setTags(path: string, tags: string[]): void {
   const all = getAllTags();
   if (tags.length) all[path] = [...new Set(tags.filter((tag) => typeof tag === 'string' && tag.trim()))];

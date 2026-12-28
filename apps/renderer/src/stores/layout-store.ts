@@ -86,7 +86,7 @@ interface LayoutStore {
     closeActivePane(): void;
     goBack(paneId: string): void;
     goForward(paneId: string): void;
-    navigate(paneId: string, path: string): Promise<void>; // 当前 active tab 跳路径
+    navigate(paneId: string, path: string): Promise<number | null>; // 返回生效的目录请求序号
     replaceTabPath(paneId: string, tabId: string, path: string): void;
     /**
      * 克隆 tab: 拷贝 source tab 全部字段, 生成新 id, 插入到 source tab 紧邻的下一个位置,
@@ -716,6 +716,7 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
       },
 
       navigate: (paneId, path) => {
+        if (!findPane(get().rootLayout, paneId)) return Promise.resolve(null);
         const newRoot = mapPane(get().rootLayout, paneId, (p) => {
           if (!p.activeTabId) return p;
           const idx = p.tabs.findIndex((t) => t.id === p.activeTabId);
@@ -1039,6 +1040,8 @@ function removePaneFromTree(node: LayoutNode, paneId: string): LayoutNode {
 
 function basenameOf(p: string): string {
   if (!p) return '';
+  if (p === 'tabula://home') return '首页';
+  if (p.startsWith('tabula://results/')) return '搜索结果';
   const m = p.match(/[^\\/]+$/);
   return m ? m[0] : p; // 盘符根 C:\ 正则匹配不到时直接返回原路径
 }

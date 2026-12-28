@@ -1,7 +1,9 @@
 .file-tools-overlay { position: fixed; inset: 0; z-index: 6000;  display: grid; place-items: center; padding: 24px; }
 .file-tools-panel { width: min(840px, 95vw); max-height: 90vh; overflow: auto;    color: var(--fg-primary); padding: 22px; display: flex; flex-direction: column; gap: 12px;  }
 .file-tools-panel header, .file-tools-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.file-tools-panel header { justify-content: space-between; } .file-tools-panel h2 { font-size: 18px; margin: 0; }
+.file-tools-panel header { justify-content: center; position: relative; margin: -22px -22px 4px; padding: 12px 46px; background: var(--bar-material); border-bottom: 1px solid var(--border); }
+.file-tools-panel header button { display: grid; place-items: center; position: absolute; left: 14px; width: 23px; height: 23px; border-radius: 50%; padding: 0; background: var(--control-fill); border: none; }
+.file-tools-panel h2 { font-size: 14px; margin: 0; }
 .file-tools-panel label { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .file-tools-panel input:not([type=checkbox]), .file-tools-panel select { flex: 1; min-width: 0; background: var(--bg-base); color: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
 .file-tools-panel button { background: var(--bg-hover, #383f50); color: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
@@ -10,5 +12,5 @@
 .file-tools-results { min-height: 0; max-height: 44vh; overflow: auto; display: grid; gap: 8px; }
 .file-tools-panel article { padding: 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .file-tools-panel small { color: var(--fg-secondary); overflow-wrap: anywhere; font-size: 11px; }
-.file-tools-panel pre { white-space: pre-wrap; font-size: 12px; margin: 0; } .file-tools-panel .file-tools-error { color: #ff8a8a; }
+.file-tools-panel pre { white-space: pre-wrap; font-size: 12px; margin: 0; } .file-tools-panel .file-tools-error { color: var(--danger); }
 .batch-rename-dialog { max-height: 90vh; overflow: auto; }

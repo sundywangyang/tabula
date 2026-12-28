@@ -56,7 +56,7 @@
 
 .preview-header {
   flex-shrink: 0;
-  height: 44px;
+  height: 48px;
   padding: 0 12px 0 16px;
   display: flex;
   align-items: center;
@@ -986,7 +986,10 @@
   z-index: 1;
 }
 
-.preview-header { background: var(--bg-toolbar); }
+.preview-header { background: var(--bar-material); }
+.preview-close { background: var(--control-fill); width: 23px; height: 23px; border-radius: 50%; }
+.preview-meta, .preview-position { font-family: var(--font-sans); font-size: 12px; }
+.preview-position { margin-left: auto; }
 .preview-pdf-toolbar { background: var(--bg-toolbar); border-color: var(--border); }
 .preview-pdf-btn:hover:not(:disabled) { background: var(--bg-hover); }
 .preview-pdf-sep { background: var(--border-strong); }
@@ -996,3 +999,10 @@
 
 .preview-error-hint, .preview-truncated-banner { display: inline-flex; align-items: center; gap: 6px; }
 .preview-icon, .unsupported-icon, .preview-archive-icon { display: inline-flex; align-items: center; justify-content: center; }
+
+.image-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 16px; font-size:12px; }
+.image-controls button { padding:5px 10px; border-radius:6px; background:var(--bg-overlay); color:var(--fg-primary); border:1px solid var(--border); }
+.image-controls small { color:var(--fg-secondary); }
+.image-viewport { overflow:hidden; cursor:grab; touch-action:none; }
+.image-viewport:active { cursor:grabbing; }
+.image-viewport .preview-image { flex:none; max-width:none; max-height:none; pointer-events:none; }

@@ -3,6 +3,7 @@
  * 字段对齐 TrashEntry, 解析 .trashinfo 拿原路径 + 删除时间.
  */
 import { execFile } from 'node:child_process';
+import { assertAbsent, pathExists, fileError } from '../../fs/path-safety';
 import { readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -37,7 +38,9 @@ export class LinuxTrashProvider implements TrashProvider {
           .map((uri) => uri.match(/\/files\/(.+)$/)?.[1] ?? basename(uri));
       } catch {
         try { names = readdirSync(filesDir); }
-        catch { return { ok: true, data: { entries: [], total: 0 } }; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
       }
 
       const entries: TrashEntry[] = names.map((name) => {
@@ -69,39 +72,28 @@ export class LinuxTrashProvider implements TrashProvider {
 
       return { ok: true, data: { entries, total: entries.length } };
     } catch (err) {
-      console.warn('[trash-provider] Linux list failed:', err);
-      return { ok: true, data: { entries: [], total: 0 } };
+      return { ok: false, error: { code: toFsErrorCode((err as NodeJS.ErrnoException).code), message: (err as Error).message } };
     }
   }
 
   async restore(itemPath: string, originalPath?: string): Promise<Result<void>> {
     // 优先 gio --restore
     try {
-      await execFileAsync('gio', ['trash', '--restore', itemPath], { timeout: 30_000 });
-      return { ok: true, data: undefined };
-    } catch {
-      // gio 失败, mv 到 originalPath
-      if (originalPath) {
-        try {
-          await execFileAsync('mv', [itemPath, originalPath], { timeout: 30_000 });
-          try {
-            unlinkSync(join(trashHome(), 'info', `${basename(itemPath)}.trashinfo`));
-          } catch { /* ignore */ }
-          return { ok: true, data: undefined };
-        } catch (err) {
-          return {
-            ok: false,
-            error: {
-              code: toFsErrorCode((err as NodeJS.ErrnoException).code),
-              message: (err as Error).message,
-            },
-          };
+      if (!originalPath) {
+        await execFileAsync('gio', ['trash', '--restore', itemPath], { timeout: 30_000 });
+      } else {
+        await assertAbsent(originalPath);
+        // GNU mv -n can exit successfully after skipping an occupied destination.
+        await execFileAsync('mv', ['-nT', '--', itemPath, originalPath], { timeout: 30_000 });
+        if (await pathExists(itemPath) || !await pathExists(originalPath)) {
+          throw fileError('EEXIST', `无法恢复或目标已存在: ${originalPath}`);
         }
+        try { unlinkSync(join(trashHome(), 'info', `${basename(itemPath)}.trashinfo`)); }
+        catch { /* stale metadata must not cause a second restore */ }
       }
-      return {
-        ok: false,
-        error: { code: 'ENOENT', message: 'Cannot restore: no original path known' },
-      };
+      return { ok: true, data: undefined };
+    } catch (err) {
+      return { ok: false, error: { code: toFsErrorCode((err as NodeJS.ErrnoException).code), message: (err as Error).message } };
     }
   }
 

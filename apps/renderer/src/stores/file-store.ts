@@ -18,11 +18,15 @@ import type { FileStore, ViewMode, SortDir, SortField, ConflictItem } from './fi
 import { emptyPaneData } from './file/pane-data';
 import { pathToBreadcrumb, joinPath, parentPath, basename, findPaneInLayout, sameFilePath } from './file/paths';
 import { displayEntries } from './file/view-selectors';
+import { primeDirectoryTags } from './file/tag-cache';
 import { createSelectionSlice } from './file/selection-slice';
 import { createPreviewSlice } from './file/preview-slice';
 import { createSearchSlice } from './file/search-slice';
 import { createTrashSlice } from './file/trash-slice';
 import { createThumbnailSlice } from './file/thumbnail-slice';
+import { isVisible } from '@tabula/core/visibility';
+import { savePlace, locationKey, priorPlace, virtualPage } from './file/locations';
+import { decide } from './file/conflict-rules';
 import { createArchiveSlice } from './file/archive-slice';
 import { getCachedPlatform } from '../platform-cache';
 
@@ -55,7 +59,7 @@ export { THUMBNAIL_EXTS, isThumbnailable } from './file/thumbnail-slice';
 const VIEW_KEY = 'defaultView';
 const SORTBY_KEY = 'sortBy';
 const SORTDIR_KEY = 'sortDir';
-const HIDDEN_KEY = 'showHidden';
+
 const EXT_KEY = 'showExtensions';
 
 async function persistConfig<K extends keyof AppConfig>(key: K, value: AppConfig[K]): Promise<void> {
@@ -75,10 +79,10 @@ export const useFileStore = create<FileStore>((set, get, store) => {
   let pendingClipboardWrite: Promise<void> = Promise.resolve();
   let pendingClipboardRead: Promise<void> = Promise.resolve();
   const nativeClipboard = () => getCachedPlatform() === 'windows' && typeof window.tabula.fs.readFileClipboard === 'function';
-  const setFileClipboard = (paneId: string, mode: 'copy' | 'cut') => {
+  const setFileClipboard = (paneId: string, mode: 'copy' | 'cut', explicit?: string[]) => {
     const data = get().panes[paneId];
-    if (!data || data.selectedPaths.size === 0) { get().showToast('未选中任何项', 'warn'); return; }
-    const paths = Array.from(data.selectedPaths);
+    if (!(explicit?.length ?? data?.selectedPaths.size)) { get().showToast('未选中任何项', 'warn'); return; }
+    const paths = explicit ?? Array.from(data.selectedPaths);
     const generation = ++clipboardGeneration;
     set({ clipboard: { mode, paths, sourcePaneId: paneId } });
     if (!nativeClipboard()) {
@@ -127,6 +131,39 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       .map(([id]) => get().refresh(id)));
   };
 
+  const deleteSelection = async (paneId: string, useTrash: boolean, confirmed?: string[]) => {
+    const data = get().panes[paneId];
+    const paths = confirmed ?? [...(data?.selectedPaths ?? [])];
+    if (!paths.length) return { ok: true, count: 0 };
+    const node = findPaneInLayout(useLayoutStore.getState().rootLayout, paneId);
+    const tab = node?.type === 'pane' && node.tabs.find(item => item.id === node.activeTabId);
+    const entries = new Set(data?.entries.filter(item => isVisible(item, get())).map(item => item.path));
+    // A directory watch or navigation may have changed the selection while the dialog was open.
+    if (!data || data.loading || data.error || !tab || tab.path !== data.currentPath ||
+      paths.length !== data.selectedPaths.size || new Set(paths).size !== paths.length ||
+      paths.some(path => !data.selectedPaths.has(path) || !entries.has(path) || sameFilePath(path, data.currentPath))) {
+      const error = '删除目标已变化，请重新选择并确认';
+      get().showToast(error, 'warn', 4000);
+      return { ok: false, error, count: 0 };
+    }
+    const result = await window.tabula.fs.delete(paths, useTrash);
+    const items = result.items ?? [];
+    const count = result.items ? items.filter(item => item.status === 'success').length : result.ok ? paths.length : 0;
+    if (items.length && (!result.ok || items.length > 1)) {
+      set({ deletionReport: { items, mode: useTrash ? 'trash' : 'permanent', paneId } });
+    }
+    const current = get().panes[paneId];
+    if ((count || result.items) && current?.currentPath === data.currentPath && !current.loading) {
+      await get().refresh(paneId, true);
+    }
+    if (!result.ok) {
+      get().showToast(`已删除 ${count} 项，失败 ${items.filter(i => i.status === 'failed').length || 1} 项 · ${result.error.message}`, 'error', 4000);
+      return { ok: false, error: result.error.message, count };
+    }
+    if (!useTrash) get().showToast(`已永久删除 ${count} 项`, 'success', 2500);
+    return { ok: true, count };
+  };
+
   return {
     pendingSessionSelections: {},
     setSessionSelections: (selections) => set({ pendingSessionSelections: selections }),
@@ -136,16 +173,47 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     setThumbnailSize: (value) => { const size = Math.max(40, Math.min(160, Math.round(value))); set({ thumbnailSize: size }); void persistConfig('thumbnailSize', size); },
     setFileType: (paneId, fileType) => set(s => ({ panes: { ...s.panes, [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), fileType, selectedPaths: new Set(), cursorPath: null } } })),
     revealInPane: async (paneId, path) => {
+      const layout = useLayoutStore.getState();
+      const pane = findPaneInLayout(layout.rootLayout, paneId);
+      if (pane?.type !== 'pane' || !pane.activeTabId) return;
       const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
       if (slash < 0) return;
       const parent = slash === 0 ? path.slice(0, 1) : /^[a-z]:$/i.test(path.slice(0, slash)) ? path.slice(0, slash + 1) : path.slice(0, slash);
-      await useLayoutStore.getState().pane.navigate(paneId, parent);
-      set(s => ({ panes: { ...s.panes, [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), searchQuery: '', fileType: 'all' } }, ...(path.slice(slash + 1).startsWith('.') ? { showHidden: true } : {}) }));
-      get().selectOne(paneId, path);
-      useLayoutStore.getState().pane.focusPane(paneId);
+      const request = await layout.pane.navigate(paneId, parent);
+      const current = useLayoutStore.getState();
+      const active = findPaneInLayout(current.rootLayout, paneId);
+      const data = get().panes[paneId];
+      // Path equality alone cannot distinguish a previous visit to the same directory.
+      if (request === null || directoryRequests.get(paneId) !== request ||
+        current.activePaneId !== layout.activePaneId || active?.type !== 'pane' ||
+        active.activeTabId !== pane.activeTabId || data?.currentPath !== parent ||
+        active.tabs.find(tab => tab.id === active.activeTabId)?.path !== parent) return;
+      const entry = data.entries.find(item => sameFilePath(item.path, path));
+      if (!entry) {
+        get().showToast('目标已不存在，请重新搜索', 'warn');
+        return;
+      }
+      set(s => ({
+        panes: { ...s.panes, [paneId]: {
+          ...data, searchQuery: '', fileType: 'all', selectedPaths: new Set([entry.path]),
+          cursorPath: entry.path, lastClickedPath: entry.path,
+        } },
+        ...(entry.isHidden || (entry.name.startsWith('.') && getCachedPlatform() !== 'windows') ? { showHidden: true } : {}),
+        ...(entry.isSystem ? { showSystem: true } : {}),
+        ...(entry.name.startsWith('.') ? { showDotFiles: true } : {}),
+      }));
+      if (entry.isHidden || entry.isSystem || entry.name.startsWith('.')) {
+        const kinds = [entry.isHidden && '隐藏', entry.isSystem && '系统', entry.name.startsWith('.') && '点'].filter(Boolean);
+        get().showToast('已定位到' + kinds.join('、') + (entry.isDirectory ? '文件夹' : '文件') + '，当前会话已显示该类别', 'info', 4200);
+      }
+      current.pane.focusPane(paneId);
     },
     sortDir: 'asc',
+    pinyinJump: false,
+    setPinyinJump: enabled => { set({ pinyinJump: enabled }); void persistConfig('pinyinJump', enabled); },
     showHidden: false,
+    showDotFiles: false,
+    showSystem: false,
     showExtensions: true,
 
     // 路径栏
@@ -181,14 +249,11 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     // P3: 回收站
+    deletionReport: null,
     trashItems: [],
     trashLoading: false,
     trashError: null,
     trashSelectedPaths: new Set(),
-
-    // P7: 缩略图缓存
-    thumbnails: new Map(),
-    thumbnailLoading: new Set(),
 
     // Archive (压缩 / 解压)
     archiveJobs: new Map(),
@@ -240,6 +305,16 @@ export const useFileStore = create<FileStore>((set, get, store) => {
 
     // ============ 目录 ============
     loadDir: async (paneId, path) => {
+      const active = findPaneInLayout(useLayoutStore.getState().rootLayout, paneId);
+      const location = locationKey(active?.type === 'pane' && active.activeTabId || paneId, path);
+      const previous = get().panes[paneId];
+      if (previous?.location !== location) savePlace(previous);
+      if (virtualPage(path) || path === 'trash:///') {
+        directoryRequests.delete(paneId);
+        set(s => ({ panes: { ...s.panes, [paneId]: { ...emptyPaneData(), location, currentPath: path } } }));
+        return null;
+      }
+      const prior = previous?.location === location ? undefined : priorPlace(location);
       const request = ++nextDirectoryRequest;
       directoryRequests.set(paneId, request);
       const viewRevision = folderViewRevisions.get(paneId) ?? 0;
@@ -273,7 +348,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
             ...(s.panes[paneId] ?? emptyPaneData()),
             loading: true,
             error: null,
-            currentPath: path,
+            currentPath: path, location,
             entries: [],
             breadcrumb: pathToBreadcrumb(path),
             selectedPaths: new Set(),
@@ -293,7 +368,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }
       const rememberedView = await folderView;
       const fallbackView = await defaultView;
-      if (directoryRequests.get(paneId) !== request || get().panes[paneId]?.currentPath !== path) return;
+      if (directoryRequests.get(paneId) !== request || get().panes[paneId]?.currentPath !== path) return null;
       if ((folderViewRevisions.get(paneId) ?? 0) === viewRevision && supportsFolderViews) {
         set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId],
           viewMode: rememberedView?.viewMode ?? fallbackView,
@@ -304,10 +379,11 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         } } }));
       }
       if (result.ok) {
+        primeDirectoryTags(result.data);
         set((s) => {
-          const pending = s.pendingSessionSelections[paneId];
+          const pending = s.pendingSessionSelections[paneId] ?? prior;
           const matches = pending && sameFilePath(pending.path, path);
-          const paths = new Set(result.data.entries.map(entry => entry.path));
+          const paths = matches ? new Set(result.data.entries.filter(entry => isVisible(entry, s)).map(entry => entry.path)) : null;
           const remaining = { ...s.pendingSessionSelections };
           if (pending) delete remaining[paneId];
           return ({
@@ -315,10 +391,12 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           panes: {
             ...s.panes,
             [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), entries: result.data.entries, loading: false,
-              ...(matches ? { selectedPaths: new Set(pending.paths.filter(item => paths.has(item))), cursorPath: pending.cursorPath && paths.has(pending.cursorPath) ? pending.cursorPath : null,
+              ...(prior ? { searchQuery: prior.searchQuery, searchOpen: prior.searchOpen, fileType: prior.fileType } : {}),
+              ...(pending && paths ? { selectedPaths: new Set(pending.paths.filter(item => paths.has(item))), cursorPath: pending.cursorPath && paths.has(pending.cursorPath) ? pending.cursorPath : null,
                 lastClickedPath: pending.cursorPath && paths.has(pending.cursorPath) ? pending.cursorPath : null } : {}) },
           },
         }); });
+        return request;
       } else {
         set((s) => ({
           panes: {
@@ -326,6 +404,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
             [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), loading: false, error: result.error.message, entries: [] },
           },
         }));
+        return null;
       }
     },
 
@@ -342,12 +421,13 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }
       if (directoryRequests.get(paneId) !== request || get().panes[paneId]?.currentPath !== data.currentPath) return;
       if (result.ok) {
+        primeDirectoryTags(result.data);
         set((s) => ({
           panes: {
             ...s.panes,
             [paneId]: (() => {
               const pane = s.panes[paneId];
-              const paths = new Set(result.data.entries.map((entry) => entry.path));
+              const paths = new Set(result.data.entries.filter(entry => isVisible(entry, s)).map((entry) => entry.path));
               return { ...pane, entries: result.data.entries, loading: false, error: null,
                 selectedPaths: preserveSelection ? new Set([...pane.selectedPaths].filter((path) => paths.has(path))) : new Set(),
                 cursorPath: preserveSelection && pane.cursorPath && !paths.has(pane.cursorPath) ? null : pane.cursorPath,
@@ -416,10 +496,21 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }
     },
 
-    toggleShowHidden: () => {
-      const v = !get().showHidden;
-      set({ showHidden: v });
-      void persistConfig(HIDDEN_KEY, v);
+    toggleShowHidden: () => get().setVisibility('showHidden', !get().showHidden),
+    setVisibility: (key, value) => {
+      if (get()[key] === value) return;
+      const linkedDots = key === 'showHidden' && getCachedPlatform() !== 'windows';
+      set(s => ({
+        [key]: value,
+        ...(linkedDots ? { showDotFiles: value } : {}),
+        panes: Object.fromEntries(Object.entries(s.panes).map(([id, pane]) => [id, {
+          ...pane, selectedPaths: new Set<string>(), cursorPath: null, lastClickedPath: null,
+        }])),
+      }));
+      void persistConfig(key, value);
+      if (linkedDots) void persistConfig('showDotFiles', value);
+      const gs = get().globalSearch;
+      if (gs.open) void get().runGlobalSearch(gs.query, gs.rootPath, gs.fileType, gs.criteria, gs.allDepths, gs.limit);
     },
 
     toggleShowExtensions: () => {
@@ -434,7 +525,10 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         set({
           sortBy: (all.sortBy ?? 'name') as SortField,
           sortDir: (all.sortDir !== undefined ? all.sortDir : 'asc') as SortDir,
+          pinyinJump: !!all.pinyinJump,
           showHidden: all.showHidden ?? false,
+          showDotFiles: all.showDotFiles ?? (getCachedPlatform() !== 'windows' && !!all.showHidden),
+          showSystem: all.showSystem ?? false,
           showExtensions: all.showExtensions ?? true,
           thumbnailSize: Math.max(40, Math.min(160, all.thumbnailSize ?? 64)),
         });
@@ -514,51 +608,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     // ============ 删除 ============
-    deleteSelected: async (paneId) => {
-      const data = get().panes[paneId];
-      if (!data) return { ok: true, count: 0 };
-      const { selectedPaths, currentPath } = data;
-      if (selectedPaths.size === 0) return { ok: true, count: 0 };
-      const paths = Array.from(selectedPaths);
-      const filtered = paths.filter((p) => p !== currentPath);
-      if (filtered.length === 0) return { ok: false, error: '不能删除当前目录', count: 0 };
-      const res = await window.tabula.fs.delete(filtered, true);
-      if (!res.ok) {
-        return { ok: false, error: res.error.message, count: filtered.length };
-      }
-      set((s) => ({
-        panes: {
-          ...s.panes,
-          [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), selectedPaths: new Set(), cursorPath: null },
-        },
-      }));
-      await get().refresh(paneId);
-      return { ok: true, count: filtered.length };
-    },
-
-    // ============ P3: 永久删除(不走回收站)============
-    permanentDelete: async (paneId, paths) => {
-      if (!paths || paths.length === 0) return { ok: true, count: 0 };
-      const data = get().panes[paneId];
-      const currentPath = data?.currentPath ?? '';
-      const filtered = paths.filter((p) => p !== currentPath);
-      if (filtered.length === 0) return { ok: false, error: '不能删除当前目录', count: 0 };
-      // useTrash = false 永久删除
-      const res = await window.tabula.fs.delete(filtered, false);
-      if (!res.ok) {
-        get().showToast(`永久删除失败: ${res.error.message}`, 'error', 4000);
-        return { ok: false, error: res.error.message, count: filtered.length };
-      }
-      set((s) => ({
-        panes: {
-          ...s.panes,
-          [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), selectedPaths: new Set(), cursorPath: null },
-        },
-      }));
-      await get().refresh(paneId);
-      get().showToast(`已永久删除 ${filtered.length} 项`, 'success', 2500);
-      return { ok: true, count: filtered.length };
-    },
+    deleteSelected: (paneId, paths) => deleteSelection(paneId, true, paths),
+    permanentDelete: (paneId, paths) => deleteSelection(paneId, false, paths),
 
     // ============ 路径栏 ============
     openPathBar: (paneId, initial) => {
@@ -617,7 +668,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           return;
         }
         const dirs = res.data.entries
-          .filter((e) => e.isDirectory && (prefix === '' || e.name.toLowerCase().startsWith(prefix)))
+          .filter((e) => e.isDirectory && isVisible(e, get()) && (prefix === '' || e.name.toLowerCase().startsWith(prefix)))
           .map((e) => joinPath(base, e.name));
         if (dirs.length === 0) {
           set({ pathBarError: '没有匹配的目录', pathBarCompletions: [] });
@@ -685,8 +736,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     getFilteredSortedEntries: (paneId) => {
       const data = get().panes[paneId];
       if (!data) return [];
-      const { sortBy, sortDir, showHidden } = get();
-      return displayEntries(data, { sortBy: data.sortBy ?? sortBy, sortDir: data.sortDir !== undefined ? data.sortDir : sortDir, showHidden });
+      const { sortBy, sortDir, showHidden, showSystem, showDotFiles } = get();
+      return displayEntries(data, { sortBy: data.sortBy ?? sortBy, sortDir: data.sortDir !== undefined ? data.sortDir : sortDir, showHidden, showSystem, showDotFiles });
     },
 
     // ============ P3: 工具 - 取 pane 路径 ============
@@ -701,6 +752,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     // ============ P3: 剪贴板 ============
+    copyPaths: (paneId, paths) => setFileClipboard(paneId, 'copy', paths),
     copySelected: (paneId) => setFileClipboard(paneId, 'copy'),
 
     cutSelected: (paneId) => setFileClipboard(paneId, 'cut'),
@@ -803,17 +855,19 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       const destDir = get().getPanePath(paneId);
       if (!destDir) return { ok: false, error: '当前目录未加载' };
       const target = joinPath(destDir, trimmed);
-      // writeFile('') 会直接覆盖已存在文件(文件内容清空)→ 必须先 stat 拦截
+      // 预检只用于提前提示，最终由主进程独占创建。
       const exists = await window.tabula.fs.stat(target);
-      if (exists.ok) {
-        const msg = `已存在同名文件: ${trimmed}`;
-        get().showToast(msg, 'error', 4000);
-        return { ok: false, error: msg };
+      if (exists.ok || exists.error.code !== 'ENOENT') {
+        const error = exists.ok ? `已存在同名项: ${trimmed}` : exists.error.message;
+        get().showToast(error, 'error', 4000);
+        return { ok: false, error };
       }
-      const res = await window.tabula.fs.writeFile(target, '');
+      const res = await window.tabula.fs.createFile(target);
       if (!res.ok) {
-        get().showToast(`新建文件失败: ${res.error.message}`, 'error', 4000);
-        return { ok: false, error: res.error.message };
+        const error = res.error.code === 'EEXIST' || res.error.code === 'EISDIR'
+          ? `已存在同名项: ${trimmed}` : res.error.message;
+        get().showToast(`新建文件失败: ${error}`, 'error', 4000);
+        return { ok: false, error };
       }
       get().showToast(`已新建文件: ${trimmed}`, 'success', 2000);
       await get().refresh(paneId);
@@ -838,10 +892,10 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     // ============ P3: Toast / Progress ============
-    showToast: (message, kind = 'info', durationMs = 3000) => {
+    showToast: (message, kind = 'info', durationMs = 3000, details) => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       set((s) => ({
-        toasts: [...s.toasts, { id, message, kind, duration: durationMs, createdAt: Date.now() }],
+        toasts: [...s.toasts, { id, message, kind, duration: durationMs, createdAt: Date.now(), details }],
       }));
       if (durationMs > 0) {
         setTimeout(() => get().dismissToast(id), durationMs);
@@ -858,44 +912,27 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     // ============ P3: 冲突解决 ============
-    resolveConflict: async (resolution, newName) => {
-      const pc = get().pendingConflicts;
-      if (!pc) return;
+    resolveConflict: async (resolution, newName, applyAll) => {
+      const pending = get().pendingConflicts;
+      if (!pending) return;
       if (resolution === 'cancelAll') {
         set({ pendingConflicts: null });
         get().showToast('已取消粘贴', 'info', 2000);
         return;
       }
-      const head = pc.queue[0];
-      if (!head) return;
-
-      // 处理当前冲突
-      if (resolution === 'skip') {
-        pc.queue.shift();
-      } else if (resolution === 'overwrite') {
-        pc.resolved.push({ source: head.sourcePath, dest: head.destPath, overwrite: true });
-        pc.queue.shift();
-      } else if (resolution === 'rename') {
-        const name = newName?.trim() ?? '';
-        if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name)) {
-          get().showToast('请输入有效的文件名', 'error');
-          return;
-        }
-        const dest = joinPath(head.destDir, name);
-        const reserved = [...pc.autoResolved, ...pc.resolved].some((op) => op.dest.toLowerCase() === dest.toLowerCase());
-        if (reserved || await window.tabula.fs.exists(dest)) {
-          get().showToast(`已存在同名项: ${name}`, 'error');
-          return;
-        }
-        pc.resolved.push({ source: head.sourcePath, dest, overwrite: false });
-        pc.queue.shift();
+      if (!pending.queue.length) return;
+      let pc;
+      try {
+        pc = await decide(pending, resolution, newName, applyAll);
+      } catch (error) {
+        get().showToast((error as Error).message, 'error');
+        return;
       }
-
-      // 没有更多冲突,执行批量
+      if (get().pendingConflicts !== pending) return;
       if (pc.queue.length === 0) {
         const allOps = [...pc.autoResolved, ...pc.resolved];
         set({ pendingConflicts: null });
-        if (allOps.length === 0) {
+        if (!allOps.length && !(pc.mode === 'move' && pc.reviews.some(review => review.merge))) {
           get().showToast('无文件需要处理', 'info', 1500);
           return;
         }
@@ -910,12 +947,14 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           let firstError: string | null = null;
           const operations = allOps.filter((op) => op.dest !== op.source);
           const cb = get().clipboard;
+          const completedSources = pc.skipped ? operations.map(op => op.source) : pc.sources;
           const request = {
+            ...(pc.reviews.length ? { folderReviews: pc.reviews } : {}),
             sources: operations.map((op) => op.source),
             destination: pc.destinationDir,
             destinations: operations.map((op) => op.dest),
             overwrites: operations.map((op) => op.overwrite),
-            clipboardSequence: pc.mode === 'move' && cb?.mode === 'cut' && cb.paths.every((path) => operations.some((op) => sameFilePath(path, op.source))) ? cb.sequence : undefined,
+            clipboardSequence: pc.mode === 'move' && cb?.mode === 'cut' && cb.paths.every((path) => completedSources.some(source => sameFilePath(path, source))) ? cb.sequence : undefined,
           };
           const result = await window.tabula.fs[pc.mode === 'copy' ? 'copy' : 'move'](request);
           if (!result.ok && result.error.code === 'ABORT_ERR') {
@@ -927,7 +966,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           if (result.ok) success = operations.length;
           else firstError = result.error.message;
           get().setProgress(null);
-          if (pc.mode === 'move' && !firstError) await completeCut(operations.map((op) => op.source));
+          if (pc.mode === 'move' && !firstError) await completeCut(completedSources);
           if (firstError) {
             get().showToast(
               `${verb}失败: ${firstError} (成功 ${success}/${allOps.length})`,
@@ -1033,15 +1072,27 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         const exists = await window.tabula.fs.exists(dest);
         if (exists) {
           // 收集 stat
-          const stat = await window.tabula.fs.stat(dest);
-          conflicts.push({
-            sourcePath: src,
-            sourceName: srcName,
-            destPath: dest,
-            destDir,
-            destName: srcName,
-            isDirectory: stat.ok ? stat.data.isDirectory : false,
-          });
+          const [from, to] = await Promise.all([window.tabula.fs.stat(src), window.tabula.fs.stat(dest)]);
+          if (!from.ok || !to.ok) {
+            const error = !from.ok ? from.error.message : !to.ok ? to.error.message : '无法读取冲突项目';
+            get().showToast(error, 'error');
+            return { ok: false, moved: 0, error };
+          }
+          const item: ConflictItem = {
+            sourcePath: src, sourceName: srcName, destPath: dest, destDir, destName: srcName,
+            isDirectory: to.data.isDirectory, sourceIsDirectory: from.data.isDirectory,
+            sourceSize: from.data.size, sourceMtime: from.data.mtime, destSize: to.data.size, destMtime: to.data.mtime,
+            special: from.data.isSymlink || to.data.isSymlink,
+          };
+          if (item.isDirectory && item.sourceIsDirectory && !item.special) {
+            const preview = await window.tabula.fs.previewMerge(src, dest);
+            if (!preview.ok) {
+              get().showToast('无法生成合并预览 · ' + preview.error.message, 'error');
+              return { ok: false, moved: 0, error: preview.error.message };
+            }
+            item.preview = preview.data;
+          }
+          conflicts.push(item);
         } else {
           autoResolved.push({ source: src, dest, overwrite: false });
         }

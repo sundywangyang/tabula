@@ -34,6 +34,7 @@
     "vitest": "3.2.4"
   },
   "dependencies": {
+    "fswin": "3.25.1108",
     "pdfjs-dist": "^4.0.189",
     "@tabula/bridge": "workspace:*",
     "@tabula/core": "workspace:*",

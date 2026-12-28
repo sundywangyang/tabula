@@ -1,70 +1,79 @@
-/** 窗格工具栏：按可用空间逐步将操作收进“更多”。 */
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 44px;
+  height: var(--toolbar-h);
   min-width: 0;
-  padding: 0 10px;
-  flex-shrink: 0;
-  background: var(--bg-toolbar, var(--bg-elevated));
-  border-bottom: 1px solid var(--border);
+  padding: 0 16px;
+  gap: 14px;
+  flex: none;
+  background: var(--bar-material);
+  color: var(--icon-ink);
+  -webkit-app-region: drag;
 }
-.toolbar-group { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
-.toolbar-btn {
+.toolbar-group, .toolbar-create, .toolbar-arrange, .toolbar-search, .toolbar-split {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  flex-shrink: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--fg-secondary);
-  transition: background 140ms, color 140ms;
+  flex: none;
+  gap: 4px;
+  -webkit-app-region: no-drag;
 }
-.toolbar-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg-primary); }
-.toolbar-btn:disabled { opacity: .35; cursor: default; }
-.toolbar-btn.active { background: var(--bg-active); color: var(--fg-primary); }
-.toolbar-btn:focus-visible, .toolbar-location:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.toolbar-location {
-  flex: 1;
-  display: flex;
+.toolbar-btn, .toolbar-location {
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
+  border-radius: 8px;
   height: 30px;
-  text-align: left;
-  color: var(--fg-primary);
-  font-size: 13px;
-  font-weight: 600;
-  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
-.toolbar-location svg { color: var(--fg-secondary); flex-shrink: 0; }
-.toolbar-location span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolbar-actions { margin-left: auto; gap: 5px; }
+.toolbar-btn { justify-content: center; flex: none; width: 32px; }
+.toolbar-btn:hover:not(:disabled), .toolbar-location:hover,
+.toolbar-btn[aria-expanded=true] { background: var(--bg-hover); color: var(--fg-primary); }
+.toolbar-btn:not(:disabled):active { background: var(--bg-active); }
+.toolbar-btn:disabled { opacity: .34; }
+.toolbar-navigation { gap: 0; }
+.toolbar-navigation .toolbar-btn { width: 29px; }
+.toolbar-location {
+  min-width: 0;
+  padding: 0 7px;
+  margin-left: -10px;
+  color: var(--fg-primary);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -.25px;
+}
+.toolbar-location span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar-actions { margin-left: auto; gap: 7px; }
 .toolbar-view-switch {
   display: inline-flex;
-  align-items: center;
   padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-active);
+  border-radius: 9px;
+  background: var(--control-fill);
+  box-shadow: inset 0 0 0 .5px var(--border);
 }
-.toolbar-view-switch .toolbar-btn { height: 24px; width: 27px; border-radius: 4px; }
-.toolbar-view-switch .toolbar-btn.active { background: var(--bg-elevated); box-shadow: var(--shadow-sm); }
-.toolbar-create, .toolbar-arrange, .toolbar-search, .toolbar-split { display: inline-flex; }
-@container pane (max-width: 620px) {
+.toolbar-view-switch .toolbar-btn { width: 32px; height: 26px; border-radius: 7px; }
+.toolbar-view-switch .toolbar-btn.active {
+  background: var(--control-selected);
+  box-shadow: var(--control-shadow);
+  color: var(--fg-primary);
+}
+.toolbar-search .toolbar-btn { justify-content: flex-start; }
+@container pane (max-width: 810px) {
+  .toolbar { gap: 10px; padding: 0 10px; }
+  .toolbar-actions { gap: 3px; }
+  .toolbar-search .toolbar-btn { width: 30px; justify-content: center; background: none; box-shadow: none; }
+  .toolbar-search .toolbar-btn span { display: none; }
+}
+@container pane (max-width: 640px) {
   .toolbar-view-switch, .toolbar-arrange { display: none; }
+  .toolbar-location { font-size: 14px; }
+  .toolbar.searching .toolbar-split, .toolbar.searching .toolbar-create { display: none; }
 }
-@container pane (max-width: 400px) {
-  .toolbar-create, .toolbar-split { display: none; }
+@container pane (max-width: 420px) {
+  .toolbar-create, .toolbar-split, .toolbar.searching .toolbar-navigation { display: none; }
 }
-@container pane (max-width: 260px) {
+@container pane (max-width: 280px) {
   .toolbar-location, .toolbar-navigation { display: none; }
-  .toolbar-actions { margin-left: auto; }
+  .toolbar { gap: 5px; padding-inline: 6px; }
 }
-@container pane (max-width: 120px) {
-  .toolbar-search { display: none; }
-  .toolbar { justify-content: flex-end; gap: 0; padding: 0 4px; }
+@container pane (max-width: 155px) {
+  .toolbar:not(.searching) .toolbar-search, .toolbar.searching .toolbar-actions { display: none; }
 }

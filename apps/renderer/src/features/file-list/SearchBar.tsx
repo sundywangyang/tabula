@@ -1,12 +1,4 @@
-/**
- * 当前目录文件名搜索栏 (Ctrl+F)
- *
- * 嵌入在 PaneView 内的搜索条:
- * - Ctrl+F 聚焦
- * - 实时按 name(大小写不敏感)子串过滤
- * - Esc 折叠(保留 query),再 Esc 清空
- * - 显式 × 按钮清空
- */
+/** Inline filename filter. Ctrl+F opens it for the focused pane. */
 import { useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { useFileStore } from '../../stores/file-store';
@@ -22,24 +14,29 @@ export function SearchBar({ paneId }: { paneId: string }) {
 
   useEffect(() => {
     if (open) {
-      requestAnimationFrame(() => {
+      const frame = requestAnimationFrame(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
       });
+      return () => cancelAnimationFrame(frame);
     }
   }, [open]);
 
   if (!open) return null;
 
   return (
-    <div className="search-bar">
+    <div className="search-bar" role="search">
       <span className="search-bar-icon"><Search size={14} /></span>
       <input
         ref={inputRef}
         className="search-bar-input"
         value={query}
         onChange={(e) => setQuery(paneId, e.target.value)}
-        placeholder="过滤文件名(子串,大小写不敏感)"
+        placeholder="搜索"
+        aria-label="筛选当前目录的文件名"
+        onBlur={e => {
+          if (!query && !e.currentTarget.parentElement?.contains(e.relatedTarget)) closeSearch(paneId);
+        }}
         spellCheck={false}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -53,22 +50,18 @@ export function SearchBar({ paneId }: { paneId: string }) {
               closeSearch(paneId);
             }
           } else if (e.key === 'Enter') {
-            // Enter:折叠(保留 query)
             e.preventDefault();
             inputRef.current?.blur();
           }
         }}
       />
-      {query && (
-        <button
-          className="search-bar-clear"
-          onClick={() => setQuery(paneId, '')}
-          title="清空"
-        >
-          <X size={12} />
-        </button>
-      )}
-      <span className="search-bar-hint">Esc 清空/关闭</span>
+      <button
+        className="search-bar-clear"
+        onClick={() => { clearSearch(paneId); }}
+        title="清空并关闭搜索" aria-label="清空并关闭搜索"
+      >
+        <X size={12} />
+      </button>
     </div>
   );
 }

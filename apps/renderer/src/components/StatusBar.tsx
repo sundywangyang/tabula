@@ -12,7 +12,7 @@ import { useFileStore } from '../stores/file-store';
 import { useLayoutStore } from '../stores/layout-store';
 import { ThemeToggle } from './ThemeToggle';
 import { TransferPanel } from './TransferPanel';
-import { Copy, Scissors, Search, LoaderCircle, Terminal, X } from 'lucide-react';
+import { Copy, Scissors, Search, LoaderCircle, X } from 'lucide-react';
 
 const SORT_LABELS: Record<SortField, string> = {
   name: '名称',
@@ -22,16 +22,16 @@ const SORT_LABELS: Record<SortField, string> = {
 };
 
 export function StatusBar({
+  inTrash,
   count,
-  version,
   selectedCount,
   sortBy,
   sortDir,
   paneCount,
   activePaneIndex,
 }: {
+  inTrash: boolean;
   count: number;
-  version: string;
   selectedCount: number;
   sortBy: SortField;
   sortDir: 'asc' | 'desc' | null;
@@ -50,7 +50,7 @@ export function StatusBar({
         <span className="status-item">
           {count} 项{selectedCount > 0 ? <strong className="status-selected"> · 已选 {selectedCount}</strong> : null}
         </span>
-        {searchQuery && (
+        {!inTrash && searchQuery && (
           <>
             <span className="status-divider">·</span>
             <span
@@ -96,26 +96,16 @@ export function StatusBar({
       </div>
       <div className="status-right">
         <TransferPanel />
-        <span className="status-item" title={`排序:${SORT_LABELS[sortBy]} ${sortDirText}`}>
-          排序: {SORT_LABELS[sortBy]} {sortDirText}
-        </span>
-        <span className="status-divider">·</span>
-        <span
-          className="status-item"
-          title={`active pane #${activePaneIndex} / ${paneCount} panes`}
-        >
-          窗格 {activePaneIndex} / {paneCount}
-        </span>
-        <span className="status-divider">·</span>
-        <button
-          className="status-icon-btn"
-          onClick={() => window.tabula.app.openDevTools()}
-          title="DevTools"
-        >
-          <Terminal size={12} />
-        </button>
-        <span className="status-divider">·</span>
-        {version && <span className="status-version" title={`Tabula ${version}`}>v{version}</span>}
+        {!inTrash && (
+          <span className="status-item" title={`排序:${SORT_LABELS[sortBy]} ${sortDirText}`}>
+            {SORT_LABELS[sortBy]} {sortDirText}
+          </span>
+        )}
+        {paneCount > 1 && (
+          <span className="status-item" title={`当前窗格 ${activePaneIndex}，共 ${paneCount} 个窗格`}>
+            窗格 {activePaneIndex} / {paneCount}
+          </span>
+        )}
         <ThemeToggle />
       </div>
     </div>

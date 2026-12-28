@@ -1,6 +1,67 @@
-/* Shared window surfaces and controls; feature styles only define their layout. */
-:where(.ui-overlay) { background: var(--scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-:where(.ui-surface) { background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-xl); }
-:where(.ui-menu) { background: var(--bg-translucent-elevated); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); padding: 5px; }
-:where(.ui-control-button) { min-height: 30px; border-radius: var(--radius-sm); background: var(--bg-elevated); border: 1px solid var(--border-strong); box-shadow: var(--shadow-sm); color: var(--fg-primary); font-size: 12px; transition: background var(--motion-fast), border-color var(--motion-fast); }
-:where(.ui-control-button):disabled { opacity: .45; }
+/* Shared material and interaction states for windows, popovers and alerts. */
+.ui-overlay {
+  background: var(--scrim);
+  backdrop-filter: blur(3px);
+}
+.ui-surface {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px var(--highlight), var(--shadow-xl);
+}
+body :is(.ui-menu, .context-menu, .submenu-panel, .toolbar-menu, .sidebar-ctxmenu, .tab-ctx-menu, .theme-dropdown, .detail-columns-menu, .transfer-panel) {
+  background: var(--menu-material);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px var(--highlight), var(--shadow-lg);
+  backdrop-filter: var(--blur-lg);
+}
+:is(.ui-menu, .context-menu, .submenu-panel, .sidebar-ctxmenu, .tab-ctx-menu) { padding: 5px; }
+body :is(.context-menu-item, .toolbar-menu-item, .sidebar-ctxmenu-item, .tab-ctx-item, .theme-option) {
+  border-radius: 6px;
+  font-size: 13px;
+}
+body :is(.context-menu-item, .toolbar-menu-item, .sidebar-ctxmenu-item, .tab-ctx-item, .theme-option):not(.disabled,:disabled):is(:hover,:focus-visible) {
+  background: var(--selection-bg);
+  color: var(--selection-fg);
+}
+:is(.context-menu-item, .toolbar-menu-item, .tab-ctx-item, .theme-option):is(:hover,:focus-visible):not(.disabled,:disabled) > span {
+  color: inherit;
+}
+.ui-control-button {
+  min-height: 29px;
+  min-width: 74px;
+  padding: 4px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--control-selected);
+  border: 1px solid transparent;
+  box-shadow: var(--control-shadow);
+  color: var(--fg-primary);
+  font-size: 13px;
+  transition: filter var(--motion-fast);
+}
+.ui-control-button:is(.primary, .input-dialog-btn-primary, .confirm-btn-primary, .batch-rename-btn-primary) {
+  background: linear-gradient(#ffffff19, transparent), var(--selection-bg);
+  color: var(--selection-fg);
+  border-color: transparent;
+}
+.ui-control-button:is(.confirm-btn-danger, .conflict-btn-danger) {
+  background: linear-gradient(#ffffff12, transparent), var(--danger);
+  color: var(--danger-contrast);
+}
+.ui-control-button:disabled { opacity: .5; cursor: default; }
+.ui-control-button:not(:disabled):hover { filter: brightness(.96); }
+.ui-control-button:not(:disabled):active { filter: brightness(.9); }
+.ui-surface :is(input:not([type=radio],[type=range],[type=checkbox],.gs-input,.cp-input),textarea,select):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-overlay > :is(.settings-panel,.input-dialog,.confirm-dialog,.new-tab-dialog) {
+    animation: sheet-in .16s ease-out;
+  }
+  @keyframes sheet-in {
+    from { transform: translateY(-5px) scale(.985); opacity: .2; }
+    to { transform: none; opacity: 1; }
+  }
+}

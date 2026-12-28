@@ -24,11 +24,13 @@ export const IpcChannels = {
   FS_DIRECTORY_CHANGED: 'fs:directory-changed',
   TRANSFER_START: 'transfer:start',
   TRANSFER_LIST: 'transfer:list',
+  TRANSFER_CONTROL: 'transfer:control',
   TRANSFER_CANCEL: 'transfer:cancel',
   TRANSFER_RETRY: 'transfer:retry',
   TRANSFER_UPDATE: 'transfer:update',
   FS_READ_FILE: 'fs:read-file',
   FS_READ_RTF: 'fs:read-rtf',
+  FS_CREATE_FILE: 'fs:create-file',
   FS_WRITE_FILE: 'fs:write-file',
   FS_GET_THUMBNAIL: 'fs:get-thumbnail',
   FS_DELETE: 'fs:delete',
@@ -47,6 +49,10 @@ export const IpcChannels = {
   FS_TRASH_LIST: 'fs:trash-list',
   FS_TRASH_RESTORE: 'fs:trash-restore',
   FS_TRASH_EMPTY: 'fs:trash-empty',
+  FS_PREVIEW_IMAGE: 'fs:preview-image',
+  FS_CANCEL_IMAGE: 'fs:cancel-image',
+  FS_PREVIEW_MERGE: 'fs:preview-merge',
+  FS_CANCEL_SEARCH: 'fs:cancel-search',
   FS_SEARCH: 'fs:search',
   FS_GET_DIR_SIZE: 'fs:get-dir-size',
   FS_CANCEL_DIR_SIZE: 'fs:cancel-dir-size',
@@ -85,6 +91,9 @@ export const IpcChannels = {
   PANES_LAYOUT_SET: 'panes:layout-set',
 
   // 窗口
+  WIN_EXTERNAL_READY: 'win:external-ready',
+  WIN_EXTERNAL_TAKE: 'win:external-take',
+  WIN_EXPLORER_MENU: 'win:explorer-menu',
   WIN_OPEN: 'win:open',
   WIN_OPEN_WITH_TAB: 'win:open-with-tab',   // P2 v2:拖出 tab 到新窗口
   WIN_GET_BOOT_PATH: 'win:get-boot-path',   // P2 v2:新窗口启动时询问初始路径
