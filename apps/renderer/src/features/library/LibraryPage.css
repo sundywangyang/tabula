@@ -2,8 +2,7 @@
 .library-bar { padding:8px 14px; min-height:42px; border-bottom:1px solid var(--border); flex-wrap:nowrap; }
 .library-bar strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .library-page { flex:1; width:100%; min-height:0; padding:18px; overflow:auto; font-size:13px; }
-.library-page h2 { font-size:16px; margin:12px 0; }
-.library-page p, .library-page small { color:var(--fg-secondary); font-size:12px; }
+.library-page small { color:var(--fg-secondary); font-size:12px; }
 .library-row { padding:7px 5px; border-bottom:1px solid var(--border); flex-wrap:nowrap; }
 .library-row:hover { background:var(--bg-hover); border-radius:7px; }
 .library-page button, .library-bar button, .library-actions input:not([type=checkbox]) { padding:5px 9px; font-size:12px; color:var(--fg-primary); background:var(--bg-overlay); border-radius:7px; border:1px solid var(--border); white-space:nowrap; }
@@ -15,6 +14,98 @@
 .library-file small { margin-top:3px; font-weight:400; }
 .library-results { display:flex; flex-direction:column; gap:10px; overflow-wrap:anywhere; }
 .library-result-list { flex:1; min-height:100px; overflow:auto; }
+
+.library-home {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  background: var(--bg-base);
+  padding: 12px 8px 20px;
+}
+.library-home section + section { margin-top: 16px; }
+.home-header, .home-header h2, .home-options, .home-options label, .home-row, .home-file {
+  display: flex;
+  align-items: center;
+}
+.home-header {
+  min-height: 35px;
+  padding: 4px 0;
+  margin: 0 8px 4px;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.home-header h2 { font-size: 14px; font-weight: 600; gap: 7px; }
+.home-header h2 svg, .home-action[aria-pressed="true"] { color: var(--sidebar-accent); }
+.home-header h2 span { font-size: 12px; font-weight: 500; color: var(--fg-tertiary); }
+.library-home p { padding: 10px 12px 10px 31px; color: var(--fg-secondary); font-size: 12px; }
+.home-options {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--fg-secondary);
+  font-size: 12px;
+}
+.home-options label { gap: 6px; cursor: pointer; }
+.home-options input {
+  appearance: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--border-strong);
+  border: none;
+  padding: 2px;
+  cursor: pointer;
+  transition: background var(--motion-fast);
+}
+.home-options input::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0003;
+  transition: transform var(--motion-fast);
+}
+.home-options input:checked { background: var(--accent); }
+.home-options input:checked::before { transform: translateX(12px); }
+.home-options button { padding: 4px 7px; border-radius: var(--radius-sm); }
+.home-options button:disabled { opacity: .45; }
+.home-row {
+  gap: 2px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius-sm);
+}
+.home-row:nth-child(even) { background: var(--bg-stripe); }
+.home-row:is(:hover, :focus-within) { background: var(--bg-hover); }
+.home-file {
+  flex: 1;
+  min-width: 0;
+  gap: 9px;
+  padding: 7px 0;
+  text-align: left;
+  border-radius: var(--radius-xs);
+}
+.home-file-info { min-width: 0; font-weight: 500; }
+.home-file-info > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Keep the immediate parent visible when a path is too long. */
+.home-file-info small { direction: rtl; margin-top: 2px; color: var(--fg-secondary); font-size: 12px; font-weight: 400; }
+.home-action {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--fg-tertiary);
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.home-action:hover, .home-options button:hover:enabled { color: var(--fg-primary); background: var(--bg-active); }
+@container pane (max-width: 260px) {
+  .home-row { flex-wrap: wrap; justify-content: end; padding-bottom: 3px; }
+  .home-file { flex-basis: 100%; padding-bottom: 2px; }
+  .library-home p { padding-left: 8px; }
+}
 
 .across-panel { margin:auto; width:min(510px,90vw); color:var(--fg-primary); padding:20px; font-size:13px; overflow-wrap:anywhere; border:1px solid var(--border); }
 .across-panel::backdrop { background:#0004; }

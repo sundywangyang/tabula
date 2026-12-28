@@ -1,15 +1,66 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Clock3, FolderSearch, Star, X } from 'lucide-react';
 import type { AppConfig } from '@tabula/bridge';
+import { FileGlyph } from '../../components/FileGlyph';
+import { Tooltip } from '../../components/Tooltip';
 import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
-import { basename } from '../../stores/file/paths';
+import { basename, parentPath, sameFilePath } from '../../stores/file/paths';
 import { setCachedTags, getCachedTags } from '../../stores/file/tag-cache';
+import { extOf } from '../preview/preview-formats';
 import { getResults, HOME, togglePin, useResultStats, type SavedResults } from './library';
 import './LibraryPage.css';
 
 async function openFile(path: string) {
   const error = await window.tabula.fs.openPath(path);
   if (error) useFileStore.getState().showToast(error, 'error');
+}
+
+function useLibraryStats(paneId: string, count: number, selected = 0) {
+  useEffect(() => {
+    useResultStats.setState({ [paneId]: { count, selected } });
+    return () => {
+      const stats = { ...useResultStats.getState() };
+      delete stats[paneId];
+      useResultStats.setState(stats, true);
+    };
+  }, [paneId, count, selected]);
+}
+
+function HomeFile({ paneId, path, pinned, onRemove }: {
+  paneId: string;
+  path: string;
+  pinned: boolean;
+  onRemove?: () => void;
+}) {
+  const name = basename(path);
+  const pinLabel = pinned ? '取消固定' : '固定到首页';
+  return (
+    <li className="home-row">
+      <button className="home-file" title={path} onClick={() => void openFile(path)}>
+        <FileGlyph ext={extOf(name)} size={32} />
+        <span className="home-file-info">
+          <span>{name}</span>
+          <small><bdi dir="ltr">{parentPath(path) || path}</bdi></small>
+        </span>
+      </button>
+      <Tooltip label="定位">
+        <button className="home-action" aria-label="定位" onClick={() => void useFileStore.getState().revealInPane(paneId, path)}>
+          <FolderSearch size={16} />
+        </button>
+      </Tooltip>
+      <Tooltip label={pinLabel}>
+        <button className="home-action" aria-label={pinLabel} aria-pressed={pinned} onClick={() => void togglePin(path)}>
+          <Star size={16} fill={pinned ? 'currentColor' : 'none'} />
+        </button>
+      </Tooltip>
+      {onRemove && (
+        <Tooltip label="移除记录">
+          <button className="home-action" aria-label="移除记录" onClick={onRemove}><X size={16} /></button>
+        </Tooltip>
+      )}
+    </li>
+  );
 }
 
 function Home({ paneId }: { paneId: string }) {
@@ -28,21 +79,39 @@ function Home({ paneId }: { paneId: string }) {
   };
   const pins = config.pinnedFiles ?? [];
   const recent = config.recentFiles ?? [];
-  const rows = (paths: string[], pinned: boolean) => paths.map(path =>
-    <div className="library-row" key={path} title={path}>
-      <button className="library-file" onClick={() => void openFile(path)}>{basename(path)}<small>{path}</small></button>
-      <button onClick={() => void useFileStore.getState().revealInPane(paneId, path)}>定位</button>
-      <button onClick={() => void togglePin(path)}>{pinned || pins.includes(path) ? '取消固定' : '固定到首页'}</button>
-      {!pinned && <button onClick={() => void save('recentFiles', recent.filter(item => item !== path))}>移除记录</button>}
-    </div>);
-  return <div className="library-page library-home">
-    <h2>收藏文件</h2>{pins.length ? rows(pins, true) : <p>右键文件，在“编辑”中选择“收藏文件”。</p>}
-    <div className="library-actions"><h2>最近文件</h2>
-      <label><input type="checkbox" checked={config.recordRecent !== false} onChange={e => void save('recordRecent', e.target.checked)} /> 记录最近打开的文件</label>
-      <button disabled={!recent.length} onClick={() => void save('recentFiles', [])}>清空记录</button>
+  useLibraryStats(paneId, pins.length + recent.length);
+  return (
+    <div className="library-home">
+      <section>
+        <header className="home-header">
+          <h2><Star size={16} />收藏文件<span>{pins.length}</span></h2>
+        </header>
+        {pins.length ? (
+          <ul>{pins.map(path => <HomeFile key={path} paneId={paneId} path={path} pinned />)}</ul>
+        ) : <p>右键点击文件，在“编辑”中选择“收藏文件”。</p>}
+      </section>
+      <section>
+        <header className="home-header">
+          <h2><Clock3 size={16} />最近文件<span>{recent.length}</span></h2>
+          <div className="home-options">
+            <label title="记录最近打开的文件">
+              <input type="checkbox" aria-label="记录最近打开的文件" checked={config.recordRecent !== false}
+                onChange={e => void save('recordRecent', e.target.checked)} />
+              记录最近文件
+            </label>
+            <button disabled={!recent.length} onClick={() => void save('recentFiles', [])}
+              title="仅清空记录，保留原文件">清空记录</button>
+          </div>
+        </header>
+        {recent.length ? (
+          <ul>{recent.map(path => (
+            <HomeFile key={path} paneId={paneId} path={path} pinned={pins.some(pin => sameFilePath(pin, path))}
+              onRemove={() => void save('recentFiles', recent.filter(item => item !== path))} />
+          ))}</ul>
+        ) : <p>暂无最近文件。移除或清空记录不会删除文件。</p>}
+      </section>
     </div>
-    {recent.length ? rows(recent, false) : <p>暂无最近文件。移除或清空记录不会删除文件。</p>}
-  </div>;
+  );
 }
 
 function Results({ page, paneId, collection }: { page: SavedResults; paneId: string; collection?: boolean }) {
@@ -50,14 +119,7 @@ function Results({ page, paneId, collection }: { page: SavedResults; paneId: str
   const files = useFileStore.getState();
   const ref = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState(page.selected);
-  useEffect(() => {
-    useResultStats.setState({ [paneId]: { count: search.results.length, selected: selection.size } });
-    return () => {
-      const stats = { ...useResultStats.getState() };
-      delete stats[paneId];
-      useResultStats.setState(stats, true);
-    };
-  }, [paneId, search.results.length, selection.size]);
+  useLibraryStats(paneId, search.results.length, selection.size);
   const [tag, setTag] = useState('');
   const [busy, setBusy] = useState(false);
   const rows = search.results.slice(search.page * search.pageSize, (search.page + 1) * search.pageSize);

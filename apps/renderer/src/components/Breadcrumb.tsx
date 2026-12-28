@@ -3,7 +3,7 @@
  * P3: 每个路径段作为拖放目标
  */
 import { useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
-import { ChevronRight, FolderOpen, HardDrive } from 'lucide-react';
+import { ChevronRight, FolderOpen, HardDrive, House } from 'lucide-react';
 import { FolderGlyph } from './FileGlyph';
 import { dragOverDirectory, dropIntoDirectory, leaveDirectory } from '../features/file-list/file-drag';
 import './Breadcrumb.css';
@@ -11,10 +11,12 @@ import { useFileStore } from '../stores/file-store';
 import type { BreadcrumbSegment } from '../stores/file-store';
 
 export function Breadcrumb({
+  home,
   segments,
   onNavigate,
   onOpenPicker,
 }: {
+  home?: boolean;
   segments: BreadcrumbSegment[];
   onNavigate: (path: string) => void;
   onOpenPicker: () => void;
@@ -55,16 +57,18 @@ export function Breadcrumb({
 
   return (
     <div className="breadcrumb">
-      <button className="breadcrumb-picker" onClick={onOpenPicker} title="打开文件夹 (Ctrl+O)">
+      <button className="breadcrumb-picker" onClick={onOpenPicker} title={home ? '打开文件夹…' : '打开文件夹 (Ctrl+O)'}>
         <FolderOpen size={14} strokeWidth={1.6} />
       </button>
       <div
         ref={pathRef}
         className="breadcrumb-path"
-        onDoubleClick={handlePathDoubleClick}
-        title="双击空白处复制当前路径"
+        onDoubleClick={home ? undefined : handlePathDoubleClick}
+        title={home ? undefined : '双击空白处复制当前路径'}
       >
-        {segments.length === 0 ? (
+        {home ? (
+          <span className="breadcrumb-segment" aria-current="page"><House size={14} />首页</span>
+        ) : segments.length === 0 ? (
           <span className="breadcrumb-empty">未选择目录</span>
         ) : (
           segments.map((seg, i) => {

@@ -65,12 +65,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.breadcrumb-segment-wrap:last-child .breadcrumb-segment {
+.breadcrumb-segment-wrap:last-child .breadcrumb-segment,
+.breadcrumb-segment[aria-current="page"] {
   color: var(--fg-primary);
   font-weight: 550;
 }
 
-.breadcrumb-segment:hover {
+button.breadcrumb-segment:hover {
   background: var(--bg-hover);
   color: var(--fg-primary);
 }

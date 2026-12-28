@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { LibraryPage } from '../library/LibraryPage';
+import { HOME } from '../library/library';
 import { locationKey, virtualPage } from '../../stores/file/locations';
 import { FolderGlyph } from '../../components/FileGlyph';
 import type { FsEntry, LayoutNode, Tab } from '@tabula/bridge';
@@ -66,6 +67,7 @@ export function PaneView({
   const activeTab: Tab | undefined = pane.tabs.find((t) => t.id === pane.activeTabId);
   const activeTabPath = activeTab?.path;
   const isTrash = isTrashPane(activeTabPath);
+  const isHome = activeTabPath === HOME;
   const library = virtualPage(activeTabPath);
   useEffect(() => {
     const path = paneData?.currentPath;
@@ -253,10 +255,15 @@ export function PaneView({
       onDragLeave={onContainerDragLeave}
       onDrop={onContainerDrop}
     >
-      {library ? <div className="library-bar"><strong>{activeTab?.title}</strong>
-        <button onClick={() => void useFileStore.getState().openGlobalSearch()}>搜索文件</button>
-        <button onClick={handleOpen}>打开文件夹…</button>
-      </div> : isTrash ? <TrashToolbar /> : <Toolbar paneId={paneId} />}
+      {isTrash ? <TrashToolbar /> : library && !isHome ? (
+        <div className="library-bar">
+          <strong>{activeTab?.title}</strong>
+          <button onClick={() => void useFileStore.getState().openGlobalSearch()}>搜索文件</button>
+          <button onClick={handleOpen}>打开文件夹…</button>
+        </div>
+      ) : (
+        <Toolbar key={isHome ? 'home' : 'folder'} paneId={paneId} home={isHome ? { openFolder: handleOpen } : undefined} />
+      )}
       <div
         className={`tab-bar-wrap ${tabDrag ? 'is-dragging' : ''}`}
         data-no-context-menu
@@ -295,9 +302,9 @@ export function PaneView({
         )}
       </div>
 
-      {!library && !isTrash && (
+      {(!library || isHome) && !isTrash && (
         <div className="pane-pathbar" data-no-context-menu onContextMenu={blockContextMenu}>
-          <Breadcrumb segments={breadcrumb} onNavigate={(p) => {
+          <Breadcrumb home={isHome} segments={breadcrumb} onNavigate={(p) => {
             if (activeTab) replaceTabPath(paneId, activeTab.id, p);
             else void loadDir(paneId, p);
           }} onOpenPicker={handleOpen} />

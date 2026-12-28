@@ -23,8 +23,9 @@ import {
   useRef,
   useEffect,
 } from 'react';
-import { Copy, Eye, Pin, Plus, Trash2, Undo2, X } from 'lucide-react';
+import { Copy, Eye, House, Pin, Plus, Trash2, Undo2, X } from 'lucide-react';
 import { FolderGlyph } from '../../components/FileGlyph';
+import { HOME } from '../library/library';
 import type { LayoutNode, Tab } from '@tabula/bridge';
 import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
@@ -369,7 +370,7 @@ export function TabBar({
             <div
               key={tab.id}
               className={className}
-              title={tab.path ?? tab.title}
+              title={tab.path === HOME ? '首页' : tab.path ?? tab.title}
               data-tab-index={index}
               data-pane-id={paneId}
               style={chipStyle}
@@ -384,9 +385,11 @@ export function TabBar({
               <span
                 className="tab-icon"
                 aria-hidden
-                data-kind={tab.pinned ? 'pinned' : tab.type === 'preview' ? 'preview' : 'folder'}
+                data-kind={tab.pinned ? 'pinned' : tab.type === 'preview' ? 'preview' : tab.path === HOME ? 'home' : 'folder'}
               >
-                {tab.pinned ? <Pin size={12} /> : tab.type === 'preview' ? <Eye size={12} /> : tab.path === 'trash:///' ? <Trash2 size={14} /> : <FolderGlyph size={16} />}
+                {tab.pinned ? <Pin size={12} /> : tab.type === 'preview' ? <Eye size={12} />
+                  : tab.path === HOME ? <House size={14} />
+                  : tab.path === 'trash:///' ? <Trash2 size={14} /> : <FolderGlyph size={16} />}
               </span>
               <span className="tab-title">{tab.title || '空'}</span>
               {tab.closable && (

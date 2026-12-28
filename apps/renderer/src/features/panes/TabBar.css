@@ -198,6 +198,11 @@
   height: 12px;
 }
 
+.tab-icon[data-kind="home"] svg {
+  width: 14px;
+  height: 14px;
+  color: var(--sidebar-accent);
+}
 
 .tab-close {
   display: inline-flex;
