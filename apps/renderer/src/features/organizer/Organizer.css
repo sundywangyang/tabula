@@ -1,4 +1,3 @@
-.organizer .pinned-rule { padding-left: 24px; }
 .daily-body { color:var(--fg-primary); font-size:13px; flex-direction:column; gap:12px; min-height:0; }
 .organizer-dialog { width:min(650px,92vw); max-height:84vh; overflow:auto; padding:18px; margin:auto; border:1px solid var(--border); }
 .organizer-dialog[open], .seven-view, .smart-results { display:flex; }

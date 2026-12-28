@@ -12,7 +12,7 @@
  */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ensureStartupDirectory } from './stores/startup-directory';
-import { AppSettings, TitleBar } from './components/TitleBar';
+import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { PathBar } from './components/PathBar';
 import { StatusBar } from './components/StatusBar';
@@ -208,7 +208,8 @@ export function App() {
   const activePath = activePaneData?.currentPath ?? '';
   const pane = findPaneInLayout(rootLayout, activePaneId);
   const resultsTab = useResultStats(stats => stats[activePaneId]);
-  const inTrash = pane?.type === 'pane' && pane.tabs.find(tab => tab.id === pane.activeTabId)?.path === 'trash:///';
+  const activeTabPath = pane?.type === 'pane' ? pane.tabs.find(tab => tab.id === pane.activeTabId)?.path : undefined;
+  const inTrash = activeTabPath === 'trash:///';
   const trashCount = useFileStore(s => s.trashItems.length);
   const trashSelectedCount = useFileStore(s => s.trashSelectedPaths.size);
 
@@ -434,8 +435,9 @@ export function App() {
         {sidebarVisible && (
           <div className="sidebar-container" style={{ width: sidebarWidth }}>
             {titleBar}
-            <Sidebar currentPath={inTrash ? 'trash:///' : activePath} onOpenPath={(p) => { void useLayoutStore.getState().pane.navigate(activePaneId, p); }} />
-            <AppSettings onOpen={() => setSettingsOpen(true)} />
+            <Sidebar currentPath={activeTabPath ?? activePath}
+              onOpenPath={(p) => { void useLayoutStore.getState().pane.navigate(activePaneId, p); }}
+              onSettingsOpen={() => setSettingsOpen(true)} />
             <div className="sidebar-resize" role="separator" aria-label="调整侧边栏宽度" aria-orientation="vertical" onPointerDown={resizeSidebar} />
           </div>
         )}

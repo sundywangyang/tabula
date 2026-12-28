@@ -501,7 +501,15 @@ export type SmartCollection = { id: string; name: string } & (
   | { kind: 'recent'; roots: string[]; extension: string; days: number }
 );
 export interface NamedWorkspace { id: string; name: string; snapshot: WindowSessionSnapshot }
+export type SidebarLocation = 'home' | 'desktop' | 'downloads' | 'documents' | 'pictures' | 'music' | 'videos';
+export type SidebarGroup = 'locations' | 'favorites' | 'drives' | 'organizer' | 'extensions' | 'history';
+export interface SidebarPreferences {
+  locations?: SidebarLocation[];
+  expanded?: Partial<Record<SidebarGroup, boolean>>;
+}
+
 export interface AppConfig {
+  sidebarPreferences?: SidebarPreferences;
   smartCollections?: SmartCollection[];
   namedWorkspaces?: NamedWorkspace[];
   pinyinJump?: boolean;

@@ -53,7 +53,12 @@ export function handleNativeCloseTabCommand(): void {
 export function handleShortcutKeyDown(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
   // Portal menus own navigation and Escape; never dispatch file commands behind them.
-  if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
+  if (event.target instanceof Element) {
+    if (event.target.closest('[role="menu"], .sidebar-popup')) return;
+    // Sidebar buttons handle native activation and favorite renaming locally.
+    if (event.target.closest('.sidebar button, .sidebar-footer button') &&
+        ['enter', 'space', 'f2', 'delete', 'backspace'].includes(normalizeKey(event.key))) return;
+  }
   // The open context menu owns Escape; let its handler close it without clearing selection.
   if (event.key === 'Escape' && document.querySelector('.context-menu')) return;
   if (isShortcutModalOpen()) return;

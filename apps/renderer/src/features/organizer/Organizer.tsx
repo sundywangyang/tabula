@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Columns2, Cloud, FolderSearch, Layers, Plus, Tag, X } from 'lucide-react';
+import { Columns2, Cloud, FolderSearch, Layers, Tag, X } from 'lucide-react';
 import type { NamedWorkspace, SmartCollection, SyncRoot } from '@tabula/bridge';
 import { makeFolderTab, useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
+import { SidebarSection } from '../../components/SidebarSection';
 import { CompareFolders } from './CompareFolders';
 import './Organizer.css';
 
@@ -12,7 +13,12 @@ const uid = () => crypto.randomUUID();
 const isFolder = (path?: string) => !!path && !/^(tabula|trash):/.test(path);
 function report(e: unknown) { useFileStore.getState().showToast(String(e), 'error'); }
 
-export function Organizer({ currentPath, onOpen }: { currentPath?: string; onOpen: (p: string)=>void }) {
+export function Organizer({ currentPath, onOpen, expanded, onExpandedChange }: {
+  currentPath?: string;
+  onOpen: (p: string) => void;
+  expanded?: boolean;
+  onExpandedChange: (value: boolean) => void;
+}) {
   const [section,setSection] = useState<Section>();
   const [rules,setRules] = useState<SmartCollection[]>([]);
   const [spaces,setSpaces] = useState<NamedWorkspace[]>([]);
@@ -43,19 +49,26 @@ export function Organizer({ currentPath, onOpen }: { currentPath?: string; onOpe
     const layout = useLayoutStore.getState();
     layout.pane.openTab(layout.activePaneId,makeFolderTab('tabula://collection/' + rule.id,rule.name));
   }
-  return <div className="sidebar-section organizer" aria-label="整理">
-    <div className="sidebar-header-row"><span className="sidebar-header">整理</span></div>
-    <button className="sidebar-item" onClick={()=>setSection('collections')}>
-      <span className="sidebar-icon"><FolderSearch size={14}/></span><span className="sidebar-name">智能文件夹</span><Plus size={13}/>
-    </button>
-    {rules.map(rule=><button className="sidebar-item pinned-rule" key={rule.id} title={rule.name} onClick={()=>open(rule)}>
-      <span className="sidebar-icon">{rule.kind==='tag'?<Tag size={13}/>:<FolderSearch size={13}/>}</span>
-      <span className="sidebar-name">{rule.name}</span>
-    </button>)}
-    {([['workspaces',Layers],['compare',Columns2],['storage',Cloud]] as const).map(([id,Icon])=>
-      <button key={id} className="sidebar-item" onClick={()=>setSection(id)}>
-        <span className="sidebar-icon"><Icon size={14}/></span><span className="sidebar-name">{titles[id]}</span>
-      </button>)}
+  const isExpanded = expanded ?? (rules.length > 0);
+  return <>
+    <SidebarSection title="整理工具" className="organizer" expanded={isExpanded} onToggle={() => onExpandedChange(!isExpanded)}>
+      <button className="sidebar-item" onClick={() => setSection('collections')}>
+        <span className="sidebar-icon"><FolderSearch size={16} /></span>
+        <span className="sidebar-name">智能文件夹</span>
+      </button>
+      {rules.map(rule => {
+        const active = currentPath === 'tabula://collection/' + rule.id;
+        return <button className={`sidebar-item pinned-rule${active ? ' active' : ''}`} key={rule.id}
+          aria-current={active ? 'page' : undefined} title={rule.name} onClick={() => open(rule)}>
+          <span className="sidebar-icon">{rule.kind === 'tag' ? <Tag size={16} /> : <FolderSearch size={16} />}</span>
+          <span className="sidebar-name">{rule.name}</span>
+        </button>;
+      })}
+      {([['workspaces',Layers],['compare',Columns2],['storage',Cloud]] as const).map(([id,Icon]) =>
+        <button key={id} className="sidebar-item" onClick={() => setSection(id)}>
+          <span className="sidebar-icon"><Icon size={16} /></span><span className="sidebar-name">{titles[id]}</span>
+        </button>)}
+    </SidebarSection>
     {section && <dialog ref={dialog} className="ui-surface organizer-dialog daily-body" aria-modal="true"
       aria-label={titles[section]} onCancel={close}>
       <header><button aria-label="关闭整理面板" onClick={close}><X size={14}/></button><strong>{titles[section]}</strong></header>
@@ -64,7 +77,7 @@ export function Organizer({ currentPath, onOpen }: { currentPath?: string; onOpe
       {section === 'compare' && <CompareFolders/>}
       {section === 'storage' && <Storage onOpen={p=>{close();onOpen(p);}}/>}
     </dialog>}
-  </div>;
+  </>;
 }
 
 function CollectionEditor({path,rules,save}: {path:string;rules:SmartCollection[];save:(next:SmartCollection[])=>Promise<void>}) {

@@ -141,6 +141,25 @@ describe('configured keyboard dispatch', () => {
     expect(useFileStore.getState().previewState).toBeNull();
   });
 
+  it.each(['Enter', ' ', 'Delete', 'F2', 'Backspace'])('leaves %s to the sidebar without changing the file selection', (key) => {
+    useKeymapStore.setState({ bindings: new Map([['file.delete', combo(key === ' ' ? 'space' : key)]]) });
+    target.className = 'sidebar';
+    const control = document.createElement('button');
+    target.append(control);
+    const local = vi.fn();
+    control.addEventListener('keydown', local);
+    expect(press(key, {}, control).defaultPrevented).toBe(false);
+    expect(local).toHaveBeenCalledOnce();
+    expect(useUiDialogsStore.getState().confirmDeleteOpen).toBe(false);
+    expect([...useFileStore.getState().panes.p.selectedPaths]).toEqual(['C:\\initial\\a.txt']);
+  });
+
+  it('lets the sidebar popup close on Escape without clearing file selections', () => {
+    target.className = 'sidebar-popup';
+    expect(press('Escape').defaultPrevented).toBe(false);
+    expect([...useFileStore.getState().panes.p.selectedPaths]).toEqual(['C:\\initial\\a.txt']);
+  });
+
   it('undo refreshes current directory data and reports failures', async () => {
     useKeymapStore.setState({ bindings: new Map([['file.undo', combo('z', { ctrl: true })]]) });
     mock.fs.undo.mockResolvedValueOnce({ ok: true, data: { id: '1', label: '复制', timestamp: 1 } });

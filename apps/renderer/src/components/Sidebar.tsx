@@ -1,465 +1,388 @@
-/**
- * 侧边栏 (P5 完整版)
- *
- * Sections:
- * - 快速访问:favorites(可点跳转,右键菜单:重命名/删除;顶部 + 按钮加当前目录)
- * - 历史:history(最近 50 条,可点跳转;右键可清除)
- * - 此电脑:drives(从 fs.listDrives 拉;可点跳到根)
- * - 当前:当前路径只读显示
- *
- * 拖放:P3 已支持 — favorites / drives / 当前 都作为 drop target。
- */
-import { type DragEvent as ReactDragEvent, useEffect, useState } from 'react';
-import { ChevronRight, CircleArrowDown, FileText, Film, Folder, HardDrive, History, House, Images, Monitor, Music2, Plus, Plug, RefreshCw, Star, Trash2, X } from 'lucide-react';
-import type { DriveInfo, TabulaAPI } from '@tabula/bridge';
-import { useFileStore } from '../stores/file-store';
+import { type DragEvent as ReactDragEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Check, CircleArrowDown, Ellipsis, FileText, Film, Folder, HardDrive, History, House, Images,
+  Monitor, Music2, Network, Pencil, Plug, Plus, RefreshCw, Settings, Star, Trash2, Usb, UserRound, X,
+} from 'lucide-react';
+import type { DriveInfo, SidebarGroup, SidebarLocation, SidebarPreferences, TabulaAPI } from '@tabula/bridge';
+import { makeFolderTab, useFileStore } from '../stores/file-store';
+import { sameFilePath } from '../stores/file/paths';
+import { virtualPage } from '../stores/file/locations';
 import { useFavoritesStore } from '../stores/favorites-store';
 import { useLayoutStore } from '../stores/layout-store';
-import { openHome } from '../features/library/library';
+import { HOME, openHome } from '../features/library/library';
 import { Organizer } from '../features/organizer/Organizer';
+import { SidebarSection, type SectionState } from './SidebarSection';
 import { SidebarTree } from './SidebarTree';
 import './Sidebar.css';
 
+type Places = Awaited<ReturnType<TabulaAPI['platform']['specialPaths']>>;
+const locations = [
+  ['home', '个人目录', UserRound], ['desktop', '桌面', Monitor], ['downloads', '下载', CircleArrowDown],
+  ['documents', '文档', FileText], ['pictures', '图片', Images], ['music', '音乐', Music2], ['videos', '影片', Film],
+] as const;
+const defaults: SidebarLocation[] = ['home', 'desktop', 'downloads', 'documents', 'pictures'];
+const TRASH = 'trash:///';
+
 function formatBytes(n: number): string {
-  if (!n || n <= 0) return '';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let v = n;
+  if (n <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${Number(n.toFixed(n < 10 ? 1 : 0))} ${units[i]}`;
 }
 
-type ContextMenuState =
-  | { kind: 'favorite'; path: string; x: number; y: number }
-  | { kind: 'history'; path: string; x: number; y: number }
-  | null;
+type Menu = { x: number; y: number } & (
+  | { kind: 'locations' }
+  | { kind: 'favorite'; path: string }
+  | { kind: 'history'; path: string }
+);
 
-export function Sidebar({
-  currentPath,
-  onOpenPath,
-}: {
+function SidebarMenu({ menu, onClose, children }: { menu: Menu; onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.style.left = Math.max(6, Math.min(menu.x, window.innerWidth - el.offsetWidth - 6)) + 'px';
+    el.style.top = Math.max(6, Math.min(menu.y, window.innerHeight - el.offsetHeight - 6)) + 'px';
+    const previous = document.activeElement;
+    el.querySelector('button')?.focus();
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || el.contains(event.target) || event.target.closest('.sidebar-edit')) return;
+      onClose();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      onClose();
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+    window.addEventListener('pointerdown', outside, true);
+    window.addEventListener('keydown', escape, true);
+    window.addEventListener('resize', onClose);
+    window.addEventListener('blur', onClose);
+    return () => {
+      window.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('resize', onClose);
+      window.removeEventListener('blur', onClose);
+    };
+  }, [menu, onClose]);
+
+  return createPortal(
+    <div className="sidebar-ctxmenu sidebar-popup" ref={ref} data-no-context-menu
+      role="group" aria-label={menu.kind === 'locations' ? '自定常用位置' : '侧栏操作'}
+      onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node) &&
+        !(event.relatedTarget as Element).closest?.('.sidebar-edit')) onClose(); }}>
+      {children}
+    </div>, document.body,
+  );
+}
+
+function FavoriteNameInput({ path, label, onFinish }: { path: string; label: string; onFinish: () => void }) {
+  const finished = useRef(false);
+  function finish(value: string) {
+    if (finished.current) return;
+    finished.current = true;
+    const name = value.trim();
+    if (name && name !== label) useFavoritesStore.getState().renameFavorite(path, name);
+    onFinish();
+  }
+  return (
+    <input className="sidebar-rename-input" autoFocus defaultValue={label}
+      aria-label="重命名快速访问项" onFocus={e => e.target.select()}
+      onBlur={e => finish(e.currentTarget.value)}
+      onKeyDown={e => {
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+        e.preventDefault();
+        finish(e.key === 'Enter' ? e.currentTarget.value : label);
+      }} />
+  );
+}
+
+function DriveLabel({ drive }: { drive: DriveInfo }) {
+  const { mount, label, totalBytes, freeBytes, type } = drive;
+  const root = mount.replace(/[\\/]+$/, '') || mount;
+  const name = label && !sameFilePath(label, mount) && label.toLowerCase() !== root.toLowerCase() ? label : '';
+  const Icon = type === 'network' ? Network : type === 'removable' ? Usb : HardDrive;
+  const used = totalBytes > 0 ? Math.max(0, Math.min(100, (1 - freeBytes / totalBytes) * 100)) : 0;
+  return <>
+    <span className="sidebar-icon"><Icon size={16} /></span>
+    <span className="sidebar-drive-info">
+      <span className="drive-line">
+        <span className="sidebar-name">{name || root}</span>
+        {name && <span className="drive-root">{root}</span>}
+        {totalBytes > 0 && <span className="sidebar-meta">{formatBytes(freeBytes)} 可用</span>}
+      </span>
+      {totalBytes > 0 && <span className={`drive-meter${used >= 90 ? ' low' : ''}`} aria-hidden="true">
+        <span style={{ width: used + '%' }} />
+      </span>}
+    </span>
+  </>;
+}
+
+export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
   currentPath: string;
   onOpenPath: (path: string) => void;
+  onSettingsOpen?: () => void;
 }) {
-  const dragState = useFileStore((s) => s.dragState);
-  const setDragTarget = useFileStore((s) => s.setDragTarget);
-  const endDrag = useFileStore((s) => s.endDrag);
-  const performBulk = useFileStore((s) => s.performBulk);
-  const showToast = useFileStore((s) => s.showToast);
-
-  const favorites = useFavoritesStore((s) => s.favorites);
-  const history = useFavoritesStore((s) => s.history);
-  const removeFavorite = useFavoritesStore((s) => s.removeFavorite);
-  const renameFavorite = useFavoritesStore((s) => s.renameFavorite);
-  const addFavorite = useFavoritesStore((s) => s.addFavorite);
-  const clearHistory = useFavoritesStore((s) => s.clearHistory);
-
-  const [drives, setDrives] = useState<DriveInfo[]>([]);
-  const [ctxMenu, setCtxMenu] = useState<ContextMenuState>(null);
-  const [renamingPath, setRenamingPath] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState<string>('');
-  const [historyCollapsed, setHistoryCollapsed] = useState(true);
-  const [drivesCollapsed, setDrivesCollapsed] = useState(false);
-  const [favoritesCollapsed, setFavoritesCollapsed] = useState(false);
-  const [specialPaths, setSpecialPaths] = useState<Awaited<ReturnType<TabulaAPI['platform']['specialPaths']>> | null>(null);
+  const dragState = useFileStore(s => s.dragState);
+  const setDragTarget = useFileStore(s => s.setDragTarget);
+  const favorites = useFavoritesStore(s => s.favorites);
+  const history = useFavoritesStore(s => s.history);
+  const [drives, setDrives] = useState<DriveInfo[]>();
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [places, setPlaces] = useState<Places>();
+  const [prefs, setPrefs] = useState<SidebarPreferences>({});
+  const [moreHistory, setMoreHistory] = useState(false);
+  const edited = useRef(false);
+  const selected = Array.isArray(prefs.locations) ? prefs.locations : defaults;
+  const realFolder = !!currentPath && currentPath !== TRASH && !virtualPage(currentPath);
+  const favorite = realFolder && favorites.find(f => sameFilePath(f.path, currentPath));
+  const dropTarget = dragState?.targetKind === 'sidebar' ? dragState.targetPath : undefined;
 
   useEffect(() => {
     let active = true;
-    if (typeof window.tabula.platform?.specialPaths === 'function') {
-      void window.tabula.platform.specialPaths().then(paths => { if (active) setSpecialPaths(paths); }).catch(console.warn);
-    }
-    return () => { active = false; };
-  }, []);
-
-  // 拉驱动器列表(组件挂载时一次 + 手动刷新按钮)
-  useEffect(() => {
-    let cancelled = false;
+    void window.tabula.config.get?.('sidebarPreferences').then(value => {
+      if (active && value && !edited.current) setPrefs(value);
+    }).catch(console.warn);
+    void window.tabula.platform?.specialPaths?.().then(value => {
+      if (active) setPlaces(value);
+    }).catch(console.warn);
+    let request = 0;
     const load = async () => {
+      const id = ++request;
       try {
         const list = await window.tabula.fs.listDrives();
-        if (!cancelled) setDrives(Array.isArray(list) ? list : []);
-      } catch (e) {
-        console.warn('[Sidebar] listDrives failed', e);
+        if (active && id === request) setDrives(Array.isArray(list) ? list : []);
+      } catch {
+        if (!active || id !== request) return;
+        setDrives(prev => prev ?? []);
+        useFileStore.getState().showToast('无法读取驱动器列表', 'warn');
       }
     };
     void load();
     window.addEventListener('tabula:refresh-drives', load);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('tabula:refresh-drives', load);
-    };
+    return () => { active = false; window.removeEventListener('tabula:refresh-drives', load); };
   }, []);
 
-  // 全局点击关闭右键菜单
-  useEffect(() => {
-    if (!ctxMenu) return;
-    const onDown = () => setCtxMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setCtxMenu(null);
-        setRenamingPath(null);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [ctxMenu]);
+  function update(patch: SidebarPreferences) {
+    edited.current = true;
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    void window.tabula.config.set('sidebarPreferences', next).catch(() =>
+      useFileStore.getState().showToast('侧栏偏好未能保存', 'warn'));
+  }
 
-  const handleItemDragOver = (
-    e: ReactDragEvent<HTMLElement>,
-    targetPath: string,
-  ) => {
-    if (!dragState || !targetPath) return;
+  function expand(id: SidebarGroup, value: boolean) {
+    update({ expanded: { ...prefs.expanded, [id]: value } });
+  }
+  function group(id: SidebarGroup, initial = true): SectionState {
+    const expanded = prefs.expanded?.[id] ?? initial;
+    return { expanded, onToggle: () => expand(id, !expanded) };
+  }
+
+  const handleDragOver = (event: ReactDragEvent<HTMLElement>, path: string) => {
+    if (!dragState || !path) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    setDragTarget(path, 'sidebar', 'move');
+  };
+  const leave = () => setDragTarget(null, null, dragState?.effect ?? 'move');
+  const drop = async (event: ReactDragEvent<HTMLElement>, path: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const { dragState: state, performBulk, endDrag } = useFileStore.getState();
+    try {
+      if (state && path) await performBulk(state.paths, path, 'move', state.sourcePaneId);
+    } finally { endDrag(); }
+  };
+  const target = (path: string) => ({
+    onDragOver: (e: ReactDragEvent<HTMLElement>) => handleDragOver(e, path),
+    onDragLeave: leave,
+    onDrop: (e: ReactDragEvent<HTMLElement>) => void drop(e, path),
+  });
+  const row = (active: boolean, path?: string) => ({
+    className: `sidebar-item${active ? ' active' : ''}${path && path === dropTarget ? ' drag-over' : ''}`,
+    'aria-current': active ? 'location' as const : undefined,
+  });
+
+  function context(e: React.MouseEvent, kind: 'favorite' | 'history', path: string) {
     e.preventDefault();
     e.stopPropagation();
-    const effect = 'move';
-    e.dataTransfer.dropEffect = effect;
-    setDragTarget(targetPath, 'sidebar', effect);
-  };
+    setMenu({ kind, path, x: e.clientX, y: e.clientY });
+  }
+  function addCurrent() {
+    if (!realFolder || favorite) return;
+    useFavoritesStore.getState().addFavorite(currentPath);
+    useFileStore.getState().showToast('已添加到快速访问', 'success', 1500);
+  }
+  function remove(path: string) {
+    useFavoritesStore.getState().removeFavorite(path);
+    useFileStore.getState().showToast('已从快速访问移除', 'info', 1500);
+  }
 
-  const handleItemDrop = async (
-    e: ReactDragEvent<HTMLElement>,
-    targetPath: string,
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const state = useFileStore.getState().dragState;
-    if (!state || !targetPath) {
-      endDrag();
-      return;
-    }
-    await performBulk(state.paths, targetPath, 'move', state.sourcePaneId);
-    endDrag();
-  };
+  const locationsGroup = group('locations');
+  const favoritesGroup = group('favorites');
+  const isFavoriteActive = favoritesGroup.expanded && !!favorite;
+  const historyGroup = group('history', false);
+  const recent = historyGroup.expanded
+    ? history.filter(h => h.path && !virtualPage(h.path) && h.path !== TRASH && !sameFilePath(h.path, currentPath))
+    : [];
+  const addTitle = !realFolder ? '请先打开文件夹' : favorite ? '已在快速访问中' : '收藏当前目录';
 
-  // 右键菜单:favorite
-  const openFavoriteCtx = (e: React.MouseEvent, path: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setCtxMenu({ kind: 'favorite', path, x: e.clientX, y: e.clientY });
-  };
-
-  const openHistoryCtx = (e: React.MouseEvent, path: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setCtxMenu({ kind: 'history', path, x: e.clientX, y: e.clientY });
-  };
-
-  const handleAddCurrent = () => {
-    if (!currentPath) {
-      showToast('当前未选择目录,无法收藏', 'warn', 2000);
-      return;
-    }
-    if (favorites.some((f) => f.path === currentPath)) {
-      showToast('已在收藏中', 'info', 1500);
-      return;
-    }
-    addFavorite(currentPath);
-    showToast(`已收藏: ${currentPath}`, 'success', 1800);
-  };
-
-  const commitRename = () => {
-    if (renamingPath && renameValue.trim()) {
-      renameFavorite(renamingPath, renameValue);
-    }
-    setRenamingPath(null);
-  };
-
-  return (
-    <aside className="sidebar">
-      <div className="sidebar-section" aria-label="常用位置">
-        <div className="sidebar-header-row"><span className="sidebar-header">常用位置</span></div>
-        <button className={`sidebar-item ${currentPath === 'tabula://home' ? 'active' : ''}`} onClick={() => openHome(useLayoutStore.getState().activePaneId)}>
-          <span className="sidebar-icon"><House size={14} /></span><span className="sidebar-name">首页</span>
+  return <>
+    <aside className="sidebar" aria-label="侧边栏" data-no-context-menu onScroll={closeMenu}>
+      <SidebarSection title="常用位置" {...locationsGroup} action={
+        <button className="sidebar-header-btn sidebar-edit" title="自定常用位置" aria-label="自定常用位置"
+          aria-expanded={menu?.kind === 'locations'} onClick={event => {
+            const box = event.currentTarget.getBoundingClientRect();
+            setMenu(menu?.kind === 'locations' ? null : { kind: 'locations', x: box.left, y: box.bottom + 4 });
+          }}>
+          <Ellipsis size={16} />
         </button>
-        {specialPaths && ([
-          ['个人目录', specialPaths.home, House], ['桌面', specialPaths.desktop, Monitor],
-          ['文档', specialPaths.documents, FileText], ['下载', specialPaths.downloads, CircleArrowDown],
-          ['图片', specialPaths.pictures, Images], ['音乐', specialPaths.music, Music2], ['影片', specialPaths.videos, Film],
-        ] as const).map(([label, path, Icon]) => path &&
-          <button key={label} className={`sidebar-item ${currentPath === path ? 'active' : ''} ${dragState?.targetKind === 'sidebar' && dragState.targetPath === path ? 'drag-over' : ''}`} title={path} onClick={() => onOpenPath(path)}
-            onDragOver={e => handleItemDragOver(e, path)} onDragLeave={() => setDragTarget(null, null, dragState?.effect ?? 'move')} onDrop={e => void handleItemDrop(e, path)}>
-            <span className="sidebar-icon"><Icon size={14} /></span><span className="sidebar-name">{label}</span>
-          </button>)}
-        <button className={`sidebar-item ${currentPath === 'trash:///' ? 'active' : ''}`} onClick={() => {
-          const layout = useLayoutStore.getState();
-          const path = 'trash:///';
-          layout.pane.openTab(layout.activePaneId, { id: `trash-${Date.now()}`, type: 'folder', path, title: '回收站', pinned: false, closable: true, history: [path], historyIndex: 0 });
-        }}><span className="sidebar-icon"><Trash2 size={14} /></span><span className="sidebar-name">回收站</span></button>
-      </div>
-      <Organizer currentPath={currentPath} onOpen={onOpenPath} />
-      {/* 快速访问 */}
-      <div className="sidebar-section">
-        <div className="sidebar-header-row">
-          <button
-            className="sidebar-collapse-btn"
-            onClick={() => setFavoritesCollapsed((v) => !v)}
-            title={favoritesCollapsed ? '展开快速访问' : '折叠快速访问'}
-            aria-expanded={!favoritesCollapsed}
-          >
-            <ChevronRight className={`sidebar-chevron ${favoritesCollapsed ? 'collapsed' : ''}`} size={14} />
-            <span className="sidebar-header">快速访问</span>
-          </button>
-          {!favoritesCollapsed && (
-            <button
-              className="sidebar-header-btn"
-              onClick={handleAddCurrent}
-              title={`收藏当前目录${currentPath ? `: ${currentPath}` : ''}`}
-            >
-              <Plus size={14} />
+      }>
+        <button {...row(currentPath === HOME)} onClick={() => openHome(useLayoutStore.getState().activePaneId)}>
+          <span className="sidebar-icon"><House size={16} /></span>
+          <span className="sidebar-name">首页</span>
+        </button>
+        {locations.map(([id, label, Icon]) => {
+          const path = places?.[id];
+          if (!path || !selected.includes(id)) return null;
+          return (
+            <button key={id} {...row(!isFavoriteActive && sameFilePath(currentPath, path), path)}
+              {...target(path)} title={path} onClick={() => onOpenPath(path)}>
+              <span className="sidebar-icon"><Icon size={16} /></span>
+              <span className="sidebar-name">{label}</span>
             </button>
-          )}
-        </div>
-        {!favoritesCollapsed && (favorites.length === 0 ? (
-          <button className="sidebar-item sidebar-add" onClick={handleAddCurrent} disabled={!currentPath}>
-            <span className="sidebar-icon"><Star size={16} /></span>收藏当前文件夹
+          );
+        })}
+      </SidebarSection>
+
+      <SidebarSection title="快速访问" {...favoritesGroup} action={favorites.length > 0 && (
+        <button className="sidebar-header-btn" onClick={addCurrent} disabled={!realFolder || !!favorite}
+          title={addTitle} aria-label={addTitle}><Plus size={15} /></button>
+      )}>
+        {!favorites.length && (
+          <button className="sidebar-item sidebar-add" onClick={addCurrent} disabled={!realFolder} title={addTitle}>
+            <span className="sidebar-icon"><Star size={16} /></span>
+            <span className="sidebar-name">收藏当前目录</span>
           </button>
-        ) : (
-          favorites.map((f) => {
-            const isOver =
-              dragState &&
-              dragState.targetKind === 'sidebar' &&
-              dragState.targetPath === f.path;
-            const isRenaming = renamingPath === f.path;
-            return (
-              <div
-                key={f.id}
-                className={`sidebar-item ${currentPath === f.path ? 'active' : ''} ${
-                  isOver ? 'drag-over' : ''
-                }`}
-                onClick={() => onOpenPath(f.path)}
-                onContextMenu={(e) => openFavoriteCtx(e, f.path)}
-                onDragOver={(e) => handleItemDragOver(e, f.path)}
-                onDragLeave={() => setDragTarget(null, null, dragState?.effect ?? 'move')}
-                onDrop={(e) => void handleItemDrop(e, f.path)}
-                title={f.path}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter') onOpenPath(f.path); }}
-              >
-                <span className="sidebar-icon"><Folder size={16} /></span>
-                {isRenaming ? (
-                  <input
-                    className="sidebar-rename-input"
-                    autoFocus
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)}
-                    onClick={(e) => e.stopPropagation()}
-                    onBlur={commitRename}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitRename();
-                      if (e.key === 'Escape') setRenamingPath(null);
-                    }}
-                  />
-                ) : (
-                  <span className="sidebar-name">{f.label}</span>
-                )}
-                <button
-                  className="sidebar-remove-btn"
-                  title={`移除 "${f.label}"`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    removeFavorite(f.path);
-                    showToast('已从收藏移除', 'info', 1500);
-                  }}
-                >
-                  <X size={12} />
-                </button>
-                <SidebarTree path={f.path} currentPath={currentPath} onOpenPath={onOpenPath} onDragOver={handleItemDragOver} onDrop={(event, path) => void handleItemDrop(event, path)} />
+        )}
+        {favorites.map(f => (
+          <SidebarTree key={f.id} path={f.path} currentPath={currentPath} onOpenPath={onOpenPath}
+            onDragOver={handleDragOver} onDrop={drop} onDragLeave={leave} dropTarget={dropTarget}
+            renderRow={toggle => (
+              <div {...row(!!favorite && favorite.id === f.id, f.path)} {...target(f.path)} title={f.path}
+                onContextMenu={e => context(e, 'favorite', f.path)}>
+                {toggle}
+                {renaming === f.path ? (
+                  <FavoriteNameInput path={f.path} label={f.label} onFinish={() => setRenaming(null)} />
+                ) : <>
+                  <button className="sidebar-row-button" title={`${f.label} · ${f.path}`} onClick={() => onOpenPath(f.path)}
+                    onKeyDown={e => {
+                      if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); setRenaming(f.path); }
+                    }}>
+                    <span className="sidebar-icon"><Folder size={16} /></span>
+                    <span className="sidebar-name">{f.label}</span>
+                  </button>
+                  <button className="sidebar-remove-btn" title={`从快速访问移除“${f.label}”`} aria-label={`移除${f.label}`}
+                    onClick={() => remove(f.path)}><X size={12} /></button>
+                </>}
               </div>
-            );
-          })
+            )} />
         ))}
-      </div>
+      </SidebarSection>
 
-      {/* 此电脑 / 驱动器 */}
-      <div className="sidebar-section">
-        <div className="sidebar-header-row">
-          <button
-            className="sidebar-collapse-btn"
-            onClick={() => setDrivesCollapsed((v) => !v)}
-            title={drivesCollapsed ? '展开此电脑' : '折叠此电脑'}
-            aria-expanded={!drivesCollapsed}
-          >
-            <ChevronRight className={`sidebar-chevron ${drivesCollapsed ? 'collapsed' : ''}`} size={14} />
-            <span className="sidebar-header">此电脑</span>
+      <SidebarSection title="此电脑" {...group('drives')} action={
+        <button className="sidebar-header-btn" title="刷新驱动器列表" aria-label="刷新驱动器列表"
+          onClick={() => window.dispatchEvent(new Event('tabula:refresh-drives'))}><RefreshCw size={13} /></button>
+      }>
+        {drives?.length === 0 && <div className="sidebar-empty">未检测到驱动器</div>}
+        {drives?.map(d => {
+          const attrs = row(!isFavoriteActive && sameFilePath(currentPath, d.mount), d.mount);
+          const capacity = d.totalBytes > 0 ? ` · ${formatBytes(d.freeBytes)} 可用，共 ${formatBytes(d.totalBytes)}` : '';
+          const title = `${d.label && !sameFilePath(d.label, d.mount) ? d.label + ' ' : ''}${d.mount}${capacity}`;
+          return <button key={d.mount} {...attrs} className={attrs.className + ' sidebar-drive'} {...target(d.mount)}
+            title={title} aria-label={title} onClick={() => onOpenPath(d.mount)}>
+            <DriveLabel drive={d} />
+          </button>;
+        })}
+      </SidebarSection>
+
+      <Organizer currentPath={currentPath} onOpen={onOpenPath}
+        expanded={prefs.expanded?.organizer} onExpandedChange={value => expand('organizer', value)} />
+      <ExtensionPanels {...group('extensions', false)} />
+      <SidebarSection title="最近访问" {...historyGroup} action={history.length > 0 && (
+        <button className="sidebar-header-btn" onClick={() => useFavoritesStore.getState().clearHistory()}
+          title="清空历史" aria-label="清空历史"><X size={14} /></button>
+      )}>
+        {!recent.length && <div className="sidebar-empty">暂无其他访问记录</div>}
+        {recent.slice(0, moreHistory ? 20 : 5).map(h => (
+          <button key={h.path} {...row(false, h.path)} {...target(h.path)} title={h.path}
+            onClick={() => onOpenPath(h.path)} onContextMenu={e => context(e, 'history', h.path)}>
+            <span className="sidebar-icon"><History size={16} /></span>
+            <span className="sidebar-name">{h.path.split(/[\\/]/).filter(Boolean).pop() || h.path}</span>
           </button>
-          {!drivesCollapsed && (
-            <button
-              className="sidebar-header-btn"
-              onClick={async () => {
-                try {
-                  const list = await window.tabula.fs.listDrives();
-                  setDrives(Array.isArray(list) ? list : []);
-                } catch (e) {
-                  console.warn('[Sidebar] refresh drives failed', e);
-                }
-              }}
-              title="刷新驱动器列表"
-            >
-              <RefreshCw size={13} />
-            </button>
-          )}
-        </div>
-        {!drivesCollapsed && (drives.length === 0 ? (
-          <div className="sidebar-empty">未检测到驱动器</div>
-        ) : (
-          drives.map((d) => {
-            const isOver =
-              dragState &&
-              dragState.targetKind === 'sidebar' &&
-              dragState.targetPath === d.mount;
-            const sizeText =
-              d.totalBytes > 0
-                ? `${formatBytes(d.freeBytes)} 可用 / ${formatBytes(d.totalBytes)}`
-                : '';
-            const mountName = d.mount.replace(/[\\/]+$/, '') || d.mount;
-            const labelDisplay = d.label && d.label.replace(/[\\/]+$/, '').toLowerCase() !== mountName.toLowerCase()
-              ? `${d.label} (${mountName})` : mountName;
-            return (
-              <button
-                key={d.mount}
-                className={`sidebar-item sidebar-drive ${currentPath === d.mount ? 'active' : ''} ${
-                  isOver ? 'drag-over' : ''
-                }`}
-                onClick={() => onOpenPath(d.mount)}
-                onDragOver={(e) => handleItemDragOver(e, d.mount)}
-                onDragLeave={() => setDragTarget(null, null, dragState?.effect ?? 'move')}
-                onDrop={(e) => void handleItemDrop(e, d.mount)}
-                title={`${d.mount}${sizeText ? ` · ${sizeText}` : ''}`}
-              >
-                <span className="sidebar-icon"><HardDrive size={13} /></span>
-                <span className="sidebar-drive-info">
-                  <span className="sidebar-name">{labelDisplay}</span>
-                  {d.totalBytes > 0 && <span className="drive-meter" aria-hidden="true">
-                    <span style={{ width: `${Math.max(0, Math.min(100, 100 * (1 - d.freeBytes / d.totalBytes)))}%` }} />
-                  </span>}
-                  {sizeText && <span className="sidebar-meta">{sizeText}</span>}
-                </span>
-              </button>
-            );
-          })
         ))}
-      </div>
-
-      {/* P6 v1:扩展面板 — 渲染扩展注册的面板入口 */}
-      <ExtensionPanels />
-
-      {/* 历史 */}
-      <div className="sidebar-section">
-        <div className="sidebar-header-row">
-          <button
-            className="sidebar-collapse-btn"
-            onClick={() => setHistoryCollapsed((v) => !v)}
-            title={historyCollapsed ? '展开历史' : '折叠历史'}
-            aria-expanded={!historyCollapsed}
-          >
-            <ChevronRight className={`sidebar-chevron ${historyCollapsed ? 'collapsed' : ''}`} size={14} />
-            <span className="sidebar-header">历史</span>
-          </button>
-          {!historyCollapsed && history.length > 0 && (
-            <button
-              className="sidebar-header-btn"
-              onClick={clearHistory}
-              title="清空历史"
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
-        {!historyCollapsed && (history.length === 0 ? (
-          <div className="sidebar-empty">暂无历史</div>
-        ) : (
-          history.slice(0, 20).map((h, idx) => {
-            const isOver =
-              dragState &&
-              dragState.targetKind === 'sidebar' &&
-              dragState.targetPath === h.path;
-            const segs = h.path.split(/[\\/]/).filter(Boolean);
-            const display = segs[segs.length - 1] || h.path;
-            return (
-              <button
-                key={`${h.path}-${idx}`}
-                className={`sidebar-item ${currentPath === h.path ? 'active' : ''} ${
-                  isOver ? 'drag-over' : ''
-                }`}
-                onClick={() => onOpenPath(h.path)}
-                onContextMenu={(e) => openHistoryCtx(e, h.path)}
-                onDragOver={(e) => handleItemDragOver(e, h.path)}
-                onDragLeave={() => setDragTarget(null, null, dragState?.effect ?? 'move')}
-                onDrop={(e) => void handleItemDrop(e, h.path)}
-                title={h.path}
-              >
-                <span className="sidebar-icon"><History size={14} /></span>
-                <span className="sidebar-name">{display}</span>
-              </button>
-            );
-          })
-        ))}
-      </div>
-
-      {/* 右键菜单(自定义渲染,不走浏览器默认) */}
-      {ctxMenu && (
-        <div
-          className="sidebar-ctxmenu"
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {ctxMenu.kind === 'favorite' && (
-            <>
-              <button
-                className="sidebar-ctxmenu-item"
-                onClick={() => {
-                  setRenamingPath(ctxMenu.path);
-                  const f = favorites.find((x) => x.path === ctxMenu.path);
-                  setRenameValue(f?.label ?? '');
-                  setCtxMenu(null);
-                }}
-              >
-                重命名
-              </button>
-              <button
-                className="sidebar-ctxmenu-item danger"
-                onClick={() => {
-                  removeFavorite(ctxMenu.path);
-                  showToast('已从收藏移除', 'info', 1500);
-                  setCtxMenu(null);
-                }}
-              >
-                删除
-              </button>
-            </>
-          )}
-          {ctxMenu.kind === 'history' && (
-            <button
-              className="sidebar-ctxmenu-item"
-              onClick={() => {
-                onOpenPath(ctxMenu.path);
-                setCtxMenu(null);
-              }}
-            >
-              打开
-            </button>
-          )}
-        </div>
-      )}
+        {recent.length > 5 && <button className="sidebar-item sidebar-more" aria-expanded={moreHistory}
+          onClick={() => setMoreHistory(v => !v)}>
+          <span className="sidebar-icon"><Ellipsis size={16} /></span>{moreHistory ? '收起记录' : '显示更多'}
+        </button>}
+      </SidebarSection>
     </aside>
-  );
+
+    <div className="sidebar-footer" data-no-context-menu>
+      <button {...row(currentPath === TRASH)} onClick={() => {
+        const layout = useLayoutStore.getState();
+        layout.pane.openTab(layout.activePaneId, makeFolderTab(TRASH, '回收站'));
+      }}>
+        <span className="sidebar-icon"><Trash2 size={16} /></span>
+        <span className="sidebar-name">回收站</span>
+      </button>
+      {onSettingsOpen && <button className="sidebar-settings" title="设置" aria-label="设置" onClick={onSettingsOpen}>
+        <Settings size={17} />
+      </button>}
+    </div>
+
+    {menu && <SidebarMenu menu={menu} onClose={closeMenu}>
+      {menu.kind === 'locations' && <>
+        <div className="sidebar-popup-title">显示在常用位置</div>
+        {locations.map(([id, label, Icon]) => {
+          const enabled = selected.includes(id);
+          return <button key={id} className="sidebar-ctxmenu-item" role="checkbox" aria-checked={enabled}
+            disabled={!places?.[id]} onClick={() => update({
+              locations: enabled ? selected.filter(item => item !== id) : [...selected, id],
+            })}>
+            <span className="sidebar-check">{enabled && <Check size={14} />}</span>
+            <Icon size={15} />{label}
+          </button>;
+        })}
+        <div className="sidebar-popup-divider" />
+        <button className="sidebar-ctxmenu-item" onClick={() => { update({ locations: defaults }); closeMenu(); }}>恢复默认位置</button>
+      </>}
+      {menu.kind === 'favorite' && <>
+        <button className="sidebar-ctxmenu-item" onClick={() => { setRenaming(menu.path); closeMenu(); }}>
+          <Pencil size={14} />重命名
+        </button>
+        <button className="sidebar-ctxmenu-item" onClick={() => { remove(menu.path); closeMenu(); }}>
+          <X size={14} />从快速访问移除
+        </button>
+      </>}
+      {menu.kind === 'history' && <button className="sidebar-ctxmenu-item" onClick={() => { onOpenPath(menu.path); closeMenu(); }}>
+        打开
+      </button>}
+    </SidebarMenu>}
+  </>;
 }
 
-/** P6 v1:扩展面板入口 — 渲染扩展注册到侧边栏的面板 */
-function ExtensionPanels() {
+function ExtensionPanels(props: SectionState) {
   const [panels, setPanels] = useState<
     Array<{ id: string; extensionId: string; title: string; icon?: string; location: string }>
   >([]);
-  const [extCollapsed, setExtCollapsed] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -476,46 +399,21 @@ function ExtensionPanels() {
   }, []);
 
   if (panels.length === 0) return null;
-
   return (
-    <div className="sidebar-section">
-      <div className="sidebar-header-row">
-        <button
-          className="sidebar-collapse-btn"
-          onClick={() => setExtCollapsed((v) => !v)}
-          title={extCollapsed ? '展开扩展' : '折叠扩展'}
-          aria-expanded={!extCollapsed}
-        >
-          <ChevronRight className={`sidebar-chevron ${extCollapsed ? 'collapsed' : ''}`} size={14} />
-          <span className="sidebar-header">扩展</span>
-        </button>
-      </div>
-      {!extCollapsed && panels.map((panel) => (
-        <button
-          key={panel.id}
-          className="sidebar-item"
+    <SidebarSection title="扩展" {...props}>
+      {panels.map(panel => (
+        <button key={panel.id} className="sidebar-item" title={`${panel.title} (${panel.extensionId})`}
           onClick={() => {
-            // P6: 点 panel 入口 = 触发同名命令 (panel.id == command id)
-            // ext-host 收到命令后,读当前 pane 路径、统计、推 panelData 给 renderer
-            const activePanePath = useFileStore.getState().panes[
-              useLayoutStore.getState().activePaneId ?? ''
-            ]?.currentPath ?? '';
-            void window.tabula.extensions
-              .invokeCommand(panel.id, { panePath: activePanePath })
-              .catch((err) => {
-                useFileStore.getState().showToast(
-                  `打开面板失败: ${String(err)}`,
-                  'error',
-                  3000,
-                );
-              });
-          }}
-          title={`${panel.title} (${panel.extensionId})`}
-        >
-          <span className="sidebar-icon">{panel.icon ?? <Plug size={13} />}</span>
+            const id = useLayoutStore.getState().activePaneId;
+            const panePath = useFileStore.getState().panes[id]?.currentPath ?? '';
+            void window.tabula.extensions.invokeCommand(panel.id, { panePath }).catch(err => {
+              useFileStore.getState().showToast(`打开面板失败，${String(err)}`, 'error', 3000);
+            });
+          }}>
+          <span className="sidebar-icon">{panel.icon ?? <Plug size={16} />}</span>
           <span className="sidebar-name">{panel.title}</span>
         </button>
       ))}
-    </div>
+    </SidebarSection>
   );
 }
