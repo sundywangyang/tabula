@@ -69,7 +69,7 @@ export function PaneView({
   const library = virtualPage(activeTabPath);
   useEffect(() => {
     const path = paneData?.currentPath;
-    if (!path || isTrash || virtualPage(path) || path !== activeTabPath || !window.tabula.fs.watchDirectory) return;
+    if (!path || paneData.loading || paneData.error || isTrash || virtualPage(path) || path !== activeTabPath || !window.tabula.fs.watchDirectory) return;
     const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let active = true;
     const off = window.tabula.fs.onDirectoryChanged((event) => {
@@ -84,10 +84,9 @@ export function PaneView({
       if (active && !result.ok) useFileStore.getState().showToast(`目录自动刷新不可用: ${result.error.message}；请手动刷新`, 'warn', 4000);
     }).catch((error) => { if (active) useFileStore.getState().showToast(`目录自动刷新不可用: ${String(error)}；请手动刷新`, 'warn', 4000); });
     return () => { active = false; off(); void window.tabula.fs.unwatchDirectory(paneId, token).catch(() => undefined); };
-  }, [paneId, paneData?.currentPath, activeTabPath, isTrash]);
+  }, [paneId, paneData?.currentPath, paneData?.loading, paneData?.error, activeTabPath, isTrash]);
   useEffect(() => {
     if (!activeTab) return;
-    if (!isFocused) return;
     if (!activeTabPath) return;
 
     const cur = useFileStore.getState().panes[paneId];

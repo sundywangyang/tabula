@@ -18,6 +18,7 @@ export const IpcChannels = {
   TOOLS_PROGRESS: 'tools:progress',
   // 文件系统
   FS_LIST_DIR: 'fs:list-dir',
+  FS_CANCEL_LIST: 'fs:cancel-list',
   FS_CHANGED: 'fs:changed',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',
   FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',

@@ -68,6 +68,8 @@ interface LayoutStore {
 
   // 生命周期
   hydrateFromConfig: () => Promise<void>;
+  snapshot: () => WindowSessionSnapshot;
+  restoreWorkspace: (data: WindowSessionSnapshot) => void;
   persistImmediate: () => Promise<void>;
   queuePersist: () => void;
   persistOnUnload: () => void;
@@ -378,6 +380,14 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
       }
     },
 
+    snapshot: makeSnapshot,
+    restoreWorkspace: data => {
+      const snapshot = structuredClone(data);
+      const files = useFileStore.getState();
+      for (const id of Object.keys(files.panes)) files.removePaneData(id);
+      files.setSessionSelections(snapshot.selections ?? {});
+      setState({ rootLayout: ensureSplitIds(snapshot.rootLayout), activePaneId: snapshot.activePaneId, closedTabs: [] });
+    },
     persistImmediate: async () => {
       if (persistTimer) {
         clearTimeout(persistTimer);
@@ -1040,6 +1050,7 @@ function removePaneFromTree(node: LayoutNode, paneId: string): LayoutNode {
 
 function basenameOf(p: string): string {
   if (!p) return '';
+  if (p.startsWith('tabula://collection/')) return '智能文件夹';
   if (p === 'tabula://home') return '首页';
   if (p.startsWith('tabula://results/')) return '搜索结果';
   const m = p.match(/[^\\/]+$/);

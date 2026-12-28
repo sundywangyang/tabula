@@ -1,3 +1,9 @@
+import { getAllTags } from '../store/tags-store';
+import { collectionFiles } from './collections';
+import { findSyncRoots } from './sync-roots';
+import { compareFolders, incrementalCopy } from './folder-compare';
+import { recycleDuplicates } from './duplicate-cleanup';
+import type { FileOperations } from '../fs/operations';
 import { FileScanner } from './scanner';
 import { NetworkService } from './network';
 import { createLink, linkInfo, retargetLink } from './links';
@@ -19,9 +25,25 @@ export class FileToolsService {
   readonly network = new NetworkService();
   private readonly handlers: ToolHandlers;
 
-  constructor(progress: (p: ToolProgress) => void) {
+  constructor(progress: (p: ToolProgress) => void, operations?: FileOperations, trash?: (path: string) => Promise<void>) {
     this.scanner = new FileScanner(progress);
     this.handlers = {
+      syncRoots: () => findSyncRoots(),
+      tagNames: () => [...new Set(Object.values(getAllTags()).flat())].sort(),
+      collection: rule => collectionFiles(rule, rule.kind === 'tag' ? getAllTags() : {}),
+      compare: req => compareFolders(req),
+      incrementalCopy: req => {
+        if (!operations) throw Error('复制服务不可用');
+        return incrementalCopy(req, operations);
+      },
+      recycleDuplicates: choices => {
+        if (!operations || !trash) throw Error('回收站不可用');
+        return operations.history.enqueue(async () => {
+          const result = await recycleDuplicates(choices, trash);
+          if (result.removed.length) recordActivity({ operation: '重复文件移到回收站', phase: 'do', paths: result.removed });
+          return result;
+        });
+      },
       contentSearch: request => this.scanner.search(request),
       duplicates: request => this.scanner.duplicates(request),
       cancel: request => this.scanner.cancel(request.jobId),

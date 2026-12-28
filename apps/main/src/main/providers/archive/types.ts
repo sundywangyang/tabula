@@ -21,7 +21,7 @@ export interface ArchiveProvider {
    * 同步列出归档内全部 entry(快速,用于侧边栏预览)。
    * 损坏 / 加密 / 不存在 → ok=false + ArchiveError。
    */
-  list(archivePath: string): Promise<Result<ArchiveInfo, ArchiveError>>;
+  list(archivePath: string, password?: string): Promise<Result<ArchiveInfo, ArchiveError>>;
 
   /**
    * 启动压缩任务。同步返回 jobId,实际工作在后台执行,

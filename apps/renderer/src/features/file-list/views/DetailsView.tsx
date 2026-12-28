@@ -169,6 +169,7 @@ const DetailsRow = memo(function DetailsRow({
     >
       <div className="col col-name">
         <FileThumb entry={entry} variant="row" />
+        {entry.cloudState && <span className="cloud-label">{entry.cloudState === 'online' ? '仅在线' : '本地'}</span>}
         {tags.length > 0 && (
           <span className="row-tags">
             {tags.map(tag => <span key={tag} className="row-tag-chip">{tag}</span>)}

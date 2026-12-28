@@ -155,7 +155,8 @@ export interface TabulaAPI {
 
   // 文件系统
   fs: {
-    listDir(path: string): Promise<Result<ListDirResult>>;
+    cancelList?(request: number): Promise<void>;
+    listDir(path: string, request?: number): Promise<Result<ListDirResult>>;
     readFileClipboard(): Promise<Result<NativeFileClipboard>>;
     writeFileClipboard(paths: string[], mode: 'copy' | 'cut'): Promise<Result<NativeFileClipboard>>;
     clearFileClipboard(sequence: number): Promise<Result<boolean>>;
@@ -296,7 +297,7 @@ export interface TabulaAPI {
     onExternalReady(listener: () => void): () => void;
     takeExternal(): Promise<string[]>;
     explorerMenu(enabled?: boolean): Promise<Result<boolean>>;
-    open(initialPath?: string): Promise<string>;
+    open(initialPath?: string, snapshot?: WindowSessionSnapshot): Promise<string>;
     /** P2 v2: 拖出 tab 到新窗口;新窗口启动后会自动打开 initialPath */
     openWithTab(req: OpenWithTabRequest): Promise<string>;
     /** P2 v2: 新窗口启动时调用,获取由 openWithTab 传入的初始路径 */
@@ -384,9 +385,9 @@ export interface TabulaAPI {
   archive: {
     /**
      * 列出归档内全部 entry(同步,无副作用)。
-     * 当前仅支持 zip 格式;zip 损坏 / 加密 / 不存在 → ok=false。
+     * 7z 可按需传入密码，错误通过 Result 返回。
      */
-    list(archivePath: string): Promise<Result<ArchiveInfo, ArchiveError>>;
+    list(archivePath: string, password?: string): Promise<Result<ArchiveInfo, ArchiveError>>;
     /**
      * 启动一个压缩任务。立即返回 jobId,实际工作在后台执行,
      * 通过 `onJobUpdate` 推送 `ArchiveProgress`,最终 phase = done。

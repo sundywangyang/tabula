@@ -4,13 +4,37 @@ export type FileTypeCategory = 'all' | 'image' | 'document' | 'code' | 'archive'
 export interface ScanRequest { root: string; jobId: string; includeHidden?: boolean; maxDepth?: number }
 export interface ContentHit { path: string; name: string; line: number; snippet: string }
 export interface ScanResult<T> { items: T[]; warnings: string[]; cancelled: boolean; truncated: boolean }
-export interface DuplicateGroup { hash: string; size: number; paths: string[] }
+export interface DuplicateGroup {
+  hash: string; size: number; paths: string[];
+  versions?: Record<string,string>;
+  linked?: string[];
+}
+export interface CleanupChoice { group: DuplicateGroup; remove: string[] }
+export interface CompareRequest {
+  left: string; right: string;
+  exclude: string[]; direction: 'left-to-right' | 'right-to-left';
+}
+export interface Difference {
+  relative: string;
+  status: 'left' | 'right' | 'left-newer' | 'right-newer' | 'different' | 'conflict';
+  directory: boolean;
+  copy: boolean;
+  bytes: number;
+}
+export interface Comparison { version: string; items: Difference[]; equal: number; ignored: number }
+export interface SyncRoot { name: string; path: string }
 export interface FileActivity { id: string; timestamp: number; operation: string; phase: 'do' | 'undo' | 'redo'; paths: string[]; destinations?: string[] }
 export interface LinkInfo { path: string; kind: 'symlink' | 'junction' | 'hardlink' | 'file' | 'directory'; target?: string; links: number; inode: string }
 export interface NetworkRequest { protocol: 'smb' | 'nfs'; server: string; share: string; drive?: string; username?: string; password?: string }
 export interface NetworkMount { path: string; remote: string; protocol: 'smb' | 'nfs' }
 export interface ToolProgress { jobId: string; scanned: number; matched: number; currentPath: string }
 export interface ToolMethods {
+  tagNames: { input: undefined; output: string[] };
+  collection: { input: import('./types').SmartCollection; output: ScanResult<import('./types').SearchHit> };
+  syncRoots: { input: undefined; output: SyncRoot[] };
+  compare: { input: CompareRequest; output: Comparison };
+  incrementalCopy: { input: CompareRequest & { version: string }; output: number };
+  recycleDuplicates: { input: CleanupChoice[]; output: { removed: string[]; failure?: string } };
   contentSearch: { input: ScanRequest & { query: string; caseSensitive?: boolean }; output: ScanResult<ContentHit> };
   duplicates: { input: ScanRequest; output: ScanResult<DuplicateGroup> };
   cancel: { input: { jobId: string }; output: void };

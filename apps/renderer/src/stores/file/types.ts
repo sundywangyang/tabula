@@ -279,6 +279,7 @@ export interface FileStore {
   removePaneData: (paneId: string) => void;
   clearPaneDirectory: (paneId: string) => void;
   /** Committed directory request ID. Failed or superseded loads return null. */
+  cancelLoading: (paneId: string) => void;
   loadDir: (paneId: string, path: string) => Promise<number | null>;
   refresh: (paneId: string, preserveSelection?: boolean) => Promise<void>;
 

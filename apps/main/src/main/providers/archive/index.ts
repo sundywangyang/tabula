@@ -10,7 +10,7 @@ class ArchiveRouter implements ArchiveProvider {
   private zip = new ZipArchiveProvider();
   private tar = new TarArchiveProvider();
   private rar = new RarArchiveProvider();
-  list(path: string) { return (/\.rar$/i.test(path) ? this.rar : isTarPath(path) ? this.tar : this.zip).list(path); }
+  list(path: string, password?: string) { if (/\.7z$/i.test(path)) return this.zip.list(path, password); return (/\.rar$/i.test(path) ? this.rar : isTarPath(path) ? this.tar : this.zip).list(path); }
   compress(request: import('@tabula/bridge').CompressRequest) { return (isTarPath(request.destination) ? this.tar : this.zip).compress(request); }
   extract(request: import('@tabula/bridge').ExtractRequest) { return (/\.rar$/i.test(request.archive) ? this.rar : isTarPath(request.archive) ? this.tar : this.zip).extract(request); }
   async getJob(id: string) { for (const provider of [this.rar, this.tar, this.zip]) { const result = await provider.getJob(id); if (result.ok) return result; } return { ok: false as const, error: { code: 'JOB_NOT_FOUND' as const, message: '找不到任务' } }; }

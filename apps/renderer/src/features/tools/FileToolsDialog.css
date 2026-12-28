@@ -1,3 +1,6 @@
+.duplicate-review { display:grid; gap:10px; min-width:0; }
+.duplicate-item { display:flex; gap:10px; align-items:center; width:100%; font-size:12px; }
+.duplicate-item span { flex:1; min-width:0; }
 .file-tools-overlay { position: fixed; inset: 0; z-index: 6000;  display: grid; place-items: center; padding: 24px; }
 .file-tools-panel { width: min(840px, 95vw); max-height: 90vh; overflow: auto;    color: var(--fg-primary); padding: 22px; display: flex; flex-direction: column; gap: 12px;  }
 .file-tools-panel header, .file-tools-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

@@ -1,3 +1,4 @@
+import { checkParents, readSeven } from './seven';
 /**
  * ZipArchiveProvider — 基于 fflate 的 ZIP 归档实现。
  *
@@ -140,7 +141,11 @@ export class ZipArchiveProvider implements ArchiveProvider {
 
   // =============== 公共 API ===============
 
-  async list(archivePath: string): Promise<Result<ArchiveInfo, ArchiveError>> {
+  async list(archivePath: string, password?: string): Promise<Result<ArchiveInfo, ArchiveError>> {
+    if (/\.7z$/i.test(archivePath)) {
+      const result = await readSeven(archivePath, password);
+      return result.ok ? { ok: true, data: result.data.info } : result;
+    }
     let buffer: Uint8Array;
     try {
       const buf = await fs.readFile(archivePath);
@@ -486,6 +491,27 @@ export class ZipArchiveProvider implements ArchiveProvider {
   }
 
   private async runExtract(job: ArchiveJobInternal, req: ExtractRequest): Promise<void> {
+    if (job.cancelled) return this.broadcast(job, 'cancelled');
+    if (/\.7z$/i.test(req.archive)) {
+      this.broadcast(job, 'reading');
+      const decoded = await readSeven(req.archive, req.password, req.selectedEntries ?? [], job);
+      if (job.cancelled) return this.broadcast(job, 'cancelled');
+      if (!decoded.ok) return this.broadcastError(job, decoded.error);
+      const dest = resolve(req.destination);
+      const entries = decoded.data.info.entries.map(e => ({
+        name: e.path, target: resolve(dest, e.path), isDirectory: e.isDirectory,
+      }));
+      const checked = new Set<string>();
+      for (const entry of entries) {
+        if (!containsPath(dest, entry.target)) return this.broadcastError(job, err('ARCHIVE_INVALID', '无效的解压路径'));
+        if (!checked.has(dirname(entry.target))) {
+          try { await checkParents(entry.target); }
+          catch (e) { return this.broadcastError(job, mapIoError(e, entry.target)); }
+          checked.add(dirname(entry.target));
+        }
+      }
+      return this.writeExtracted(job, { ...req, overwrite: false }, entries, Object.fromEntries(decoded.data.data ?? []));
+    }
     let buffer: Uint8Array;
     try {
       buffer = await fs.readFile(req.archive);
@@ -529,7 +555,12 @@ export class ZipArchiveProvider implements ArchiveProvider {
     }
     if (job.cancelled || !unzipped) return this.broadcast(job, 'cancelled');
     if (invalid) return this.broadcastError(job, invalid);
+    return this.writeExtracted(job, req, entries, unzipped);
+  }
 
+  private async writeExtracted(job: ArchiveJobInternal, req: ExtractRequest,
+    entries: Array<{ name: string; target: string; isDirectory: boolean }>, unzipped: Record<string, Uint8Array>) {
+    const dest = resolve(req.destination);
     job.total = entries.length;
     this.broadcast(job, 'extracting');
     const overwrite = req.overwrite ?? false;

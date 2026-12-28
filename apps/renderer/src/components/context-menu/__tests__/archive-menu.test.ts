@@ -21,7 +21,15 @@ it.each(['archive.rar', 'archive.7z', 'archive.zip', 'archive.tar.gz'])('offers 
   const items = menu(`C:\\folder\\${name}`);
   items.find(item => item.label === '使用其他应用打开…')!.action!();
   expect(window.tabula.fs.openWithDialog).toHaveBeenCalledWith(`C:\\folder\\${name}`);
-  if (name.endsWith('.7z')) expect(items.some(item => item.label === '解压到此处')).toBe(false);
+});
+it('routes built-in 7z extraction to the selected archive and current directory', () => {
+  const startExtract = vi.fn();
+  useFileStore.setState({ startExtract });
+  const path = 'C:\\folder\\中文 资料.7z';
+  const items = menu(path);
+  expect(items.filter(item => item.label === '解压到此处')).toHaveLength(1);
+  items.find(item => item.label === '解压到此处')!.action!();
+  expect(startExtract).toHaveBeenCalledWith(path, 'C:\\folder', 'p');
 });
 
 it('shows detected software and opens the selected archive with that application', () => {

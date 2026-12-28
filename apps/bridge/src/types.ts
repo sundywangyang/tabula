@@ -13,6 +13,7 @@ export interface ImagePreview {
 }
 
 export interface FsEntry {
+  cloudState?: 'online' | 'local';
   isHidden?: boolean;
   isSystem?: boolean;
   customIcon?: string;
@@ -495,7 +496,14 @@ export interface FolderViewSettings {
   visibleColumns?: Partial<Record<'size' | 'mtime' | 'type', boolean>>;
 }
 
+export type SmartCollection = { id: string; name: string } & (
+  | { kind: 'tag'; tag: string }
+  | { kind: 'recent'; roots: string[]; extension: string; days: number }
+);
+export interface NamedWorkspace { id: string; name: string; snapshot: WindowSessionSnapshot }
 export interface AppConfig {
+  smartCollections?: SmartCollection[];
+  namedWorkspaces?: NamedWorkspace[];
   pinyinJump?: boolean;
   recentFiles?: string[];
   pinnedFiles?: string[];
@@ -801,10 +809,11 @@ export interface ArchiveApplication { id: string; name: string }
 export type ArchiveApplicationOpenResult = { method: 'application' | 'system-chooser' };
 
 /** 当前支持的归档格式 (v1: 仅 zip) */
-export type ArchiveFormat = 'zip' | 'tar' | 'tgz';
+export type ArchiveFormat = 'zip' | 'tar' | 'tgz' | '7z';
 
 /** 归档中的一个 entry */
 export interface ArchiveEntry {
+  encrypted?: boolean;
   /** entry 在归档内的路径(用 / 分隔) */
   path: string;
   /** 原始字节数(目录为 0) */
@@ -842,6 +851,7 @@ export interface CompressRequest {
 
 /** `archive:extract` 的入参 */
 export interface ExtractRequest {
+  password?: string;
   /** 归档文件绝对路径 */
   archive: string;
   /** 解压目标目录(必须已存在或可创建) */

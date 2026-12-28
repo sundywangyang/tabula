@@ -1,3 +1,4 @@
+import { Cloud } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import { FolderGlyph, FileGlyph } from '../../../components/FileGlyph';
@@ -31,6 +32,11 @@ function ImageThumb({ entry, variant }: ThumbProps) {
 }
 
 export const FileThumb = memo(function FileThumb({ entry, variant }: ThumbProps) {
+  if (entry.cloudState === 'online') {
+    return <span className={variant === 'grid' ? 'grid-icon' : 'row-icon'} title="仅在线，打开时下载" aria-label="仅在线">
+      <Cloud size={variant === 'grid' ? 38 : 16} color="var(--accent)"/>
+    </span>;
+  }
   if (entry.isDirectory && entry.customIcon) {
     return <img className={variant === 'grid' ? 'grid-icon-thumb' : 'row-icon-thumb'}
       src={entry.customIcon} alt="自定义文件夹图标" draggable={false} />;

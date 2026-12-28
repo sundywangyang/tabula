@@ -54,6 +54,8 @@
 
 ## 三、按工作场景选配的六项增强
 
+> **后续验证**　12–17 已实现，见 [P2 逐项验收、环境边界与完整回归](./daily-p2-acceptance-2026-12-28.md)。下表保留实施前的调研记录和原始验收标准。
+
 | 顺序 | 建议与已有基础 | 最低验收 |
 | --- | --- | --- |
 | 12 | **标签检索和智能文件夹**。已有[文件标签](../../apps/renderer/src/components/context-menu/menu-items.ts#L318)和[保存搜索条件](../../apps/renderer/src/features/search/GlobalSearch.tsx#L161)。参考 [Files 标签检索](https://files.community/docs/features/tags) 和 [Finder 智能文件夹](https://support.apple.com/zh-cn/guide/mac-help/mchlp2804/27/mac/27)。 | 侧栏固定“待审核”标签，跨目录列出所有匹配文件。可保存“近 7 天的 PNG”，重新打开自动刷新。删除虚拟集合不会删除源文件。 |

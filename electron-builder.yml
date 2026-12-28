@@ -15,6 +15,11 @@ files:
 
 # 把生成好的多尺寸 icon 资源打进 release 包 (resources/ 与 out/ 平级)
 extraResources:
+  - from: 'build-assets/seven-worker.cjs'
+    to: 'seven/seven-worker.cjs'
+  - from: 'apps/main/node_modules/7z-wasm'
+    to: 'seven'
+    filter: ['7zz.umd.js', '7zz.wasm', 'License.txt', 'unRarLicense.txt']
   - from: 'build-assets/icon/Tabula.icns'
     to: 'resources/Tabula.icns'
   - from: 'build-assets/icon/Tabula.ico'

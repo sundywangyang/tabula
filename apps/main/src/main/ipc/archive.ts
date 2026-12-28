@@ -5,8 +5,8 @@ import { archiveManager } from '../archive/archive-manager';
 
 export function registerArchiveHandlers() {
   // =================== Archive (压缩 / 解压) ===================
-  ipcMain.handle(IpcChannels.ARCHIVE_LIST, async (_e, archivePath: string) => {
-    return archiveManager.list(archivePath);
+  ipcMain.handle(IpcChannels.ARCHIVE_LIST, async (_e, archivePath: string, password?: string) => {
+    return archiveManager.list(archivePath, password);
   });
   ipcMain.handle(IpcChannels.ARCHIVE_COMPRESS, async (_e, req: CompressRequest) => {
     return archiveManager.compress(req);

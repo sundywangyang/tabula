@@ -37,18 +37,22 @@ function ok<T>(data: T): Result<T> {
 // Keep the number of native stat requests bounded even in very large folders.
 const DIRECTORY_STAT_CONCURRENCY = 32;
 
-export async function listDir(path: string): Promise<Result<ListDirResult>> {
+export async function listDir(path: string, signal?: AbortSignal): Promise<Result<ListDirResult>> {
   try {
     const entries = await fs.readdir(path, { withFileTypes: true });
+    signal?.throwIfAborted();
     const attributes = await directoryFlags(path);
+    signal?.throwIfAborted();
     const items = new Array<FsEntry>(entries.length);
     let next = 0;
     const readEntries = async () => {
       while (next < entries.length) {
+        signal?.throwIfAborted();
         const index = next++;
         const dirent = entries[index];
         const full = join(path, dirent.name);
-        const stats = await fs.stat(full).catch(() => null);
+        const attrs = attributes.get(dirent.name);
+        const stats = attrs?.cloudState === 'online' ? null : await fs.stat(full).catch(() => null);
         const ext = dirent.isDirectory() ? '' : extname(dirent.name).toLowerCase();
         if (!stats) {
           items[index] = {
@@ -58,8 +62,8 @@ export async function listDir(path: string): Promise<Result<ListDirResult>> {
             isDirectory: dirent.isDirectory(),
             isFile: dirent.isFile(),
             isSymlink: dirent.isSymbolicLink(),
-            size: 0,
-            mtime: 0,
+            size: attrs?.size ?? 0,
+            mtime: attrs?.mtime ?? 0,
             atime: 0,
             ctime: 0,
             birthtime: 0,

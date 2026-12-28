@@ -401,7 +401,7 @@ export function buildMenuItems(args: {
         },
       });
       for (const format of ['tar', 'tgz'] as const) archiveSubmenu.push({ label: `压缩为 ${format.toUpperCase()}…`, icon: menuIcon(Archive), action: () => { void useFileStore.getState().startCompress([...selectedPaths], paneId, format); hideGlobalMenu(); } });
-      const archivePath = targetEntry && !targetEntry.isDirectory && /\.(zipx?|rar|tar|tgz|tar\.gz)$/i.test(targetEntry.path) ? targetEntry.path : null;
+      const archivePath = targetEntry && !targetEntry.isDirectory && /\.(zipx?|7z|rar|tar|tgz|tar\.gz)$/i.test(targetEntry.path) ? targetEntry.path : null;
       if (archivePath) {
         archiveSubmenu.push({
           label: '解压到…',

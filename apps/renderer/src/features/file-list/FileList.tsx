@@ -561,6 +561,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       <div className="file-list-error">
         <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
         <div className="error-message">{error}</div>
+        <button className="retry-directory" onClick={() => void useFileStore.getState().loadDir(paneId, currentPath)}>重新连接</button>
       </div>
     );
   }
@@ -570,6 +571,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       <div className="file-list-loading">
         <div className="loading-spinner" />
         <div>加载中…</div>
+        <button className="retry-directory" onClick={() => useFileStore.getState().cancelLoading(paneId)}>取消加载</button>
       </div>
     );
   }

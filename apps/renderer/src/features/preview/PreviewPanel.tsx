@@ -35,6 +35,7 @@ import {
   mimeFromExt,
 } from './preview-formats';
 import type { PreviewKind } from './preview-formats';
+import { SevenView } from './views/SevenView';
 import { ImageView } from './views/ImageView';
 import { MediaView } from './views/MediaView';
 import { XlsxView, PptxView, DocxView } from './views/OfficeViews';
@@ -123,7 +124,7 @@ export function PreviewPanel() {
 
     const run = async () => {
       try {
-        if (initialKind === 'image' && typeof window.tabula.fs.previewImage === 'function') {
+        if (ext.toLowerCase() === '.7z' || (initialKind === 'image' && typeof window.tabula.fs.previewImage === 'function')) {
           setPreviewData({ text: '' });
           return;
         }
@@ -245,6 +246,7 @@ export function PreviewPanel() {
         closePreview();
         return;
       }
+      if (e.target instanceof HTMLInputElement) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         e.stopPropagation();
@@ -386,6 +388,7 @@ export function PreviewPanel() {
               {kind === 'font' && preview.blobUrl && (
                 <FontView url={preview.blobUrl} name={entry.name} />
               )}
+              {kind === 'archive' && entry.ext.toLowerCase() === '.7z' && <SevenView key={entry.path} path={entry.path} />}
               {kind === 'archive' && preview.blobUrl && (
                 <ArchiveView url={preview.blobUrl} name={entry.name} ext={entry.ext} />
               )}

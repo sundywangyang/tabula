@@ -1,3 +1,4 @@
+import { create } from 'zustand';
 import type { LayoutNode, Tab } from '@tabula/bridge';
 import type { GlobalSearchState } from '../../stores/file/types';
 import { sameFilePath } from '../../stores/file/paths';
@@ -5,6 +6,7 @@ import { useFileStore, makeFolderTab } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 
 export const HOME = 'tabula://home';
+export const useResultStats = create<Record<string, { count: number; selected: number }>>(()=>({}));
 export interface SavedResults {
   search: GlobalSearchState;
   top: number;

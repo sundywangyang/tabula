@@ -16,6 +16,7 @@ import { useFileStore } from '../stores/file-store';
 import { useFavoritesStore } from '../stores/favorites-store';
 import { useLayoutStore } from '../stores/layout-store';
 import { openHome } from '../features/library/library';
+import { Organizer } from '../features/organizer/Organizer';
 import { SidebarTree } from './SidebarTree';
 import './Sidebar.css';
 
@@ -192,6 +193,7 @@ export function Sidebar({
           layout.pane.openTab(layout.activePaneId, { id: `trash-${Date.now()}`, type: 'folder', path, title: '回收站', pinned: false, closable: true, history: [path], historyIndex: 0 });
         }}><span className="sidebar-icon"><Trash2 size={14} /></span><span className="sidebar-name">回收站</span></button>
       </div>
+      <Organizer currentPath={currentPath} onOpen={onOpenPath} />
       {/* 快速访问 */}
       <div className="sidebar-section">
         <div className="sidebar-header-row">

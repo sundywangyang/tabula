@@ -116,7 +116,7 @@ export function ArchiveView({ url, name, ext }: { url: string; name: string; ext
         <div className="error-message">压缩包解析失败: {error}</div>
         <div className="preview-error-meta">
           {ext === '.rar' && <span>暂不支持预览此格式，可尝试通过右键菜单解压或使用其他应用打开</span>}
-          {ext === '.7z' && <span>暂不支持预览或解压此格式，可通过右键菜单使用其他应用打开</span>}
+
         </div>
       </div>
     );

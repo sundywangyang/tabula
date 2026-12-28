@@ -44,8 +44,8 @@ class ArchiveManager {
     this.unsubProvider = null;
   }
 
-  list(archivePath: string): Promise<Result<ArchiveInfo, ArchiveError>> {
-    return this.provider.list(archivePath);
+  list(archivePath: string, password?: string): Promise<Result<ArchiveInfo, ArchiveError>> {
+    return this.provider.list(archivePath, password);
   }
 
   compress(req: CompressRequest): Promise<Result<{ jobId: string }, ArchiveError>> {

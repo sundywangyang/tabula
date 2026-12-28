@@ -107,7 +107,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.TRANSFER_CANCEL, (_event, id: string) => transfers.cancel(id));
   ipcMain.handle(IpcChannels.TRANSFER_CONTROL, (_event, id, action) => transfers.control(id, action));
   ipcMain.handle(IpcChannels.TRANSFER_RETRY, (_event, id: string) => transfers.retry(id));
-  registerFileToolsHandlers(ctx);
+  registerFileToolsHandlers(ctx, fileOperations);
 
   // Finish queued mutations and remove history backups on normal exit. Failed recovery backups remain intact.
   app.once('will-quit', (event) => {
@@ -148,11 +148,21 @@ export function registerIpcHandlers(ctx: IpcContext) {
   }));
 
   // =================== FS ===================
-  ipcMain.handle(IpcChannels.FS_LIST_DIR, async (_e, p: string) => {
-    const result = await fsService.listDir(p);
+  const listings = new WeakMap<Electron.WebContents, Map<number,AbortController>>();
+  ipcMain.handle(IpcChannels.FS_CANCEL_LIST, ({ sender }, id: number) => { listings.get(sender)?.get(id)?.abort(); });
+  ipcMain.handle(IpcChannels.FS_LIST_DIR, async ({ sender }, p: string, id?: number) => {
+    const pending = listings.get(sender) ?? new Map<number,AbortController>();
+    const controller = new AbortController();
+    if (id !== undefined) {
+      listings.set(sender, pending);
+      pending.set(id, controller);
+    }
+    const result = await fsService.listDir(p, controller.signal).finally(() => {
+      if (id !== undefined && pending.get(id) === controller) pending.delete(id);
+    });
     if (!result.ok) return result;
     const { entries } = result.data;
-    const folders = entries.filter(entry => entry.isDirectory);
+    const folders = entries.filter(entry => entry.isDirectory && entry.cloudState !== 'online');
     if (folders.length) {
       const icons = folderIcons(folders.map(entry => entry.path));
       for (const folder of folders) {
@@ -384,8 +394,9 @@ export function registerIpcHandlers(ctx: IpcContext) {
     };
     return explorerMenu(process.execPath, enabled);
   });
-  ipcMain.handle(IpcChannels.WIN_OPEN, (_e, initialPath?: string) => {
+  ipcMain.handle(IpcChannels.WIN_OPEN, (_e, initialPath?: string, snapshot?: WindowSessionSnapshot) => {
     const win = ctx.windowManager.createMainWindow({ initialPath });
+    if (snapshot) saveWindowSession(win.webContents, snapshot);
     return win.id.toString();
   });
   // P2 v2: 拖出 tab 到新窗口

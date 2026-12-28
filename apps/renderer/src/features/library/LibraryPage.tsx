@@ -4,7 +4,7 @@ import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { basename } from '../../stores/file/paths';
 import { setCachedTags, getCachedTags } from '../../stores/file/tag-cache';
-import { getResults, HOME, togglePin, type SavedResults } from './library';
+import { getResults, HOME, togglePin, useResultStats, type SavedResults } from './library';
 import './LibraryPage.css';
 
 async function openFile(path: string) {
@@ -45,11 +45,19 @@ function Home({ paneId }: { paneId: string }) {
   </div>;
 }
 
-function Results({ page, paneId }: { page: SavedResults; paneId: string }) {
+function Results({ page, paneId, collection }: { page: SavedResults; paneId: string; collection?: boolean }) {
   const { search } = page;
   const files = useFileStore.getState();
   const ref = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState(page.selected);
+  useEffect(() => {
+    useResultStats.setState({ [paneId]: { count: search.results.length, selected: selection.size } });
+    return () => {
+      const stats = { ...useResultStats.getState() };
+      delete stats[paneId];
+      useResultStats.setState(stats, true);
+    };
+  }, [paneId, search.results.length, selection.size]);
   const [tag, setTag] = useState('');
   const [busy, setBusy] = useState(false);
   const rows = search.results.slice(search.page * search.pageSize, (search.page + 1) * search.pageSize);
@@ -78,7 +86,7 @@ function Results({ page, paneId }: { page: SavedResults; paneId: string }) {
   }
   return <div className="library-page library-results">
     <strong>{search.query || '按条件搜索'} · {search.results.length} 项{search.truncated && ' · 范围受限'}</strong>
-    <small>{(search.roots ?? [search.rootPath]).join(' · ')} · {search.indexed ? '本地索引' : search.allDepths ? '所有子目录' : '深度 5'} · {fileType}
+    <small>{(search.roots ?? [search.rootPath]).join(' · ')}{!collection && <> · {search.indexed ? '本地索引' : search.allDepths ? '所有子目录' : '深度 5'} · {fileType}</>}
       {Object.entries(search.criteria ?? {}).filter(([,v]) => v !== undefined).map(([k,v]) =>
         ' · ' + ({minSize:'最小字节', maxSize:'最大字节', modifiedAfter:'修改自', modifiedBefore:'修改至'}[k] ?? k) + ' ' +
         (k.startsWith('modified') ? new Date(v!).toLocaleDateString() : v))}
@@ -108,7 +116,44 @@ function Results({ page, paneId }: { page: SavedResults; paneId: string }) {
   </div>;
 }
 
+function Collection({ paneId, id }: { paneId: string; id: string }) {
+  const [page, setPage] = useState<SavedResults>();
+  const [status, setStatus] = useState('正在读取…');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setStatus('正在读取…');
+    setPage(undefined);
+    async function load() {
+      const rules = await window.tabula.config.get('smartCollections');
+      const rule = rules?.find(r=>r.id===id);
+      if (!active) return;
+      if (!rule) { setStatus('集合已移除，源文件保留在原位置。'); return; }
+      const result = await window.tabula.tools.run('collection', rule);
+      if (!active) return;
+      if (!result.ok) { setStatus(result.error.message); return; }
+      const hits = result.data.items.map(item=>({...item, driveRoot: item.root ?? ''}));
+      const roots = rule.kind === 'tag' ? ['标签 · ' + rule.tag] : rule.roots;
+      const search = { ...useFileStore.getState().globalSearch, results: hits, entries: hits,
+        query: rule.name, roots, rootPath: roots[0], indexed: false, fileType: 'all' as const,
+        allDepths: true, criteria: undefined, truncated: result.data.warnings.length > 0, page: 0 };
+      setPage({ search, top: 0, selected: new Set() });
+      setStatus(result.data.warnings.length ? '跳过 ' + result.data.warnings.length + ' 个不可用位置' :
+        rule.kind === 'tag' ? '全部标记文件' : '近 ' + rule.days + ' 天 · .' + rule.extension);
+    }
+    void load().catch(e=>{ if (active) setStatus(String(e)); });
+    const refresh = () => setRevision(n=>n+1);
+    window.addEventListener('tabula-collections',refresh);
+    return () => {active=false; window.removeEventListener('tabula-collections',refresh);};
+  },[revision,id]);
+  return <div className="smart-results">
+    <div className="library-bar"><strong>{status}</strong><button onClick={()=>setRevision(n=>n+1)}>刷新集合</button></div>
+    {page && <Results key={revision} page={page} paneId={paneId} collection/>}
+  </div>;
+}
+
 export function LibraryPage({ paneId, path }: { paneId: string; path: string }) {
+  if (path.startsWith('tabula://collection/')) return <Collection paneId={paneId} id={path.slice('tabula://collection/'.length)} />;
   const page = getResults(path);
   if (path === HOME) return <Home paneId={paneId} />;
   return page ? <Results paneId={paneId} page={page}/> : <div className="library-page">此搜索属于之前的窗口会话，请重新搜索。</div>;

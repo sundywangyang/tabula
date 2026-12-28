@@ -1,6 +1,7 @@
-import { promises as fs, createReadStream } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { fileIdentity, readDigest } from './folder-compare';
+import { directoryFlags } from '../fs/attributes';
 import type { ScanRequest, ScanResult, ContentHit, DuplicateGroup, ToolProgress } from '@tabula/bridge';
 
 import { extractText } from './text-extraction';
@@ -20,13 +21,14 @@ export class FileScanner {
     const walk = async (root: string, depth: number): Promise<void> => {
       if (controller.signal.aborted || result.truncated) return;
       if (depth > Math.min(request.maxDepth ?? 64, 256)) { result.warnings.push(`达到深度上限: ${root}`); return; }
-      let entries;
-      try { entries = await fs.readdir(root, { withFileTypes: true }); }
+      let entries, flags;
+      try { entries = await fs.readdir(root, { withFileTypes: true }); flags = await directoryFlags(root); }
       catch (e) { result.warnings.push(`${root}: ${(e as Error).message}`); return; }
       for (const entry of entries) {
         if (controller.signal.aborted || result.truncated) break;
         if ((!request.includeHidden && entry.name.startsWith('.')) || entry.isSymbolicLink()) continue;
         const path = join(root, entry.name);
+        if (flags.get(entry.name)?.cloudState === 'online') { result.warnings.push('跳过仅在线项：' + path); continue; }
         if (++count > 100000 || result.items.length >= 5000) { result.truncated = true; break; }
         if (entry.isDirectory()) await walk(path, depth + 1);
         else if (entry.isFile()) {
@@ -67,18 +69,24 @@ export class FileScanner {
         if (controller.signal.aborted) break;
         if (paths.length < 2) continue;
         const hashes = new Map<string, string[]>();
+        const versions = new Map<string, string>();
+        const linked = new Set<string>();
         for (const path of paths) {
           if (controller.signal.aborted) break;
           try {
-            const before = await fs.stat(path); const hash = createHash('sha256');
-            for await (const chunk of createReadStream(path, { signal: controller.signal })) hash.update(chunk);
-            const after = await fs.stat(path);
-            if (before.size !== size || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error('文件扫描期间发生变化');
-            const digest = hash.digest('hex'); const group = hashes.get(digest) ?? []; group.push(path); hashes.set(digest, group);
+            const before = await fs.lstat(path);
+            if (before.size !== size) throw new Error('文件扫描期间发生变化');
+            const digest = await readDigest(path, before, controller.signal);
+            versions.set(path, fileIdentity(before));
+            if (before.nlink > 1) linked.add(path);
+            const group = hashes.get(digest) ?? []; group.push(path); hashes.set(digest, group);
           } catch (e) { if (!controller.signal.aborted) result.warnings.push(`${path}: ${(e as Error).message}`); }
           this.progress({ jobId: request.jobId, scanned: ++count, matched: result.items.length, currentPath: path });
         }
-        for (const [hash, duplicates] of hashes) if (duplicates.length > 1) result.items.push({ hash, size, paths: duplicates });
+        for (const [hash, duplicates] of hashes) if (duplicates.length > 1) result.items.push({
+          hash, size, paths: duplicates, linked: duplicates.filter(path=>linked.has(path)),
+          versions: Object.fromEntries(duplicates.map(path=>[path,versions.get(path)!])),
+        });
       }
       result.cancelled = controller.signal.aborted;
       return result;

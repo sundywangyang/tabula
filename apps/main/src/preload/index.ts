@@ -161,7 +161,8 @@ const api: TabulaAPI = {
   },
 
   fs: {
-    listDir: (p) => ipcRenderer.invoke(IpcChannels.FS_LIST_DIR, p),
+    listDir: (p, request) => ipcRenderer.invoke(IpcChannels.FS_LIST_DIR, p, request),
+    cancelList: request => ipcRenderer.invoke(IpcChannels.FS_CANCEL_LIST, request),
     readFileClipboard: () => ipcRenderer.invoke(IpcChannels.FS_READ_FILE_CLIPBOARD),
     writeFileClipboard: (paths, mode) => ipcRenderer.invoke(IpcChannels.FS_WRITE_FILE_CLIPBOARD, paths, mode),
     clearFileClipboard: (sequence) => ipcRenderer.invoke(IpcChannels.FS_CLEAR_FILE_CLIPBOARD, sequence),
@@ -267,7 +268,7 @@ const api: TabulaAPI = {
     },
     takeExternal: () => ipcRenderer.invoke(IpcChannels.WIN_EXTERNAL_TAKE),
     explorerMenu: enabled => ipcRenderer.invoke(IpcChannels.WIN_EXPLORER_MENU, enabled),
-    open: (initialPath) => ipcRenderer.invoke(IpcChannels.WIN_OPEN, initialPath),
+    open: (initialPath, snapshot) => ipcRenderer.invoke(IpcChannels.WIN_OPEN, initialPath, snapshot),
     openWithTab: (req) => ipcRenderer.invoke(IpcChannels.WIN_OPEN_WITH_TAB, req),
     getBootPath: () => ipcRenderer.invoke(IpcChannels.WIN_GET_BOOT_PATH),
     getSession: () => ipcRenderer.invoke(IpcChannels.WIN_SESSION_GET),
@@ -329,8 +330,8 @@ const api: TabulaAPI = {
 
   // 归档 (压缩 / 解压)
   archive: {
-    list: (archivePath: string) =>
-      ipcRenderer.invoke(IpcChannels.ARCHIVE_LIST, archivePath),
+    list: (archivePath: string, password?: string) =>
+      ipcRenderer.invoke(IpcChannels.ARCHIVE_LIST, archivePath, password),
     compress: (req: CompressRequest) =>
       ipcRenderer.invoke(IpcChannels.ARCHIVE_COMPRESS, req),
     extract: (req: ExtractRequest) =>

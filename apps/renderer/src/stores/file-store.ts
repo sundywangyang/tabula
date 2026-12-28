@@ -113,6 +113,11 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     if (get().clipboard === cb) set({ clipboard: null });
   };
   const directoryRequests = new Map<string, number>();
+  const abortListing = (paneId: string) => {
+    const request = directoryRequests.get(paneId);
+    if (request !== undefined && get().panes[paneId]?.loading) void window.tabula.fs.cancelList?.(request).catch(() => {});
+    directoryRequests.delete(paneId);
+  };
   const folderViewRevisions = new Map<string, number>();
   const saveFolderView = (paneId: string, patch: FolderViewSettings) => {
     const path = get().panes[paneId]?.currentPath;
@@ -285,7 +290,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     removePaneData: (paneId) => {
-      directoryRequests.delete(paneId);
+      abortListing(paneId);
       set((s) => {
         if (!(paneId in s.panes)) return s;
         const next = { ...s.panes };
@@ -295,7 +300,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     clearPaneDirectory: (paneId) => {
-      directoryRequests.delete(paneId);
+      abortListing(paneId);
       set((s) => {
         const data = s.panes[paneId];
         if (!data) return s;
@@ -304,7 +309,13 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     // ============ 目录 ============
+    cancelLoading: paneId => {
+      if (!get().panes[paneId]?.loading) return;
+      abortListing(paneId);
+      set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId], loading: false, error: '已取消连接' } } }));
+    },
     loadDir: async (paneId, path) => {
+      abortListing(paneId);
       const active = findPaneInLayout(useLayoutStore.getState().rootLayout, paneId);
       const location = locationKey(active?.type === 'pane' && active.activeTabId || paneId, path);
       const previous = get().panes[paneId];
@@ -362,7 +373,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }));
       let result;
       try {
-        result = await window.tabula.fs.listDir(path);
+        const fs = window.tabula.fs;
+        result = await (fs.cancelList ? fs.listDir(path, request) : fs.listDir(path));
       } catch (error) {
         result = { ok: false as const, error: { message: String(error) } };
       }

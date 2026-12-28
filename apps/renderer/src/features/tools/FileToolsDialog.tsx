@@ -4,6 +4,7 @@ import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { useUiDialogsStore } from '../../stores/ui-dialogs-store';
 import { useModal } from '../../components/use-modal';
+import { DuplicateReview } from './DuplicateReview';
 import { X } from 'lucide-react';
 import './FileToolsDialog.css';
 
@@ -74,8 +75,8 @@ export function FileToolsDialog({ dialog, onClose }: { dialog: Dialog; onClose: 
         {progress && busy && <p role="status">已扫描 {progress.scanned} 项 · 已匹配 {progress.matched} 项</p>}
         <div className="file-tools-results">
           {hits.map((hit, i) => <article key={`${hit.path}:${i}`}><button onClick={() => void reveal(hit.path)}>{hit.name} · 第 {hit.line} 行</button><small>{hit.path}</small><pre>{hit.snippet}</pre></article>)}
-          {groups.map(group => <article key={group.hash}><strong>{group.paths.length} 个相同文件 · {formatSize(group.size)}</strong><small>SHA-256: {group.hash}</small>{group.paths.map(file => <div key={file}><button onClick={() => void reveal(file)}>定位</button> {file}</div>)}</article>)}
-        </div>
+          {groups.length>0 && <DuplicateReview groups={groups} reveal={reveal} formatSize={formatSize}/>}
+      </div>
       </>}
       {dialog.mode === 'history' && <><button onClick={() => void refreshHistory()}>刷新时间线</button><p>记录本应用中的新建、编辑、复制、移动、重命名、删除及撤销/重做；保留最近 5000 条。可输入具体文件路径查看其记录。</p><div className="file-tools-results">{history.length ? history.map(event => <article key={event.id}><time>{new Date(event.timestamp).toLocaleString()}</time><strong>{event.operation} · {{ do: '执行', undo: '撤销', redo: '重做' }[event.phase]}</strong>{event.paths.map((file, i) => <small key={file}>{file}{event.destinations?.[i] ? ` → ${event.destinations[i]}` : ''}</small>)}</article>) : <p>当前路径暂无操作记录。</p>}</div></>}
       {dialog.mode === 'network' && <>

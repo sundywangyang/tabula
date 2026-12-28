@@ -17,7 +17,7 @@ import { Sidebar } from './components/Sidebar';
 import { PathBar } from './components/PathBar';
 import { StatusBar } from './components/StatusBar';
 import { ToastHost } from './components/Toast';
-import { getResults } from './features/library/library';
+import { useResultStats } from './features/library/library';
 import { listenExternal } from './external-open';
 import { AcrossPanes } from './components/AcrossPanes';
 import { DeletionReport } from './components/DeletionReport';
@@ -207,7 +207,7 @@ export function App() {
   const activePaneData = useFileStore((s) => s.panes[activePaneId]);
   const activePath = activePaneData?.currentPath ?? '';
   const pane = findPaneInLayout(rootLayout, activePaneId);
-  const resultsTab = getResults(activePath);
+  const resultsTab = useResultStats(stats => stats[activePaneId]);
   const inTrash = pane?.type === 'pane' && pane.tabs.find(tab => tab.id === pane.activeTabId)?.path === 'trash:///';
   const trashCount = useFileStore(s => s.trashItems.length);
   const trashSelectedCount = useFileStore(s => s.trashSelectedPaths.size);
@@ -449,8 +449,8 @@ export function App() {
           <PathBar />
           <StatusBar
             inTrash={inTrash}
-            count={inTrash ? trashCount : resultsTab?.search.results.length ?? activePaneData?.entries.length ?? 0}
-            selectedCount={inTrash ? trashSelectedCount : activePaneData?.selectedPaths.size ?? 0}
+            count={inTrash ? trashCount : resultsTab?.count ?? activePaneData?.entries.length ?? 0}
+            selectedCount={inTrash ? trashSelectedCount : resultsTab?.selected ?? activePaneData?.selectedPaths.size ?? 0}
             sortBy={sortBy}
             sortDir={sortDir}
             paneCount={paneCount}
