@@ -1,238 +1,149 @@
-/**
- * 自动更新基础设施 (P7)
- *
- * 职责:
- * - 集成 electron-updater 的 autoUpdater
- * - 提供"检查 → 下载 → 安装"三段式流程
- * - 状态对外暴露: 内部 state machine + IPC 推送给渲染端
- * - 安全性:
- *   - 开发模式(isPackaged=false)直接置为 'disabled',不联网检查
- *   - 平台不支持(Linux 非 AppImage / macOS 未签名)同样置为 'disabled'
- *   - 不强制 quitAndInstall,把选择权交给用户
- *
- * 暂用「本地 mock endpoint」:把 autoUpdater 桥接好,真实发布走 GitHub releases
- * (electron-builder.yml 的 publish.provider=github 已经设好),开发期不联网,
- * 用 forceDevUpdateConfig=false 兜底。验证脚本可以打 tag 触发。
- */
 import { app, BrowserWindow } from 'electron';
 import type { ProgressInfo, UpdateInfo as BuilderUpdateInfo } from 'electron-updater';
 import { IpcChannels } from '@tabula/bridge';
-import type { UpdateChannelState, UpdateInfo, UpdateStatus } from '@tabula/bridge';
-import { mainLogger } from './logger';
+import type { UpdateStatus, UpdateInfo } from '@tabula/bridge';
+import { mainLogger as log } from './logger';
 
-const log = mainLogger;
-
-// =================== 状态机 ===================
-
-let state: UpdateChannelState = 'idle';
-let availableInfo: UpdateInfo | null = null;
-let progress = 0;
-let lastError: string | null = null;
 type Updater = typeof import('electron-updater')['autoUpdater'];
 let client: Updater | undefined;
+let status: UpdateStatus = {
+  currentVersion: app.getVersion(),
+  channel: /-preview\.\d+$/.test(app.getVersion()) ? 'preview' : 'latest',
+  state: 'idle',
+  devMode: !app.isPackaged,
+  supported: app.isPackaged && process.platform === 'win32',
+};
 
-function snapshot(): UpdateStatus {
-  return {
-    state,
-    currentVersion: app.getVersion(),
-    available: availableInfo ?? undefined,
-    progress: state === 'downloading' ? progress : undefined,
-    error: lastError ?? undefined,
-    devMode: !app.isPackaged,
-    supported: detectSupport(),
-  };
+export function getStatus(): UpdateStatus {
+  return { ...status };
 }
 
-function detectSupport(): boolean {
-  if (!app.isPackaged) return false;
-  // electron-updater 在 Linux 上只支持 AppImage / deb / rpm / pacman
-  // 我们 NSIS / dmg 都在范围内,所以这里宽松返回 true
-  return true;
-}
-
-function setState(next: UpdateChannelState, info?: UpdateInfo | null, err?: string | null) {
-  state = next;
-  if (info !== undefined) availableInfo = info;
-  if (err !== undefined) lastError = err;
-  // 推给所有渲染端
-  push();
-}
-
-function push() {
-  const s = snapshot();
+function broadcast(channel: string, payload?: unknown) {
   for (const win of BrowserWindow.getAllWindows()) {
     try {
-      if (!win.isDestroyed()) {
-        win.webContents.send(IpcChannels.UPDATE_GET_STATUS, s);
-      }
+      if (!win.isDestroyed()) win.webContents.send(channel, payload);
     } catch {
-      // 忽略
+      // A window may have been closed during a download.
     }
   }
 }
 
-// =================== 事件桥接 ===================
-
-function installAutoUpdaterHooks(autoUpdater: Updater) {
-  autoUpdater.on('checking-for-update', () => {
-    log.info('[updater] checking-for-update');
-    setState('checking');
-  });
-
-  autoUpdater.on('update-available', (info: BuilderUpdateInfo) => {
-    log.info(`[updater] update-available version=${info.version}`);
-    const u: UpdateInfo = {
-      version: info.version,
-      releaseDate: info.releaseDate,
-      releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined,
-    };
-    setState('available', u);
-    // 额外推一个 update:available 事件,让渲染端可以弹模态
-    broadcast(IpcChannels.UPDATE_AVAILABLE, u);
-  });
-
-  autoUpdater.on('update-not-available', (info: BuilderUpdateInfo) => {
-    log.info(`[updater] update-not-available currentVersion=${info.version}`);
-    setState('not-available', null);
-    broadcast(IpcChannels.UPDATE_NOT_AVAILABLE, undefined);
-  });
-
-  autoUpdater.on('download-progress', (p: ProgressInfo) => {
-    progress = Math.max(0, Math.min(100, p.percent));
-    const payload = {
-      percent: progress,
-      transferred: p.transferred,
-      total: p.total,
-      bytesPerSecond: p.bytesPerSecond,
-    };
-    broadcast(IpcChannels.UPDATE_DOWNLOAD_PROGRESS, payload);
-  });
-
-  autoUpdater.on('update-downloaded', (info: BuilderUpdateInfo) => {
-    log.info(`[updater] update-downloaded version=${info.version}`);
-    const u: UpdateInfo = {
-      version: info.version,
-      releaseDate: info.releaseDate,
-      releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined,
-    };
-    progress = 100;
-    setState('downloaded', u);
-    broadcast(IpcChannels.UPDATE_DOWNLOADED, u);
-  });
-
-  autoUpdater.on('error', (err: Error, message?: string) => {
-    log.error(`[updater] error: ${err?.message ?? message ?? 'unknown'}`);
-    setState('error', null, err?.message ?? message ?? 'unknown');
-    broadcast(IpcChannels.UPDATE_ERROR, { message: err?.message ?? message ?? 'unknown' });
-  });
-
-  autoUpdater.on('update-cancelled', () => {
-    log.info('[updater] update-cancelled');
-    setState('idle');
-  });
+function transition(state: UpdateStatus['state'], extra: Partial<UpdateStatus> = {}) {
+  status = { ...status, state, error: undefined, progress: undefined, transfer: undefined,
+    available: undefined, ...extra };
+  broadcast(IpcChannels.UPDATE_GET_STATUS, getStatus());
 }
 
-function broadcast(channel: string, payload: unknown) {
-  for (const win of BrowserWindow.getAllWindows()) {
-    try {
-      if (!win.isDestroyed()) {
-        win.webContents.send(channel, payload);
-      }
-    } catch {
-      // 忽略
-    }
-  }
+function failed(error: unknown) {
+  if (status.state === 'error') return; // electron-updater may emit and reject for one request.
+  const message = error instanceof Error ? error.message : String(error);
+  log.error('[updater] ' + message);
+  // HTTP errors can contain an entire release feed. Keep them out of notifications.
+  const detail = status.state === 'checking' ? '无法检查更新，请检查网络后重试。'
+    : status.state === 'installing' ? '无法启动安装程序，请重新检查更新。'
+    : '下载或校验失败，请检查网络和磁盘空间后重试。';
+  transition('error', { error: detail, available: status.available });
+  broadcast(IpcChannels.UPDATE_ERROR, { message: detail });
 }
 
-// =================== 对外 API ===================
+function describeUpdate(info: BuilderUpdateInfo): UpdateInfo {
+  return { version: info.version, releaseDate: info.releaseDate,
+    releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined };
+}
 
-// Status queries do not need the updater or its network and archive modules.
 export async function initUpdater(): Promise<void> {
   if (client) return;
-  if (!app.isPackaged) {
-    setState('disabled');
+  if (!status.supported) {
+    transition('disabled');
     return;
   }
   const { autoUpdater } = await import('electron-updater');
-  if (client) return; // concurrent first use shares the same module and hooks
-
-  // 让 electron-updater 用我们的 logger
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (autoUpdater as any).logger = {
-      info: (m: unknown) => log.info(`[autoUpdater] ${typeof m === 'string' ? m : JSON.stringify(m)}`),
-      warn: (m: unknown) => log.warn(`[autoUpdater] ${typeof m === 'string' ? m : JSON.stringify(m)}`),
-      error: (m: unknown) => log.error(`[autoUpdater] ${typeof m === 'string' ? m : JSON.stringify(m)}`),
-    };
-  } catch (err) {
-    log.warn(`[updater] failed to set logger: ${(err as Error).message}`);
-  }
-
-  // 默认配置:不自动下载(让用户决定),下载完不强制装(让用户点)
+  if (client) return;
+  autoUpdater.logger = {
+    info: message => log.info('[updater] ' + message),
+    warn: message => log.warn('[updater] ' + message),
+    error: message => log.error('[updater] ' + message),
+  };
+  autoUpdater.channel = status.channel;
+  // Setting the channel enables downgrades by default. Stay on newer builds only.
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.allowPrerelease = status.channel === 'preview';
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.disableWebInstaller = true;
 
-  installAutoUpdaterHooks(autoUpdater);
+  autoUpdater.on('update-available', info => {
+    const available = describeUpdate(info);
+    transition('available', { available });
+    broadcast(IpcChannels.UPDATE_AVAILABLE, available);
+  });
+  autoUpdater.on('update-not-available', () => {
+    transition('not-available');
+    broadcast(IpcChannels.UPDATE_NOT_AVAILABLE);
+  });
+  autoUpdater.on('download-progress', (p: ProgressInfo) => {
+    if (status.state !== 'downloading') return;
+    const percent = Number.isFinite(p.percent) ? Math.max(0, Math.min(100, p.percent)) : 0;
+    const transfer = { percent, transferred:p.transferred, total:p.total, bytesPerSecond:p.bytesPerSecond };
+    transition('downloading', { available:status.available, progress:percent, transfer });
+    broadcast(IpcChannels.UPDATE_DOWNLOAD_PROGRESS, transfer);
+  });
+  autoUpdater.on('update-downloaded', info => {
+    const available = describeUpdate(info);
+    transition('downloaded', { available });
+    broadcast(IpcChannels.UPDATE_DOWNLOADED, available);
+  });
+  autoUpdater.on('error', failed);
+  autoUpdater.on('update-cancelled', () => transition('idle'));
   client = autoUpdater;
-  log.info(`[updater] initialized, currentVersion=${app.getVersion()}`);
-}
-
-export function getStatus(): UpdateStatus {
-  return snapshot();
+  log.info('[updater] ' + status.currentVersion + ' (' + status.channel + ')');
 }
 
 export async function checkForUpdates(): Promise<UpdateStatus> {
-  if (state === 'disabled') return snapshot();
-  if (state === 'checking') return snapshot();
-
-  // dev 模式不真去 GitHub 检查(避免误报 + 网络依赖)
-  if (!app.isPackaged) {
-    log.info('[updater] checkForUpdates skipped in dev mode');
-    setState('disabled');
-    return snapshot();
+  if (!status.supported) {
+    transition('disabled');
+    return getStatus();
   }
-
-  setState('checking');
+  if (['checking', 'downloading', 'downloaded', 'installing'].includes(status.state)) return getStatus();
+  transition('checking');
   try {
     await initUpdater();
     await client!.checkForUpdates();
-  } catch (err) {
-    log.error(`[updater] checkForUpdates failed: ${(err as Error).message}`);
-    setState('error', null, (err as Error).message);
-  }
-  return snapshot();
+    if (status.state === 'checking') failed(new Error('Missing update result'));
+  } catch (error) { failed(error); }
+  return getStatus();
 }
 
 export async function downloadUpdate(): Promise<UpdateStatus> {
-  if (!app.isPackaged) {
-    setState('disabled');
-    return snapshot();
-  }
-  if (!client || (state !== 'available' && state !== 'not-available')) {
-    log.warn(`[updater] downloadUpdate ignored, state=${state}`);
-    return snapshot();
-  }
-  setState('downloading');
+  if (!status.supported) transition('disabled');
+  if (!client || status.state !== 'available') return getStatus();
+  transition('downloading', { available:status.available, progress:0 });
   try {
     await client.downloadUpdate();
-  } catch (err) {
-    log.error(`[updater] downloadUpdate failed: ${(err as Error).message}`);
-    setState('error', null, (err as Error).message);
-  }
-  return snapshot();
+  } catch (error) { failed(error); }
+  return getStatus();
 }
 
 export function installUpdate(): void {
-  if (!client || state !== 'downloaded') {
-    log.warn(`[updater] installUpdate ignored, state=${state}`);
-    return;
-  }
-  if (!app.isPackaged) {
-    log.info('[updater] installUpdate skipped in dev mode');
-    return;
-  }
-  log.info('[updater] quitAndInstall');
-  setState('installing');
-  // isSilent=false(让用户看到安装进度),isForceRunAfter=true(装完启动新版本)
-  client.quitAndInstall(false, true);
+  if (!client || status.state !== 'downloaded') return;
+  transition('installing', { available:status.available });
+  try {
+    // An explicit click authorizes the NSIS upgrade and relaunch without another wizard.
+    client.quitAndInstall(true, true);
+  } catch (error) { failed(error); }
+}
+
+export function scheduleUpdateChecks() {
+  if (!status.supported) return;
+  const check = () => {
+    if (['idle', 'not-available', 'error'].includes(status.state)) void checkForUpdates();
+  };
+  const first = setTimeout(check, 5_000);
+  const periodic = setInterval(check, 6 * 60 * 60 * 1000);
+  first.unref();
+  periodic.unref();
+  app.once('before-quit', () => {
+    clearTimeout(first);
+    clearInterval(periodic);
+  });
 }

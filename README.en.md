@@ -8,7 +8,11 @@ Tabula is a desktop file manager built primarily for Windows. Browse folders sid
 
 ## Install and run
 
-**Windows x64** — Check [GitHub Releases](https://github.com/sundywangyang/tabula/releases) for a `Tabula-<version>-Setup.exe` asset. If available, download the installer, choose an installation folder, and open Tabula from the Start menu. If the release includes checksums, use PowerShell’s `Get-FileHash` to verify the SHA-256 digest.
+**Windows x64** — Download `Tabula-<version>-Setup.exe` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/sundywangyang/tabula/releases). Current previews are unsigned. Verify the SHA-256 digest with PowerShell’s `Get-FileHash`, run the installer, choose a folder and start Tabula from the Start menu.
+
+**In-app updates** — Starting with `0.1.1-preview.1`, Windows builds check five seconds after the first window opens and every six hours thereafter. Previews follow the preview channel and stable builds follow stable releases. Choose when to download. You can hide progress and return to Settings → About to check, follow progress or restart to install after your file tasks finish. Development builds skip network checks.
+
+**Upgrading the first preview** — Install the new build manually once if you have `v0.1.0-preview.1`. Its internal version is `0.1.0`, so it cannot discover previews.
 
 **From source** — If there is no installer yet, use Git, Node.js 22 (22.13 or newer in the 22.x series), and pnpm 11 to start the desktop app.
 

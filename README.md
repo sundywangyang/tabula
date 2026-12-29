@@ -8,7 +8,11 @@ Tabula 是一款以 Windows 为主要平台的桌面文件管理器。你可以�
 
 ## 安装与启动
 
-**Windows x64**　先查看 [GitHub Releases](https://github.com/sundywangyang/tabula/releases)。如果版本附件中有 `Tabula-<版本号>-Setup.exe`，下载后运行安装程序，选择安装目录，再从开始菜单启动 Tabula。若提供校验文件，可用 PowerShell 的 `Get-FileHash` 核对 SHA-256。
+**Windows x64**　从 [GitHub Releases](https://github.com/sundywangyang/tabula/releases) 下载 `Tabula-<版本号>-Setup.exe` 和 `SHA256SUMS.txt`。当前预览版未签名。用 PowerShell 的 `Get-FileHash` 核对 SHA-256 后，运行安装程序，选择安装目录，再从开始菜单启动 Tabula。
+
+**应用内更新**　从 `0.1.1-preview.1` 起，Windows 版在首个窗口显示 5 秒后检查更新，运行期间每 6 小时检查一次。预览版跟随预览通道，正式版跟随正式通道。发现新版时选择「立即下载」，下载期间可切到后台。确认文件任务已完成后点击「立即重启并安装」。也可以随时从「设置 → 关于」检查、查看进度或重启安装。开发模式不联网检查。
+
+**从首个预览版升级**　`v0.1.0-preview.1` 的应用内版本号为 `0.1.0`，无法发现预览通道。请先手动安装一次新版，此后即可在应用内升级。
 
 **从源码运行**　没有可用安装包时，可以从源码启动。安装 Git、Node.js 22（22.13 或更高的 22.x 版本）和 pnpm 11，然后运行下列命令。
 

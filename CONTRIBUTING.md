@@ -54,6 +54,13 @@ pnpm build
 - Branch from `master` and keep the pull request focused. Describe the change, checks performed and remaining gaps. Include a running app screenshot for visible changes.
 - Keep both READMEs current. Keep builds, debug scripts, local settings and verification reports out of Git. Store product screenshots referenced by the documentation under `docs/screenshots/`.
 
+## Windows releases
+
+1. Set the root `package.json` version to `X.Y.Z` or `X.Y.Z-preview.N`. Add release notes in `docs/releases/v<version>.md`. Merge the tested commit into `master`.
+2. Run [Windows Release](.github/workflows/windows-release.yml) manually on `master` for a rehearsal. A disposable Windows runner installs a lower build and tests the in-app update against a local feed.
+3. Push a matching `v<version>` tag to publish. The workflow checks the version and ancestry, tests, packages Windows x64, and verifies the installer, blockmap, checksums and channel manifest in a GitHub draft before publication. Previews get `preview.yml` and stay out of Latest. Stable builds get `latest.yml`.
+4. Check the final live-upgrade step. It uses the published GitHub feed and verifies the downloaded installer, application restart and installed payload. If this step fails, the release is already public. Investigate before publishing a new version.
+
 ## License
 
 [MIT](LICENSE)

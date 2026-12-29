@@ -1,0 +1,82 @@
+name: Windows Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/master'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 11.0.9
+          run_install: false
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check release version and master ancestry
+        id: version
+        run: |
+          git merge-base --is-ancestor HEAD origin/master
+          if ($LASTEXITCODE) { throw 'Release commit is outside master' }
+          node scripts/windows-release.mjs plan
+
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: node scripts/test-reorder-tabs.mjs
+      - run: node --test scripts/windows-release.test.mjs
+      - run: pnpm build
+
+      - name: Package Windows x64 and generate the update manifest
+        run: |
+          pnpm exec electron-builder --win nsis --x64 --publish never
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          node scripts/windows-release.mjs generate
+
+      - name: Build a lower version for the upgrade test only
+        env:
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: pnpm exec electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=$env:PREVIOUS" "-c.directories.output=baseline"
+
+      - name: Rehearse installation and upgrade without publishing
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node scripts/verify-windows-upgrade.mjs staged
+
+      - name: Upload, verify and publish the tagged release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/windows-release.mjs publish
+
+      - name: Verify the public GitHub upgrade and automatic relaunch
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node scripts/verify-windows-upgrade.mjs github

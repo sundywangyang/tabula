@@ -134,6 +134,7 @@ export interface TabulaAPI {
     install(): Promise<void>;
     /** 拉取当前状态 */
     getStatus(): Promise<UpdateStatus>;
+    onStatus(listener: (status: UpdateStatus) => void): () => void;
     /** 事件订阅(返回取消函数) */
     onAvailable(listener: (info: UpdateInfo) => void): () => void;
     onNotAvailable(listener: () => void): () => void;

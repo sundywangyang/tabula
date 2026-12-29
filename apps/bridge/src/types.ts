@@ -762,10 +762,12 @@ export interface UpdateInfo {
 
 export interface UpdateStatus {
   state: UpdateChannelState;
+  channel: 'latest' | 'preview';
   currentVersion: string;
   available?: UpdateInfo;
   /** 0-100 */
   progress?: number;
+  transfer?: DownloadProgress;
   /** 错误信息(state === 'error' 时) */
   error?: string;
   /** 是否为开发模式(dev / unpackaged 走 disabled 状态) */

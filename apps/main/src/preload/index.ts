@@ -92,6 +92,11 @@ const api: TabulaAPI = {
     download: () => ipcRenderer.invoke(IpcChannels.UPDATE_DOWNLOAD),
     install: () => ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL),
     getStatus: () => ipcRenderer.invoke(IpcChannels.UPDATE_GET_STATUS),
+    onStatus: (listener) => {
+      const wrapped = (_event: IpcRendererEvent, status: Parameters<typeof listener>[0]) => listener(status);
+      ipcRenderer.on(IpcChannels.UPDATE_GET_STATUS, wrapped);
+      return () => ipcRenderer.removeListener(IpcChannels.UPDATE_GET_STATUS, wrapped);
+    },
     onAvailable: (listener) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const wrapped = (_e: IpcRendererEvent, payload: any) => listener(payload);

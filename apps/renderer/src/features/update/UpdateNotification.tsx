@@ -1,163 +1,104 @@
-/**
- * 更新通知 (P7 v1)
- *
- * 全局监听 `window.tabula.update.onAvailable`,在 App 顶部弹一个非阻塞模态:
- *  - 「立即下载」  →  调 download(),UI 切换到进度条
- *  - 「稍后再说」  →  关闭,本次会话不再提示
- *  - 「查看更新日志」  →  弹出 releaseNotes(若发布者写了)
- *
- * 设计原则:
- *  - 同一个 App 实例,只显示一次(用户关掉后本地 state 标记 dismissed)
- *  - download 状态由 update.onDownloadProgress 实时更新进度
- *  - downloaded 状态后,「立即重启安装」按钮调 install()(quitAndInstall)
- *  - 状态变化全部走 window.tabula.update.onXxx 事件订阅,卸载时解绑
- */
 import { useEffect, useState } from 'react';
-import type { UpdateInfo, DownloadProgress } from '@tabula/bridge';
+import type { UpdateStatus } from '@tabula/bridge';
 import { X } from 'lucide-react';
 import { appIcon } from '../../components/app-icon';
 import './UpdateNotification.css';
 
-type Phase = 'idle' | 'available' | 'downloading' | 'downloaded' | 'error';
+function useUpdateStatus() {
+  const [status, setStatus] = useState<UpdateStatus>();
+  useEffect(() => {
+    // A broadcast from another window takes precedence over a pending initial query.
+    let initial = true;
+    const off = window.tabula.update.onStatus(value => {
+      initial = false;
+      setStatus(value);
+    });
+    void window.tabula.update.getStatus().then(value => { if (initial) setStatus(value); });
+    return () => { initial = false; off(); };
+  }, []);
+  return status;
+}
+
+function describe(status: UpdateStatus) {
+  if (!status.supported) return status.devMode ? '开发模式不检查更新' : '当前平台不支持应用内更新';
+  const version = status.available?.version;
+  switch (status.state) {
+    case 'checking': return '正在检查更新…';
+    case 'not-available': return '已是最新版本';
+    case 'available': return '发现新版本 v' + version;
+    case 'downloading': return '正在下载 v' + version;
+    case 'downloaded': return 'v' + version + ' 已下载，重启后完成安装';
+    case 'installing': return '正在重启安装…';
+    case 'error': return status.error;
+    default: return '启动后自动检查，下载和安装前会询问你';
+  }
+}
+
+function UpdateAction({ status, className }: { status: UpdateStatus; className: string }) {
+  const { state } = status;
+  const label = state === 'available' ? '立即下载' : state === 'downloaded' ? '立即重启并安装'
+    : state === 'error' ? '重试' : '立即检查';
+  function run() {
+    const api = window.tabula.update;
+    if (state === 'available') return api.download();
+    if (state === 'downloaded') return api.install();
+    return api.check();
+  }
+  if (!status.supported || ['checking', 'downloading', 'installing'].includes(state)) return null;
+  return <button className={className} onClick={() => void run()}>{label}</button>;
+}
+
+export function UpdateSettings() {
+  const status = useUpdateStatus();
+  if (!status) return null;
+  return (
+    <div className="settings-row">
+      <div className="settings-row-label">
+        <div className="settings-row-title">检查更新 · {status.channel === 'preview' ? '预览版' : '正式版'}</div>
+        <div className="settings-row-desc" role="status">
+          {describe(status)}{status.state === 'downloading' && ' · ' + Math.round(status.progress ?? 0) + '%'}
+        </div>
+      </div>
+      <div className="settings-row-value"><UpdateAction status={status} className="settings-link-button" /></div>
+    </div>
+  );
+}
 
 export function UpdateNotification() {
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [info, setInfo] = useState<UpdateInfo | null>(null);
-  const [progress, setProgress] = useState<DownloadProgress | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const status = useUpdateStatus();
   const [dismissed, setDismissed] = useState(false);
-
-  // 订阅主进程推送
-  useEffect(() => {
-    const offA = window.tabula.update.onAvailable((i) => {
-      setInfo(i);
-      setPhase('available');
-      setDismissed(false);
-      setProgress(null);
-      setErrorMsg(null);
-    });
-    const offNA = window.tabula.update.onNotAvailable(() => {
-      // 没有新版本:不影响 UI
-    });
-    const offP = window.tabula.update.onDownloadProgress((p) => {
-      setProgress(p);
-      setPhase('downloading');
-    });
-    const offD = window.tabula.update.onDownloaded((i) => {
-      setInfo(i);
-      setPhase('downloaded');
-    });
-    const offE = window.tabula.update.onError((err) => {
-      setErrorMsg(err.message);
-      setPhase('error');
-    });
-    return () => {
-      offA();
-      offNA();
-      offP();
-      offD();
-      offE();
-    };
-  }, []);
-
-  if (phase === 'idle' || dismissed) return null;
-
+  const phase = status?.state;
+  // Background download stays hidden through progress events, then announces completion.
+  useEffect(() => { setDismissed(false); }, [phase, status?.available?.version]);
+  if (!status?.available || dismissed || phase === 'installing') return null;
+  const transfer = status.transfer;
+  const progress = Math.round(status.progress ?? 0);
   return (
     <div className="update-notif" role="dialog" aria-label="软件更新">
       <div className="update-notif-card">
         <img src={appIcon} alt="" className="update-notif-icon" width={42} height={42} />
         <div className="update-notif-body">
-          {phase === 'available' && (
-            <>
-              <div className="update-notif-title">发现新版本 v{info?.version}</div>
-              {info?.releaseNotes && (
-                <div className="update-notif-notes">{info.releaseNotes}</div>
-              )}
-              <div className="update-notif-actions">
-                <button
-                  className="update-notif-primary"
-                  onClick={async () => {
-                    setPhase('downloading');
-                    setProgress({ percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 });
-                    await window.tabula.update.download();
-                  }}
-                >
-                  立即下载
-                </button>
-                <button
-                  className="update-notif-secondary"
-                  onClick={() => setDismissed(true)}
-                >
-                  稍后再说
-                </button>
-              </div>
-            </>
+          <div className="update-notif-title" role="status">{describe(status)}</div>
+          {phase === 'available' && status.available.releaseNotes && (
+            <div className="update-notif-notes">{status.available.releaseNotes}</div>
           )}
-          {phase === 'downloading' && (
-            <>
-              <div className="update-notif-title">正在下载 v{info?.version}…</div>
-              <div className="update-notif-progress">
-                <div
-                  className="update-notif-progress-fill"
-                  style={{ width: `${Math.round(progress?.percent ?? 0)}%` }}
-                />
-              </div>
-              <div className="update-notif-meta">
-                {formatBytes(progress?.transferred ?? 0)} / {formatBytes(progress?.total ?? 0)} ·
-                {' '}{formatBytes(progress?.bytesPerSecond ?? 0)}/s
-              </div>
-              <div className="update-notif-actions">
-                <button
-                  className="update-notif-secondary"
-                  onClick={() => setDismissed(true)}
-                >
-                  后台下载
-                </button>
-              </div>
-            </>
-          )}
-          {phase === 'downloaded' && (
-            <>
-              <div className="update-notif-title">v{info?.version} 下载完成</div>
-              <div className="update-notif-notes">重启应用即可完成安装。</div>
-              <div className="update-notif-actions">
-                <button
-                  className="update-notif-primary"
-                  onClick={() => {
-                    void window.tabula.update.install();
-                  }}
-                >
-                  立即重启并安装
-                </button>
-                <button
-                  className="update-notif-secondary"
-                  onClick={() => setDismissed(true)}
-                >
-                  稍后
-                </button>
-              </div>
-            </>
-          )}
-          {phase === 'error' && (
-            <>
-              <div className="update-notif-title">更新失败</div>
-              <div className="update-notif-notes">{errorMsg ?? '未知错误'}</div>
-              <div className="update-notif-actions">
-                <button
-                  className="update-notif-secondary"
-                  onClick={() => setDismissed(true)}
-                >
-                  关闭
-                </button>
-              </div>
-            </>
-          )}
+          {phase === 'downloading' && <>
+            <div className="update-notif-progress" role="progressbar" aria-label="更新下载" aria-valuenow={progress}>
+              <div className="update-notif-progress-fill" style={{ width: progress + '%' }} />
+            </div>
+            <div className="update-notif-meta">
+              {progress}% {transfer && <>· {formatBytes(transfer.transferred)} / {formatBytes(transfer.total)} · {formatBytes(transfer.bytesPerSecond)}/s</>}
+            </div>
+          </>}
+          {phase === 'downloaded' && <div className="update-notif-meta">请先保存工作，等待正在执行的文件任务完成。</div>}
+          <div className="update-notif-actions">
+            <UpdateAction status={status} className="update-notif-primary" />
+            <button className="update-notif-secondary" onClick={() => setDismissed(true)}>
+              {phase === 'downloading' ? '后台下载' : '稍后再说'}
+            </button>
+          </div>
         </div>
-        <button
-          className="update-notif-close"
-          onClick={() => setDismissed(true)}
-          title="关闭"
-        >
+        <button className="update-notif-close" onClick={() => setDismissed(true)} aria-label="关闭更新通知">
           <X size={14} />
         </button>
       </div>
@@ -165,14 +106,11 @@ export function UpdateNotification() {
   );
 }
 
-function formatBytes(b: number): string {
-  if (!Number.isFinite(b) || b <= 0) return '0 B';
+function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
-  let v = b;
-  let u = 0;
-  while (v >= 1024 && u < units.length - 1) {
-    v /= 1024;
-    u += 1;
-  }
-  return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[u]}`;
+  let value = bytes;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+  return value.toFixed(value >= 100 ? 0 : 1) + ' ' + units[i];
 }

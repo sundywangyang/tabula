@@ -44,5 +44,8 @@ jobs:
       - name: Check tab reordering
         run: node scripts/test-reorder-tabs.mjs
 
+      - name: Check update manifest generation
+        run: node --test scripts/windows-release.test.mjs
+
       - name: Build Electron app
         run: pnpm build

@@ -20,6 +20,7 @@ import { useSettingsStore, type SortField, type SortDir, type Language } from '.
 import { getCachedPlatform } from '../../platform-cache';
 import { useFileStore } from '../../stores/file-store';
 import { Shortcuts } from './Shortcuts';
+import { UpdateSettings } from '../update/UpdateNotification';
 import './Settings.css';
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; desc: string }[] = [
@@ -412,33 +413,7 @@ export function Settings({ onClose }: SettingsProps) {
                     打开 DevTools
                   </button>
                 </div>
-                <div className="settings-row">
-                  <div className="settings-row-label">
-                    <div className="settings-row-title">检查更新</div>
-                    <div className="settings-row-desc">
-                      开发模式和未签名版本停用自动更新
-                    </div>
-                  </div>
-                  <div className="settings-row-value">
-                    <button
-                      className="settings-link-button"
-                      onClick={async () => {
-                        const s = await window.tabula.update.check();
-                        if (s.state === 'available' && s.available) {
-                          alert(`发现新版本 v${s.available.version}`);
-                        } else if (s.state === 'not-available') {
-                          alert('已是最新版本');
-                        } else if (s.state === 'disabled') {
-                          alert('当前环境不启用自动更新(开发模式)');
-                        } else if (s.state === 'error') {
-                          alert(`检查失败: ${s.error ?? '未知错误'}`);
-                        }
-                      }}
-                    >
-                      立即检查
-                    </button>
-                  </div>
-                </div>
+                <UpdateSettings />
               </SettingsSection>
             )}
           </div>

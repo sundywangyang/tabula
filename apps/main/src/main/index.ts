@@ -20,7 +20,7 @@ import { loadConfig } from './store/config';
 import { initExtensionHost } from './ext-host/extension-host';
 import { initLogger } from './infra/logger';
 import { scheduleSplash } from './infra/splash';
-import { initUpdater, checkForUpdates } from './infra/updater'; // eslint-disable-line @typescript-eslint/no-unused-vars
+import { scheduleUpdateChecks } from './infra/updater';
 import { initKeymap } from './keymap/keymap-manager';
 import { markWhenReady, markWindowReady, markExtHostReady, startMemorySampling } from './perf/perf-service';
 
@@ -116,6 +116,7 @@ async function bootstrap() {
     onFirstShow() {
       splash.finish();
       markWindowReady();
+      scheduleUpdateChecks();
     },
   });
   // eslint-disable-next-line no-console
@@ -164,19 +165,6 @@ async function bootstrap() {
   // Autofill/VE context 等 warning 跟我们的代码无关). 手动按 Cmd+Shift+I 打开.
   // 如需临时自动开, 改成:
   //   if (isDev) { mainWindow.webContents.openDevTools({ mode: 'detach' }); }
-
-  // P7: 主窗口显示后,异步触发一次更新检查(不阻塞 UI)
-  // 用 setImmediate 把"窗口显示"和"网络请求"解耦
-  // NOTE: 暂时禁用,等 GitHub releases 配好再开 — 现在缺 app-update.yml 会弹错误 dialog
-  // 挡住主 UI。改:用户手动从菜单"关于"里点"检查更新"才触发。
-  // setImmediate(() => {
-  //   setTimeout(() => {
-  //     initUpdater();
-  //     void checkForUpdates().catch(() => {
-  //       // 失败已由 updater 内部 log
-  //     });
-  //   }, 1500);
-  // });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
