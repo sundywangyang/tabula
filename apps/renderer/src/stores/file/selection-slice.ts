@@ -39,7 +39,7 @@ export const createSelectionSlice: FileSlice<Actions> = (set, get) => ({
     }));
   },
 
-  rangeSelect: (paneId, path) => {
+  rangeSelect: (paneId, path, replace = false) => {
     const data = get().panes[paneId];
     if (!data) return;
     const { entries, lastClickedPath } = data;
@@ -62,7 +62,7 @@ export const createSelectionSlice: FileSlice<Actions> = (set, get) => ({
     }
     const lo = Math.min(startIdx, endIdx);
     const hi = Math.max(startIdx, endIdx);
-    const sel = new Set(data.selectedPaths);
+    const sel = new Set<string>(replace ? [] : data.selectedPaths);
     for (let i = lo; i <= hi; i++) sel.add(list[i]!.path);
     set((s) => ({
       panes: {

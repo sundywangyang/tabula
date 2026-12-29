@@ -6,7 +6,7 @@
 import Store from 'electron-store';
 import { join } from 'node:path';
 import { app } from 'electron';
-import type { AppConfig } from '@tabula/bridge';
+import type { AppConfig, FolderViewSettings } from '@tabula/bridge';
 
 const DEFAULTS: AppConfig = {
   theme: 'system',
@@ -73,5 +73,23 @@ export function getAllConfig(): AppConfig {
     return persistentStore().store;
   } catch (error) {
     return { ...useMemoryConfig(error) };
+  }
+}
+
+/** Persist a user-selected mode and the directory override in a single read/modify/write. */
+export function setFolderView(key: string, patch: FolderViewSettings, rememberDefault = false): void {
+  const config = getAllConfig();
+  const views = config.folderViews ?? {};
+  config.folderViews = { ...views, [key]: { ...views[key], ...patch } };
+  if (rememberDefault && patch.viewMode) config.defaultView = patch.viewMode;
+  if (memoryConfig) {
+    memoryConfig = config;
+    return;
+  }
+  try {
+    persistentStore().store = config;
+  } catch (error) {
+    useMemoryConfig(error);
+    memoryConfig = config;
   }
 }

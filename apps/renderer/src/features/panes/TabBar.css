@@ -45,7 +45,8 @@
   cursor: pointer;
   user-select: none;
   touch-action: none;
-  transition: background 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s;
+  /* Commit tab activation with the directory, without animating both tabs on every switch. */
+  transition: opacity 0.15s;
   position: relative;
 }
 
@@ -67,6 +68,10 @@
 /* 但关闭按钮自己需要能 click,所以单独恢复 */
 .tab-chip > .tab-close {
   pointer-events: auto;
+}
+
+.tab-chip:hover:not(.tab-active) {
+  transition: background-color 0.1s, color 0.1s;
 }
 
 .tab-chip:hover {
@@ -217,7 +222,7 @@
   /* 视觉占位仍是 18px 圆, 用 padding 推, 元素总宽 24 */
   padding: 3px;
   border-radius: 50%;
-  transition: background 0.1s, color 0.1s, opacity 0.1s;
+  transition: background 0.1s, color 0.1s;
   background: transparent;
   border: 0;
   cursor: pointer;

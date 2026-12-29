@@ -32,14 +32,10 @@ export function computeFilteredSorted(
   entries: FsEntry[],
   opts: { sortBy: SortField; sortDir: SortDir; showHidden: boolean; showSystem?: boolean; showDotFiles?: boolean; searchQuery?: string; fileType?: FileTypeCategory; },
 ): FsEntry[] {
-  let list = entries;
-  if (opts.fileType && opts.fileType !== 'all') list = list.filter(entry => matchesCategory(entry, opts.fileType));
-  list = list.filter(entry => isVisible(entry, opts));
-  if (opts.searchQuery) {
-    const q = opts.searchQuery.toLowerCase();
-    list = list.filter((e) => e.name.toLowerCase().includes(q));
-  }
-  if (list === entries) list = entries.slice();
+  const query = opts.searchQuery?.toLowerCase();
+  const list = entries.filter(entry => isVisible(entry, opts)
+    && (!opts.fileType || opts.fileType === 'all' || matchesCategory(entry, opts.fileType))
+    && (!query || entry.name.toLowerCase().includes(query)));
   if (opts.sortDir === null) {
     return list.sort((a, b) => {
       if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
@@ -132,8 +128,22 @@ export function groupEntries(entries: FsEntry[], mode: GroupByMode): GroupSectio
   return sections;
 }
 
+// A listing is replaced on load, refresh and edits. Retain at most one view per
+// live listing so keyboard navigation and rendering share the same ordering.
+const lastView = new WeakMap<FsEntry[], { key: string; items: FsEntry[] }>();
+
 export function displayEntries(data: PaneFileData, opts: { sortBy: SortField; sortDir: SortDir; showHidden: boolean; showSystem?: boolean; showDotFiles?: boolean; }): FsEntry[] {
-  const sorted = computeFilteredSorted(data.entries, { ...opts, searchQuery: data.searchQuery, fileType: data.fileType });
-  if (!data.groupBy || data.groupBy === 'none') return sorted;
-  return groupEntries(sorted, data.groupBy).flatMap(section => section.entries);
+  const { entries, searchQuery, fileType, groupBy } = data;
+  const key = JSON.stringify([opts.sortBy, opts.sortDir, opts.showHidden, !!opts.showSystem,
+    opts.showDotFiles ?? opts.showHidden, searchQuery, fileType, groupBy]);
+  let view = lastView.get(entries);
+  if (view?.key !== key) {
+    const sorted = computeFilteredSorted(entries, { ...opts, searchQuery, fileType });
+    const items = groupBy && groupBy !== 'none' && groupBy !== 'date'
+      ? groupEntries(sorted, groupBy).flatMap(section => section.entries) : sorted;
+    view = { key, items };
+    lastView.set(entries, view);
+  }
+  // Relative date buckets can expire while the directory is open.
+  return groupBy === 'date' ? groupEntries(view.items, groupBy).flatMap(section => section.entries) : view.items;
 }

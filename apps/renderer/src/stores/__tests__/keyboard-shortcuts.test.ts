@@ -294,3 +294,34 @@ it('leaves Escape and file shortcuts to modal alerts outside the dialogs store',
   expect(useFileStore.getState().panes.p.selectedPaths.size).toBe(1);
   expect(useUiDialogsStore.getState().confirmDeleteOpen).toBe(false);
 });
+
+describe('native shortcut interpretation',()=>{
+  it.each([
+    ['windows','!',{ctrlKey:true,shiftKey:true,code:'Digit1'},combo('1',{ctrl:true,shift:true})],
+    ['windows','+',{ctrlKey:true,code:'NumpadAdd'},combo('numpadadd',{ctrl:true})],
+    ['macos','3',{metaKey:true,code:'Digit3'},combo('3',{ctrl:true})],
+    ['macos','>',{metaKey:true,shiftKey:true,code:'Period'},combo('.',{ctrl:true,shift:true})],
+    ['macos','√',{metaKey:true,altKey:true,code:'KeyV'},combo('v',{ctrl:true,alt:true})],
+    ['macos','n',{metaKey:true,ctrlKey:true,code:'KeyN'},combo('n',{ctrl:true,meta:true})],
+  ] as const)('recognizes %s key %s with modifiers', (platform,key,init,binding)=>{
+    expect(findShortcutCommand(new KeyboardEvent('keydown',{key,...init}),new Map([['cmd',binding]]),platform)).toBe('cmd');
+  });
+  it('does not trigger Finder trash from editable fields or repeating keys',()=>{
+    useKeymapStore.setState({bindings:new Map([['file.trash-alternate',combo('backspace',{ctrl:true})]])});
+    const editor=document.createElement('textarea');target.append(editor);
+    press('Backspace',{ctrlKey:true},editor);press('Backspace',{ctrlKey:true,repeat:true});
+    expect(useUiDialogsStore.getState().confirmDeleteOpen).toBe(false);
+    press('Backspace',{ctrlKey:true});
+    expect(useUiDialogsStore.getState().confirmDeleteOpen).toBe(true);
+  });
+  it('switches the inspector in a single pane without closing the other pane',()=>{
+    useFileStore.setState({sidePreviewPane:'other',infoPane:null});
+    const file=useFileStore.getState();
+    file.toggleInspector('p','info');
+    expect(useFileStore.getState()).toMatchObject({sidePreviewPane:'other',infoPane:'p'});
+    file.toggleInspector('p','preview');
+    expect(useFileStore.getState()).toMatchObject({sidePreviewPane:'p',infoPane:null});
+    file.toggleInspector('p','preview');
+    expect(useFileStore.getState().sidePreviewPane).toBeNull();
+  });
+});

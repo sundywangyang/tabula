@@ -17,6 +17,10 @@ vi.mock('electron-store', () => ({
       mocks.defaults = options.defaults;
     }
     get store() { return mocks.read(); }
+    set store(config: Record<string, unknown>) {
+      mocks.write('snapshot', config);
+      mocks.saved = config;
+    }
     set(key: string, value: unknown) { mocks.write(key, value); }
   },
 }));
@@ -40,6 +44,33 @@ describe('configuration storage', () => {
     expect(config.getConfig('theme')).toBe('light');
     expect(mocks.write).toHaveBeenCalledWith('theme', 'light');
     expect(mocks.construct).toHaveBeenCalledWith(expect.objectContaining({ clearInvalidConfig: false }));
+  });
+
+  it('persists folder and default mode together, keeping unrelated fields and zoom local', async () => {
+    const config = await import('../config');
+    mocks.saved.folderViews = { a: { iconSize: 96 }, b: { viewMode: 'gallery' } };
+    config.setFolderView('a', { viewMode: 'list' }, true);
+    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(mocks.write).toHaveBeenCalledOnce();
+    expect(mocks.saved).toMatchObject({
+      defaultView: 'list', theme: 'dark',
+      folderViews: { a: { iconSize: 96, viewMode: 'list' }, b: { viewMode: 'gallery' } },
+    });
+    config.setFolderView('a', { viewMode: 'grid', iconSize: 128 });
+    expect(config.getConfig('defaultView')).toBe('list');
+    expect(config.getConfig('folderViews')?.a).toEqual({ viewMode: 'grid', iconSize: 128 });
+  });
+
+  it('keeps the complete snapshot if a combined view save fails', async () => {
+    const config = await import('../config');
+    mocks.write.mockImplementation(() => { throw new Error('read-only storage'); });
+    config.setFolderView('a', { viewMode: 'grid' }, true);
+    config.setFolderView('b', { sortDir: 'desc' });
+    expect(config.getAllConfig()).toMatchObject({
+      theme: 'dark', defaultView: 'grid', folderViews: { a: { viewMode: 'grid' }, b: { sortDir: 'desc' } },
+    });
+    expect(mocks.saved.folderViews).toBeUndefined();
+    expect(mocks.write).toHaveBeenCalledOnce();
   });
 
   it('continues with system defaults after construction fails without retrying or writing the file', async () => {

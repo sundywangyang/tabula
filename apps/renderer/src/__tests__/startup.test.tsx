@@ -4,9 +4,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   hydrate: vi.fn(),
   initPlatform: vi.fn(),
+  prepareWorkspace: vi.fn(),
   render: vi.fn(),
   createRoot: vi.fn(),
 }));
+vi.mock('../stores/startup-workspace', () => ({ prepareWorkspace: mocks.prepareWorkspace }));
 vi.mock('../App', () => ({ App: () => null }));
 vi.mock('../stores/theme-store', () => ({ useThemeStore: { getState: () => ({ hydrate: mocks.hydrate }) } }));
 vi.mock('../platform-cache', () => ({ initPlatformCache: mocks.initPlatform }));
@@ -33,6 +35,8 @@ it('waits for both startup dependencies before mounting the first React tree', a
   finishTheme();
   await Promise.resolve();
   expect(mocks.render).not.toHaveBeenCalled();
+  expect(mocks.prepareWorkspace).not.toHaveBeenCalled();
   finishPlatform();
   await vi.waitFor(() => expect(mocks.render).toHaveBeenCalledOnce());
+  expect(mocks.prepareWorkspace).toHaveBeenCalledOnce();
 });

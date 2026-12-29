@@ -25,9 +25,10 @@ export function Organizer({ currentPath, onOpen, expanded, onExpandedChange }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = ()=>setSection(undefined);
   const refresh = useCallback(async () => {
-    const config = await window.tabula.config.all();
-    setRules(config.smartCollections ?? []);
-    setSpaces(config.namedWorkspaces ?? []);
+    const { config } = window.tabula;
+    const { smartCollections, namedWorkspaces } = await (config.organizer?.() ?? config.all());
+    setRules(previous => smartCollections?.length ? smartCollections : previous.length ? [] : previous);
+    setSpaces(previous => namedWorkspaces?.length ? namedWorkspaces : previous.length ? [] : previous);
   },[]);
   useEffect(()=>{
     void refresh().catch(report);

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { FsEntry } from '@tabula/bridge';
+import type { PaneFileData } from '../../stores/file/types';
 import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { priorOffset, rememberOffset } from '../../stores/file/locations';
@@ -22,9 +23,8 @@ export async function matchPrefix(entries: FsEntry[], query: string, allowPinyin
   });
 }
 
-export function useTypeahead(paneId: string, entries: FsEntry[], body: React.RefObject<HTMLDivElement>, cols: number) {
+export function useTypeahead(paneId: string, entries: FsEntry[], body: React.RefObject<HTMLDivElement>, cols: number, data: PaneFileData | undefined) {
   const input = useRef<HTMLInputElement>(null);
-  const data = useFileStore(s => s.panes[paneId]);
   const location = data?.location;
   const sequence = useRef(0);
   const buffer = useRef('');
@@ -61,7 +61,7 @@ export function useTypeahead(paneId: string, entries: FsEntry[], body: React.Ref
     if (seq !== sequence.current || !match || !data || !body.current || useFileStore.getState().panes[paneId]?.entries !== data.entries) return;
     state.selectOne(paneId, match.path);
     const grid = data.viewMode === 'grid';
-    const row = buildViewRows(entries, data.groupBy, grid ? cols : 1, grid ? gridRowHeight(state.thumbnailSize) : FILE_VIEW_METRICS.rowHeight)
+    const row = buildViewRows(entries, data.groupBy, grid ? cols : 1, grid ? gridRowHeight(data.iconSize ?? state.thumbnailSize) : FILE_VIEW_METRICS.rowHeight)
       .find(row => row.entries.includes(match));
     if (row) body.current.scrollTop = Math.max(0, row.top - (body.current.clientHeight - row.height) / 2);
   }, [entries, data, body, cols, paneId]);

@@ -49,7 +49,8 @@
   background: var(--control-fill);
   box-shadow: inset 0 0 0 .5px var(--border);
 }
-.toolbar-view-switch .toolbar-btn { width: 32px; height: 26px; border-radius: 7px; }
+/* Change the segmented selection with the content, without repainting old modes. */
+.toolbar-view-switch .toolbar-btn { width: 32px; height: 26px; border-radius: 7px; transition: none; }
 .toolbar-view-switch .toolbar-btn.active {
   background: var(--control-selected);
   box-shadow: var(--control-shadow);
@@ -62,7 +63,7 @@
   .toolbar-search .toolbar-btn { width: 30px; justify-content: center; background: none; box-shadow: none; }
   .toolbar-search .toolbar-btn span { display: none; }
 }
-@container pane (max-width: 640px) {
+@container pane (max-width: 724px) {
   .toolbar-view-switch, .toolbar-arrange { display: none; }
   .toolbar-location { font-size: 14px; }
   .toolbar.searching .toolbar-split, .toolbar.searching .toolbar-create { display: none; }

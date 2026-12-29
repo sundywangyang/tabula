@@ -8,8 +8,8 @@
  *  - listDrives:走 DriveProvider(Win PowerShell / macOS df+mount / Linux df+findmnt)
  *  - 其他:全平台一致(Node fs API)
  */
-import { promises as fs, statfsSync } from 'node:fs';
-import { join, basename, extname } from 'node:path';
+import nodeFs, { promises as fs, statfsSync, type Stats } from 'node:fs';
+import { join, basename, extname, isAbsolute, sep } from 'node:path';
 import type { DriveInfo, FsEntry, ListDirResult, Result, SearchRequest, SearchResult, SearchHit, SearchCoverage, FileTypeFilter } from '@tabula/bridge';
 import { pathKey } from './path-safety';
 import { directoryFlags, fileFlags } from './attributes';
@@ -37,60 +37,83 @@ function ok<T>(data: T): Result<T> {
 // Keep the number of native stat requests bounded even in very large folders.
 const DIRECTORY_STAT_CONCURRENCY = 32;
 
-export async function listDir(path: string, signal?: AbortSignal): Promise<Result<ListDirResult>> {
+/** Address dialogs only need to verify that the directory can be opened. */
+export async function checkDirectory(path: string): Promise<Result<void>> {
   try {
-    const entries = await fs.readdir(path, { withFileTypes: true });
+    const dir = await fs.opendir(path);
+    await dir.close();
+    return ok(undefined);
+  } catch (err) {
+    return mapError(err, path);
+  }
+}
+
+export async function listDir(path: string, signal?: AbortSignal, scope?: 'folders'): Promise<Result<ListDirResult>> {
+  try {
     signal?.throwIfAborted();
-    const attributes = await directoryFlags(path);
+    const raw = await fs.readdir(path, { withFileTypes: true });
+    signal?.throwIfAborted();
+    // Follow links only when needed to decide whether the target is a directory.
+    const entries = scope === 'folders' ? raw.filter(item => item.isDirectory() || item.isSymbolicLink()) : raw;
+    if (!entries.length) return ok({ path, entries: [], total: 0 });
+    const attributes = await directoryFlags(path, raw.length, signal);
     signal?.throwIfAborted();
     const items = new Array<FsEntry>(entries.length);
+    // readdir supplies single names. Normalize the shared parent once.
+    const prefix = isAbsolute(path) ? join(path, sep) : null;
     let next = 0;
-    const readEntries = async () => {
-      while (next < entries.length) {
-        signal?.throwIfAborted();
-        const index = next++;
-        const dirent = entries[index];
-        const full = join(path, dirent.name);
-        const attrs = attributes.get(dirent.name);
-        const stats = attrs?.cloudState === 'online' ? null : await fs.stat(full).catch(() => null);
-        const ext = dirent.isDirectory() ? '' : extname(dirent.name).toLowerCase();
-        if (!stats) {
-          items[index] = {
-            ...attributes.get(dirent.name),
-            name: dirent.name,
-            path: full,
-            isDirectory: dirent.isDirectory(),
-            isFile: dirent.isFile(),
-            isSymlink: dirent.isSymbolicLink(),
-            size: attrs?.size ?? 0,
-            mtime: attrs?.mtime ?? 0,
-            atime: 0,
-            ctime: 0,
-            birthtime: 0,
-            ext,
-            mode: 0,
-          };
-          continue;
-        }
-        items[index] = {
-          ...attributes.get(dirent.name),
-          name: dirent.name,
-          path: full,
-          isDirectory: stats.isDirectory(),
-          isFile: stats.isFile(),
-          isSymlink: dirent.isSymbolicLink(),
-          size: stats.size,
-          mtime: stats.mtimeMs,
-          atime: stats.atimeMs,
-          ctime: stats.ctimeMs,
-          birthtime: stats.birthtimeMs,
-          ext: stats.isDirectory() ? '' : ext,
-          mode: stats.mode,
-        };
-      }
+    const save = (index: number, full: string, stats?: Stats) => {
+      const dirent = entries[index];
+      const attrs = attributes.get(dirent.name);
+      const directory = stats ? stats.isDirectory() : dirent.isDirectory();
+      const item: FsEntry = {
+        name: dirent.name,
+        path: full,
+        isDirectory: directory,
+        isFile: stats ? stats.isFile() : dirent.isFile(),
+        isSymlink: dirent.isSymbolicLink(),
+        size: stats?.size ?? attrs?.size ?? 0,
+        mtime: stats?.mtimeMs ?? attrs?.mtime ?? 0,
+        atime: stats?.atimeMs ?? 0,
+        ctime: stats?.ctimeMs ?? 0,
+        birthtime: stats?.birthtimeMs ?? 0,
+        ext: directory || dirent.isDirectory() ? '' : extname(dirent.name).toLowerCase(),
+        mode: stats?.mode ?? 0,
+      };
+      if (stats) item.fileId = `${stats.dev}:${stats.ino}:${stats.ctimeMs}`;
+      if (attrs) Object.assign(item, attrs);
+      items[index] = item;
     };
+
+    // One promise and one callback per worker, independent of directory size.
+    // Each dispatched stat owns a single slot until its callback returns.
+    const readEntries = () => new Promise<void>((resolve, reject) => {
+      let index = -1;
+      let full = '';
+      function advance(error?: NodeJS.ErrnoException | null, stats?: Stats) {
+        try {
+          signal?.throwIfAborted();
+          // An inaccessible or disappearing file still has a directory entry.
+          if (index >= 0) save(index, full, error ? undefined : stats);
+          while (next < entries.length) {
+            index = next++;
+            const name = entries[index].name;
+            full = prefix === null ? join(path, name) : prefix + name;
+            if (attributes.get(name)?.cloudState !== 'online') {
+              nodeFs.stat(full, advance);
+              return;
+            }
+            save(index, full);
+          }
+          resolve();
+        } catch (e) { reject(e); }
+      }
+      advance();
+    });
     await Promise.all(Array.from({ length: Math.min(DIRECTORY_STAT_CONCURRENCY, entries.length) }, readEntries));
-    return ok({ path, entries: items, total: items.length });
+    signal?.throwIfAborted();
+    const listed = scope === 'folders' ? items.filter(item => item.isDirectory) : items;
+    return ok({ path, entries: listed, total: listed.length });
   } catch (err) {
     return mapError(err, path) as Result<ListDirResult>;
   }

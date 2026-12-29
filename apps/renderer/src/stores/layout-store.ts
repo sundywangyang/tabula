@@ -29,7 +29,7 @@
  *   tabDrag.start / setDropTarget / setDropEdge / end
  */
 import { create } from 'zustand';
-import type { LayoutNode, SplitDirection, Tab, WindowSessionSnapshot } from '@tabula/bridge';
+import type { AppConfig, LayoutNode, SplitDirection, Tab, WindowSessionSnapshot } from '@tabula/bridge';
 import { useFileStore } from './file-store';
 import { makeFolderTab } from './folder-tab';
 import { getCachedRootPath } from '../platform-cache';
@@ -67,7 +67,7 @@ interface LayoutStore {
   closedTabs: Array<{ paneId: string; index: number; tab: Tab }>;
 
   // 生命周期
-  hydrateFromConfig: () => Promise<void>;
+  hydrateFromConfig: (snapshot?: AppConfig & { layoutV1?: PersistedLayout }) => Promise<void>;
   snapshot: () => WindowSessionSnapshot;
   restoreWorkspace: (data: WindowSessionSnapshot) => void;
   persistImmediate: () => Promise<void>;
@@ -309,12 +309,12 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
   /** 200ms 防抖持久化 */
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
   let persistInFlight = false;
-  let pendingPersist: WindowSessionSnapshot | null = null;
+  let pendingPersist = false;
 
   const schedulePersist = () => {
     if (persistTimer) clearTimeout(persistTimer);
-    const snap = makeSnapshot();
-    pendingPersist = snap;
+    // Coalesce snapshot construction as well as disk writes during key repeat.
+    pendingPersist = true;
     persistTimer = setTimeout(() => {
       persistTimer = null;
       void flushPersist();
@@ -328,8 +328,8 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
       return;
     }
     if (!pendingPersist) return;
-    const data = pendingPersist;
-    pendingPersist = null;
+    const data = makeSnapshot();
+    pendingPersist = false;
     persistInFlight = true;
     try {
       // 走 electron-store(config:cfg:set,key 写在 AppConfig 之外需要 store 接受任意 key)
@@ -351,12 +351,12 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
     tabDrag: null,
     closedTabs: [],
 
-    hydrateFromConfig: async () => {
+    hydrateFromConfig: async (snapshot) => {
       try {
         const session = typeof window.tabula.windows?.getSession === 'function' ? await window.tabula.windows.getSession() : null;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const all = !session || session.allowLegacy ? (await (window.tabula.config.all as any)()) as Record<string, unknown> : {};
-        const data = session?.snapshot ?? (session && !session.allowLegacy ? undefined : all[PERSIST_KEY] as PersistedLayout | undefined);
+        const legacy = !session?.snapshot && (!session || session.allowLegacy)
+          ? (snapshot ?? await window.tabula.config.all()) as { layoutV1?: PersistedLayout } : undefined;
+        const data = session?.snapshot ?? legacy?.layoutV1;
         if (data && data.rootLayout && data.activePaneId) {
           // P2 v2: 老持久化数据的 split 节点没有 id,这里回填,避免 setSplitSizes 找不到节点
           let rootLayout = ensureSplitIds(data.rootLayout);
@@ -395,7 +395,7 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
         clearTimeout(persistTimer);
         persistTimer = null;
       }
-      pendingPersist = makeSnapshot();
+      pendingPersist = true;
       await flushPersist();
     },
     queuePersist: () => { if (get().hydrated) schedulePersist(); },

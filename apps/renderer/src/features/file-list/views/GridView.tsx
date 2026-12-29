@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import type { FsEntry } from '@tabula/bridge';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useFileWindow } from './use-file-window';
 import { getCachedTags } from '../../../stores/file/tag-cache';
 import { FileThumb } from './FileThumb';
 import { RenameInput } from './RenameInput';
 import { computeOverlayStyle, displayName, FILE_DRAG_HINT, type FileViewProps } from './shared';
-import { buildViewRows, gridRowHeight } from '../view-layout';
+import { gridRowHeight } from '../view-layout';
 
 // =================== 网格视图 ====================
 
@@ -33,15 +33,7 @@ export function GridView({
   rubberBand,
 }: FileViewProps & { thumbnailSize: number; cols: number; }) {
   const parentRef = useRef<HTMLDivElement | null>(null);
-  const rows = useMemo(() => buildViewRows(entries, groupBy, cols, gridRowHeight(thumbnailSize)), [entries, groupBy, cols, thumbnailSize]);
-  const rowVirtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: index => rows[index].height,
-    overscan: 4,
-  });
-  useEffect(() => { rowVirtualizer.measure(); }, [thumbnailSize, groupBy, cols, entries]);
-
+  const { rows, totalHeight } = useFileWindow(parentRef, entries, groupBy, cols, gridRowHeight(thumbnailSize));
   const overlayStyle = rubberBand
     ? computeOverlayStyle(parentRef.current, rubberBand)
     : null;
@@ -62,26 +54,25 @@ export function GridView({
       {overlayStyle && <div className="rubber-band-rect" style={overlayStyle} />}
       <div
         style={{
-          height: `${rowVirtualizer.getTotalSize()}px`,
+          height: `${totalHeight}px`,
           position: 'relative',
           width: '100%',
         }}
       >
-        {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-          const row = rows[virtualRow.index];
-          if (row.header) return <div className="file-list-group-header" key={`header-${row.header}`} style={{ position: 'absolute', transform: `translateY(${virtualRow.start}px)`, height: virtualRow.size, width: '100%' }}>{row.header}</div>;
+        {rows.map((row) => {
+          if (row.header) return <div className="file-list-group-header" key={`header-${row.header}`} style={{ position: 'absolute', transform: `translateY(${row.top}px)`, height: row.height, width: '100%' }}>{row.header}</div>;
           const rowItems = row.entries;
           return (
             <div
-              key={virtualRow.index}
+              key={row.top}
               className="grid-row"
               style={{
                 position: 'absolute',
                 top: 0,
                 left: 0,
                 right: 0,
-                transform: `translateY(${virtualRow.start}px)`,
-                height: `${virtualRow.size}px`,
+                transform: `translateY(${row.top}px)`,
+                height: `${row.height}px`,
               }}
             >
               {rowItems.map((entry) => (

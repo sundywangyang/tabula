@@ -32,23 +32,30 @@ function transpileExtHost(): Plugin {
 
 // Compile only at build time. Windows builds without the Framework compiler and
 // cross-builds can still use the streaming PowerShell reader.
-function buildTrashReader(): Plugin {
+function buildWindowsHelpers(): Plugin {
   return {
-    name: 'tabula:windows-trash-reader',
+    name: 'tabula:windows-helpers',
     closeBundle() {
       if (process.platform !== 'win32') return;
       const csc = resolve(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
-      const result = spawnSync(csc, [
-        '/nologo', '/optimize+', '/platform:x64',
-        '/out:' + resolve(workspaceRoot, 'out/main/TabulaTrash.exe'),
-        resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashReader.cs'),
-        resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashMetadata.cs'),
-        resolve(workspaceRoot, 'apps/main/src/main/providers/trash/TrashRestore.cs'),
-      ], { cwd: workspaceRoot, stdio: 'inherit', windowsHide: true });
-      if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
-        console.warn('Windows C# compiler unavailable. PowerShell listing is available, verified restore requires TabulaTrash.exe.');
-      } else if (result.status !== 0) {
-        throw result.error ?? new Error('Failed to compile TabulaTrash.exe');
+      const helpers = {
+        TabulaTrash: ['providers/trash/TrashReader.cs', 'providers/trash/TrashMetadata.cs', 'providers/trash/TrashRestore.cs'],
+        TabulaClipboard: ['fs/WindowsFileClipboard.cs'],
+        TabulaAttributes: ['fs/WindowsDirectoryFlags.cs'],
+      };
+      for (const [name, sources] of Object.entries(helpers)) {
+        const result = spawnSync(csc, [
+          '/nologo', '/optimize+', '/platform:x64', '/codepage:65001',
+          // The file helpers only use pipes. No console host is required.
+          ...(name === 'TabulaTrash' ? [] : ['/target:winexe']),
+          '/out:' + resolve(workspaceRoot, 'out/main/' + name + '.exe'),
+          ...sources.map(source => resolve(workspaceRoot, 'apps/main/src/main', source)),
+        ], { cwd: workspaceRoot, stdio: 'inherit', windowsHide: true });
+        if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+          console.warn('Windows C# compiler unavailable. Using PowerShell fallbacks. Verified restore requires TabulaTrash.exe.');
+          return;
+        }
+        if (result.status !== 0) throw result.error ?? new Error('Failed to compile ' + name + '.exe');
       }
     },
   };
@@ -58,7 +65,7 @@ export default defineConfig({
   main: {
     plugins: [
       transpileExtHost(),
-      buildTrashReader(),
+      buildWindowsHelpers(),
       externalizeDepsPlugin({ exclude: ['@tabula/bridge', '@tabula/core', '@tabula/ext-api'] }),
     ],
     resolve: {
@@ -80,6 +87,7 @@ export default defineConfig({
     },
     build: {
       outDir: 'out/main',
+      minify: 'esbuild',
       lib: {
         entry: resolve(workspaceRoot, 'apps/main/src/main/index.ts'),
       },
@@ -107,6 +115,7 @@ export default defineConfig({
     },
     build: {
       outDir: 'out/preload',
+      minify: 'esbuild',
       lib: {
         // P7: 多 entry,主入口 + splash preload
         entry: {
@@ -135,6 +144,7 @@ export default defineConfig({
     },
     build: {
       outDir: resolve(workspaceRoot, 'out/renderer'),
+      minify: 'esbuild',
       rollupOptions: {
         input: resolve(workspaceRoot, 'apps/renderer/index.html'),
       },

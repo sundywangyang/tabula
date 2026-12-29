@@ -9,7 +9,7 @@ import { openWindowsApplicationChooser } from '../services/open-with';
 import { getArchiveApplications, openWithArchiveApplication } from '../services/archive-applications';
 import { rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { IpcChannels } from '@tabula/bridge';
+import { IpcChannels, packDirectory } from '@tabula/bridge';
 import type {
   AppConfig,
   FolderViewSettings,
@@ -35,6 +35,7 @@ import { FileOperations } from '../fs/operations';
 import { ejectDrive } from '../providers/drive/eject';
 import { DirectoryWatchManager } from '../fs/directory-watch';
 import { TransferJobs } from '../fs/transfer-jobs';
+import { macFileClipboard, runAppKit } from '../fs/mac-file-clipboard';
 import { readWindowsFileClipboard, writeWindowsFileClipboard, clearWindowsFileClipboard } from '../fs/windows-file-clipboard';
 import { mapError, ok } from '../fs/result';
 import { readRtf } from '../fs/rtf';
@@ -42,7 +43,7 @@ import { registerFileOperationHandlers } from './file-operations';
 import * as trashService from '../fs/trash';
 import * as dirSizeService from '../fs/dir-size';
 import { getThumbnail } from '../fs/thumbnail';
-import { getConfig, setConfig, getAllConfig } from '../store/config';
+import { getConfig, setConfig, getAllConfig, setFolderView } from '../store/config';
 import { registerLayout } from './layout';
 import { extensionHost } from '../ext-host/extension-host';
 import { getLogPaths, readTail, installLogSink } from '../infra/logger';
@@ -92,13 +93,22 @@ export function registerIpcHandlers(ctx: IpcContext) {
   const dragIcons = new DragIconCache(path => app.getFileIcon(path, { size: 'normal' }));
   const historyDir = join(app.getPath('userData'), 'undo', `${process.pid}-${Date.now()}`);
   const fileOperations = new FileOperations(historyDir, (path) => shell.trashItem(path), undoManager, {
+    shortcut: async (source,destination) => {
+      if (process.platform==='win32') {
+        if (!shell.writeShortcutLink(destination,'create',{target:source})) throw Error('创建快捷方式失败');
+      } else if (process.platform==='darwin') {
+        if (await runAppKit({action:'alias',source,destination})!==true) throw Error('创建替身失败');
+      } else throw Error('当前系统不支持快捷方式，可使用符号链接');
+    },
     migrate: (mappings, copy) => { tagsStore.migrateTags(mappings, copy); migrateFolderIcons(mappings, copy); }, record: recordActivity,
   });
+  const macClipboard=macFileClipboard();
   const transfers = new TransferJobs(fileOperations, (job) => {
     for (const window of ctx.windowManager.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IpcChannels.TRANSFER_UPDATE, job);
   }, async (mode, request) => {
-    if (process.platform === 'win32' && mode === 'move' && request.clipboardSequence !== undefined) {
-      await clearWindowsFileClipboard(request.clipboardSequence);
+    if (mode === 'move' && request.clipboardSequence !== undefined) {
+      if (process.platform==='darwin') await macClipboard.clear(request.clipboardSequence);
+      else if (process.platform==='win32') await clearWindowsFileClipboard(request.clipboardSequence);
     }
   }, join(app.getPath('userData'), 'transfers'));
   ipcMain.handle(IpcChannels.TRANSFER_START, (_event, mode, request) => {
@@ -146,23 +156,24 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.PLATFORM_SPECIAL_PATHS, () => ({
     home: app.getPath('home'), desktop: app.getPath('desktop'), downloads: app.getPath('downloads'),
     documents: app.getPath('documents'), pictures: app.getPath('pictures'), music: app.getPath('music'),
-    videos: app.getPath('videos'),
+    videos: app.getPath('videos'), temp: app.getPath('temp'),
   }));
 
   // =================== FS ===================
   const listings = new WeakMap<Electron.WebContents, Map<number,AbortController>>();
   ipcMain.handle(IpcChannels.FS_CANCEL_LIST, ({ sender }, id: number) => { listings.get(sender)?.get(id)?.abort(); });
-  ipcMain.handle(IpcChannels.FS_LIST_DIR, async ({ sender }, p: string, id?: number) => {
+  ipcMain.handle(IpcChannels.FS_CHECK_DIRECTORY, (_event, path: string) => fsService.checkDirectory(path));
+  ipcMain.handle(IpcChannels.FS_LIST_DIR, async ({ sender }, p: string, id?: number, scope?: 'folders', compact?: boolean) => {
     const pending = listings.get(sender) ?? new Map<number,AbortController>();
     const controller = new AbortController();
     if (id !== undefined) {
       listings.set(sender, pending);
       pending.set(id, controller);
     }
-    const result = await fsService.listDir(p, controller.signal).finally(() => {
+    const result = await fsService.listDir(p, controller.signal, scope).finally(() => {
       if (id !== undefined && pending.get(id) === controller) pending.delete(id);
     });
-    if (!result.ok) return result;
+    if (!result.ok || scope === 'folders') return result;
     const { entries } = result.data;
     const folders = entries.filter(entry => entry.isDirectory && entry.cloudState !== 'online');
     if (folders.length) {
@@ -177,7 +188,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
       // A broken tag file must not block browsing or clear known tags.
       console.warn('[ipc] Failed to read directory tags', error);
     }
-    return result;
+    return compact === true ? ok(packDirectory(result.data)) : result;
   });
   ipcMain.handle(IpcChannels.FS_READ_FILE, (_e, p: string, enc?: 'utf-8' | 'binary') =>
     fsService.readFile(p, enc),
@@ -262,15 +273,27 @@ export function registerIpcHandlers(ctx: IpcContext) {
 
   // =================== Clipboard (new) ===================
   ipcMain.handle(IpcChannels.FS_READ_FILE_CLIPBOARD, async () => {
-    try { if (process.platform !== 'win32') throw new Error('当前平台不支持原生文件剪贴板'); return ok(await readWindowsFileClipboard()); }
+    try {
+      if (process.platform==='darwin') return ok(await macClipboard.read());
+      if (process.platform!=='win32') throw new Error('当前平台不支持原生文件剪贴板');
+      return ok(await readWindowsFileClipboard());
+    }
     catch (error) { return mapError(error); }
   });
   ipcMain.handle(IpcChannels.FS_WRITE_FILE_CLIPBOARD, async (_e, paths: string[], mode: 'copy' | 'cut') => {
-    try { if (process.platform !== 'win32' || !['copy', 'cut'].includes(mode)) throw new Error('不支持的剪贴板操作'); return ok(await writeWindowsFileClipboard(paths, mode)); }
+    try {
+      if (process.platform==='darwin') return ok(await macClipboard.write(paths,mode));
+      if (process.platform!=='win32' || !['copy','cut'].includes(mode)) throw new Error('不支持的剪贴板操作');
+      return ok(await writeWindowsFileClipboard(paths,mode));
+    }
     catch (error) { return mapError(error); }
   });
   ipcMain.handle(IpcChannels.FS_CLEAR_FILE_CLIPBOARD, async (_e, sequence: number) => {
-    try { if (process.platform !== 'win32') throw new Error('当前平台不支持原生文件剪贴板'); return ok(await clearWindowsFileClipboard(sequence)); }
+    try {
+      if (process.platform==='darwin') return ok(await macClipboard.clear(sequence));
+      if (process.platform!=='win32') throw new Error('当前平台不支持原生文件剪贴板');
+      return ok(await clearWindowsFileClipboard(sequence));
+    }
     catch (error) { return mapError(error); }
   });
   ipcMain.handle(IpcChannels.FS_WRITE_CLIPBOARD, (_e, text: string) => {
@@ -509,22 +532,27 @@ export function registerIpcHandlers(ctx: IpcContext) {
     setConfig(key, value as never),
   );
   ipcMain.handle(IpcChannels.CFG_ALL, () => getAllConfig());
+  // Window sessions can include thousands of selected paths. Keep those out
+  // of the sidebar's focus-time refresh.
+  ipcMain.handle(IpcChannels.CFG_ORGANIZER, () => {
+    const { smartCollections, namedWorkspaces } = getAllConfig();
+    return { smartCollections, namedWorkspaces };
+  });
   const folderKey = (path: string) => {
     if (typeof path !== 'string' || !path || path.length > 32768) throw new Error('目录路径无效');
     const normalized = path.replace(/[\\/]+/g, '/').replace(/\/$/, '');
     return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
   };
   ipcMain.handle(IpcChannels.CFG_FOLDER_VIEW_GET, (_e, path: string) => getConfig('folderViews')?.[folderKey(path)] ?? null);
-  ipcMain.handle(IpcChannels.CFG_FOLDER_VIEW_SET, (_e, path: string, patch: FolderViewSettings) => {
+  ipcMain.handle(IpcChannels.CFG_FOLDER_VIEW_SET, (_e, path: string, patch: FolderViewSettings, rememberDefault?: boolean) => {
     if (!patch || typeof patch !== 'object' ||
-      (patch.viewMode !== undefined && !['list', 'grid', 'details'].includes(patch.viewMode)) ||
+      (patch.viewMode !== undefined && !['list', 'grid', 'details', 'columns', 'gallery'].includes(patch.viewMode)) ||
+      (patch.iconSize !== undefined && (!Number.isInteger(patch.iconSize) || patch.iconSize < 40 || patch.iconSize > 160)) ||
       (patch.sortBy !== undefined && !['name', 'size', 'mtime', 'type'].includes(patch.sortBy)) ||
       (patch.sortDir !== undefined && patch.sortDir !== null && !['asc', 'desc'].includes(patch.sortDir)) ||
       (patch.columnWidths !== undefined && (!patch.columnWidths || Object.entries(patch.columnWidths).some(([key, value]) => !['size', 'mtime', 'type'].includes(key) || typeof value !== 'number' || !Number.isFinite(value) || value < 60 || value > 600))) ||
       (patch.visibleColumns !== undefined && (!patch.visibleColumns || Object.entries(patch.visibleColumns).some(([key, value]) => !['size', 'mtime', 'type'].includes(key) || typeof value !== 'boolean')))) throw new Error('目录视图设置无效');
-    const key = folderKey(path);
-    const existing = getConfig('folderViews') ?? {};
-    setConfig('folderViews', { ...existing, [key]: { ...existing[key], ...patch } });
+    setFolderView(folderKey(path), patch, rememberDefault === true);
   });
 
   // =================== P7 Splash ===================

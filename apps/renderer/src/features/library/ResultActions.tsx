@@ -32,6 +32,7 @@ export function ResultActions({ page, paneId, select, rerun }: {
       if (target !== paneId || busy || review) return;
       switch (commandId) {
         case 'file.select-all': return select(new Set(page.search.results.map(row => row.path)));
+        case 'file.copy-path': if (selected.length) void window.tabula.fs.writeClipboard([...page.selected].join('\n')); break;
         case 'file.copy': if (selected.length) files.copyPaths(paneId, [...page.selected]); break;
         case 'file.cut': void request('cut'); break;
         case 'file.delete-permanent': void request('permanent'); break;

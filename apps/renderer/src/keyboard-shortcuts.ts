@@ -8,20 +8,14 @@ import { useLayoutStore } from './stores/layout-store';
 import { inRecycleBin } from './stores/file/deletion';
 import { useUiDialogsStore } from './stores/ui-dialogs-store';
 
-function normalizeKey(key: string): string {
-  const normalized = key.toLowerCase();
-  return ({ ' ': 'space', spacebar: 'space', del: 'delete', esc: 'escape', '|': '\\' } as Record<string, string>)[normalized] ?? normalized;
-}
+import { normalizeKey, shortcutKey, type ShortcutEvent } from './shortcut-label';
 
-export function findShortcutCommand(
-  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>,
-  bindings: ReadonlyMap<string, KeyCombo | null>,
-  platform: string,
-): string | null {
+export function findShortcutCommand(event:ShortcutEvent, bindings: ReadonlyMap<string, KeyCombo | null>, platform:string):string|null {
+  const key=shortcutKey(event,platform);
   for (const [command, combo] of bindings) {
     if (!combo) continue;
     const macPrimary = platform === 'macos' && combo.ctrl && !combo.meta && event.metaKey && !event.ctrlKey;
-    if (normalizeKey(event.key) === normalizeKey(combo.key)
+    if (key === normalizeKey(combo.key)
       && event.ctrlKey === (macPrimary ? false : combo.ctrl)
       && event.metaKey === (macPrimary ? true : combo.meta)
       && event.altKey === combo.alt && event.shiftKey === combo.shift) return command;
@@ -78,6 +72,10 @@ export function handleShortcutKeyDown(event: KeyboardEvent): void {
     if (file.previewState) file.closePreview();
     else {
       const paneId = useLayoutStore.getState().activePaneId;
+      if (file.panes[paneId]?.slideshow) {
+        useFileStore.setState(s=>({panes:{...s.panes,[paneId]:{...s.panes[paneId],slideshow:false}}}));
+        return;
+      }
       if (inRecycleBin(paneId)) file.trashClearSelection();
       else {
         file.clearSelection(paneId);
@@ -88,7 +86,9 @@ export function handleShortcutKeyDown(event: KeyboardEvent): void {
     return;
   }
   if (!command) return;
-  if (file.previewState && command !== 'preview.toggle') return;
+  if (event.target instanceof Element && event.target.closest('.browse-columns button,.gallery-controls button,.selection-info button,.browse-preview button') &&
+    !event.ctrlKey && !event.altKey && !event.metaKey && ['enter','space'].includes(normalizeKey(event.key))) return;
+  if (file.previewState && command !== 'preview.toggle' && command !== 'preview.quick') return;
   event.preventDefault(); event.stopPropagation();
   if ((command === 'file.delete' || command === 'file.trash-alternate' || command === 'file.delete-permanent') &&
       (event.repeat || document.querySelector('.trash-pane .sidebar-ctxmenu'))) return;

@@ -1,6 +1,7 @@
 /**
  * 通过 contextBridge 暴露给渲染进程的主进程 API 类型定义。
  */
+import type { DirectoryTransfer } from './directory-transfer';
 import type {
   AppConfig,
   WindowSessionSnapshot,
@@ -97,7 +98,7 @@ export interface TabulaAPI {
     defaultRootPath(): Promise<string>;
     specialPaths(): Promise<{
       home: string; desktop: string; downloads: string; documents: string;
-      pictures: string; music: string; videos: string;
+      pictures: string; music: string; videos: string; temp?: string;
     }>;
   };
 
@@ -158,7 +159,9 @@ export interface TabulaAPI {
   // 文件系统
   fs: {
     cancelList?(request: number): Promise<void>;
-    listDir(path: string, request?: number): Promise<Result<ListDirResult>>;
+    checkDirectory(path: string): Promise<Result<void>>;
+    listDir(path: string, request?: number, scope?: 'folders'): Promise<Result<ListDirResult>>;
+    listPaneDirectory?(path: string, request: number): Promise<Result<DirectoryTransfer>>;
     readFileClipboard(): Promise<Result<NativeFileClipboard>>;
     writeFileClipboard(paths: string[], mode: 'copy' | 'cut'): Promise<Result<NativeFileClipboard>>;
     clearFileClipboard(sequence: number): Promise<Result<boolean>>;
@@ -177,6 +180,8 @@ export interface TabulaAPI {
     getPathForFile(file: File): string;
     move(req: MoveOrCopyRequest): Promise<Result<void>>;
     copy(req: MoveOrCopyRequest): Promise<Result<void>>;
+    createShortcut(source:string, directory:string):Promise<Result<string>>;
+    groupFolder(parent: string, name: string, entries: import('./types').SearchVersion[]): Promise<Result<string>>;
     mkdir(path: string, name?: string): Promise<Result<string>>;
     exists(path: string): Promise<boolean>;
     stat(path: string): Promise<Result<FsEntry>>;
@@ -339,8 +344,9 @@ export interface TabulaAPI {
     get<K extends keyof AppConfig>(key: K): Promise<AppConfig[K]>;
     set<K extends keyof AppConfig>(key: K, value: AppConfig[K]): Promise<void>;
     all(): Promise<AppConfig>;
+    organizer?(): Promise<Pick<AppConfig, 'smartCollections' | 'namedWorkspaces'>>;
     getFolderView(path: string): Promise<FolderViewSettings | null>;
-    setFolderView(path: string, patch: FolderViewSettings): Promise<void>;
+    setFolderView(path: string, patch: FolderViewSettings, rememberDefault?: boolean): Promise<void>;
   };
 
   // 快捷键 (P7 v1)
@@ -355,7 +361,7 @@ export interface TabulaAPI {
      */
     setBinding(commandId: string, combo: KeyCombo | null): Promise<SetBindingResult>;
     /** 重置所有用户自定义,恢复默认绑定 */
-    windowsPreset(trash: boolean, confirmed?: string[]): Promise<string[]>;
+    windowsPreset(trash: boolean, confirmed?: string[], style?: 'windows'|'finder'): Promise<string[]>;
     onChanged(listener: () => void): () => void;
     resetAll(): Promise<void>;
   };

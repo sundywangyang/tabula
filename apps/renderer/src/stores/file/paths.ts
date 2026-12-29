@@ -84,6 +84,7 @@ export function parentPath(p: string): string {
   const m = p.match(/^(.*)[\\/]([^\\/]+)[\\/]?$/);
   if (m) {
     const parent = m[1];
+    if (!parent && p.startsWith('/')) return '/';
     if (/^[a-zA-Z]:$/.test(parent)) return parent + '\\';
     return parent;
   }
@@ -107,4 +108,37 @@ export function findPaneInLayout(
     if (result) return result;
   }
   return null;
+}
+
+const homeAlias = /^(~|%USERPROFILE%|%HOME%|%TEMP%|%TMP%)(?=[\\/]|$)/i;
+
+/** Resolve against the active directory, never Electron's process working directory. */
+export function addressPath(value:string, current:string, special?:{home:string;temp?:string}):string {
+  let path=value.trim().replace(/^"(.*)"$/,'$1');
+  const alias=homeAlias.exec(path)?.[0];
+  if (alias && special) {
+    const base=/^%T(?:EM|M)P%$/i.test(alias) ? special.temp : special.home;
+    if (!base) throw Error('无法获取该目录');
+    path=base+path.slice(alias.length);
+  }
+  if (/^[a-z]:$/i.test(path)) return path+'\\';
+  if (!/^(?:[a-z]:[\\/]|[\\/])/i.test(path)) {
+    if (!current || /^(tabula|trash):/.test(current)) throw Error('请输入完整路径');
+    path=joinPath(current,path);
+  }
+  if (/^[a-z]:[\\/]/i.test(path) || path.startsWith('\\\\')) path=path.replace(/\//g,'\\');
+  const lastSlash=/[\\/]$/.test(path);
+  const parts=pathToBreadcrumb(path);
+  if (!parts.length || !/(^|[\\/])\.{1,2}([\\/]|$)/.test(path)) return path;
+  let result=parts[0].path;
+  for (const part of parts.slice(1)) {
+    if (part.name==='..') result=parentPath(result) || result;
+    else if (part.name!=='.') result=joinPath(result,part.name);
+  }
+  if (/^\\\\[^\\/]+[\\/][^\\/]+$/.test(result)) return result+'\\';
+  return lastSlash ? joinPath(result,'') : result;
+}
+
+export function needsSpecialPath(value:string) {
+  return homeAlias.test(value.trim().replace(/^"/,''));
 }

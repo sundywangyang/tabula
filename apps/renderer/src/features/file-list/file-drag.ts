@@ -1,7 +1,14 @@
 import type { DragEvent } from 'react';
 import { useFileStore, type DragState } from '../../stores/file-store';
+import { getCachedPlatform } from '../../platform-cache';
+import { createShortcuts } from '../../stores/file/shortcuts';
 import { virtualPage } from '../../stores/file/locations';
 import { parentPath, sameFilePath } from '../../stores/file/paths';
+
+export function shortcutDrag(event: Pick<DragEvent,'altKey'|'metaKey'>) {
+  const platform=getCachedPlatform();
+  return event.altKey && (platform==='windows' || (platform==='macos' && event.metaKey));
+}
 
 function isDirectoryTarget(path?: string): path is string {
   return !!path && path !== 'trash:///' && !virtualPage(path);
@@ -21,9 +28,10 @@ export function dragOverDirectory(
   if (!dragState || !isDirectoryTarget(path)) return;
   event.preventDefault();
   event.stopPropagation();
-  event.dataTransfer.dropEffect = dragState.effect;
-  if (dragState.targetPath !== path || dragState.targetKind !== kind) {
-    setDragTarget(path, kind);
+  const effect = shortcutDrag(event) ? 'link' : 'copy';
+  event.dataTransfer.dropEffect = effect;
+  if (dragState.targetPath !== path || dragState.targetKind !== kind || dragState.effect !== effect) {
+    setDragTarget(path, kind, effect);
   }
 }
 
@@ -40,10 +48,11 @@ export function dropIntoDirectory(event: DragEvent<HTMLElement>, path?: string, 
   endDrag();
   if (!isDirectoryTarget(path)) return;
   const { paths, sourcePaneId } = dragState;
+  if (shortcutDrag(event)) return createShortcuts(paths,path);
   const reason = copyBlockReason(paths, path);
   if (reason) {
     showToast(reason, 'info', 1500);
     return;
   }
-  return performBulk(paths, path, dragState.effect, paneId ?? sourcePaneId);
+  return performBulk(paths, path, 'copy', paneId ?? sourcePaneId);
 }

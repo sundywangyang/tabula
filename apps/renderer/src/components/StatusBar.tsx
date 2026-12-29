@@ -7,24 +7,26 @@
  * P4: 加搜索过滤提示 + 全局搜索快捷键提示(Ctrl+P)
  */
 import './StatusBar.css';
-import type { SortField } from '../stores/file-store';
-import { useFileStore } from '../stores/file-store';
+import { useKeyboardPane } from '../features/file-list/use-keyboard-pane';
+import { useResultStats } from '../features/library/library';
+import { useFileStore, type SortField } from '../stores/file-store';
 import { basename } from '../stores/file/paths';
 import { copyBlockReason } from '../features/file-list/file-drag';
 import { useLayoutStore } from '../stores/layout-store';
 import { ThemeToggle } from './ThemeToggle';
 import { TransferPanel } from './TransferPanel';
-import { Copy, Scissors, Search, LoaderCircle, X } from 'lucide-react';
+import { Link2, Copy, Scissors, Search, LoaderCircle, X } from 'lucide-react';
 
 function FileCopyHint() {
   const drag = useFileStore(s => s.dragState);
   if (!drag?.targetPath) return null;
-  const reason = copyBlockReason(drag.paths, drag.targetPath);
+  const link = drag.effect === 'link';
+  const reason = !link ? copyBlockReason(drag.paths, drag.targetPath) : undefined;
   return (
     <div className="file-copy-hint" role="status">
       {reason ?? <>
-        <Copy size={16} aria-hidden />
-        复制 {drag.paths.length} 项到
+        {link ? <Link2 size={16} aria-hidden/> : <Copy size={16} aria-hidden />}
+        {link ? '为 '+drag.paths.length+' 项创建快捷方式到' : '复制 '+drag.paths.length+' 项到'}
         <strong>{basename(drag.targetPath) || drag.targetPath}</strong>
       </>}
     </div>
@@ -38,27 +40,32 @@ const SORT_LABELS: Record<SortField, string> = {
   type: '类型',
 };
 
+function ItemCounts({ activePaneId, inTrash }: { activePaneId: string; inTrash: boolean }) {
+  const results = useResultStats(stats => stats[activePaneId]);
+  const count = useFileStore(s => inTrash ? s.trashItems.length : results?.count ?? s.panes[activePaneId]?.entries.length ?? 0);
+  const paneSelection = useKeyboardPane(activePaneId, () => useFileStore.getState().panes[activePaneId]?.selectedPaths.size ?? 0);
+  const selectedTrash = useFileStore(s => inTrash ? s.trashSelectedPaths.size : 0);
+  const selectedCount = inTrash ? selectedTrash : results?.selected ?? paneSelection;
+  return <>
+    {count} 项{selectedCount > 0 ? <strong className="status-selected"> · 已选 {selectedCount}</strong> : null}
+  </>;
+}
+
 export function StatusBar({
   inTrash,
-  count,
-  selectedCount,
-  sortBy,
-  sortDir,
   paneCount,
   activePaneIndex,
 }: {
   inTrash: boolean;
-  count: number;
-  selectedCount: number;
-  sortBy: SortField;
-  sortDir: 'asc' | 'desc' | null;
   paneCount: number;
   activePaneIndex: number;
 }) {
+  const activePaneId = useLayoutStore(s => s.activePaneId);
+  const sortBy = useFileStore(s => s.panes[activePaneId]?.sortBy ?? s.sortBy);
+  const sortDir = useFileStore(s => s.panes[activePaneId]?.sortDir !== undefined ? s.panes[activePaneId].sortDir! : s.sortDir);
   const sortDirText = sortDir === 'asc' ? '↑' : sortDir === 'desc' ? '↓' : '(无)';
   const clipboard = useFileStore((s) => s.clipboard);
   const progress = useFileStore((s) => s.progress);
-  const activePaneId = useLayoutStore((s) => s.activePaneId);
   const searchQuery = useFileStore((s) => s.panes[activePaneId]?.searchQuery ?? '');
   const clearSearch = useFileStore((s) => s.clearSearch);
   return (
@@ -66,7 +73,7 @@ export function StatusBar({
       <FileCopyHint />
       <div className="status-left">
         <span className="status-item">
-          {count} 项{selectedCount > 0 ? <strong className="status-selected"> · 已选 {selectedCount}</strong> : null}
+          <ItemCounts activePaneId={activePaneId} inTrash={inTrash} />
         </span>
         {!inTrash && searchQuery && (
           <>

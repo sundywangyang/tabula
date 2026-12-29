@@ -23,7 +23,7 @@ export function setCachedTags(path: string, tags: string[]): void {
 
 /** Apply only accepted listings. A missing snapshot means the read failed. */
 export function primeDirectoryTags({ entries, tagsByPath }: ListDirResult): void {
-  if (!tagsByPath) return;
+  if (!tagsByPath || (!tagsCache.size && !Object.keys(tagsByPath).length)) return;
   let changed = false;
   for (const { path } of entries) {
     if (update(path, tagsByPath[path] ?? empty)) changed = true;

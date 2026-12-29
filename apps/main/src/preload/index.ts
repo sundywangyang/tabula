@@ -161,7 +161,9 @@ const api: TabulaAPI = {
   },
 
   fs: {
-    listDir: (p, request) => ipcRenderer.invoke(IpcChannels.FS_LIST_DIR, p, request),
+    checkDirectory: p => ipcRenderer.invoke(IpcChannels.FS_CHECK_DIRECTORY, p),
+    listDir: (p, request, scope) => ipcRenderer.invoke(IpcChannels.FS_LIST_DIR, p, request, scope),
+    listPaneDirectory: (p, request) => ipcRenderer.invoke(IpcChannels.FS_LIST_DIR, p, request, undefined, true),
     cancelList: request => ipcRenderer.invoke(IpcChannels.FS_CANCEL_LIST, request),
     readFileClipboard: () => ipcRenderer.invoke(IpcChannels.FS_READ_FILE_CLIPBOARD),
     writeFileClipboard: (paths, mode) => ipcRenderer.invoke(IpcChannels.FS_WRITE_FILE_CLIPBOARD, paths, mode),
@@ -183,6 +185,8 @@ const api: TabulaAPI = {
     getPathForFile: (file) => webUtils.getPathForFile(file),
     move: (req) => ipcRenderer.invoke(IpcChannels.FS_MOVE, req),
     copy: (req) => ipcRenderer.invoke(IpcChannels.FS_COPY, req),
+    createShortcut: (source,directory) => ipcRenderer.invoke(IpcChannels.FS_CREATE_SHORTCUT,source,directory),
+    groupFolder: (path, name, entries) => ipcRenderer.invoke(IpcChannels.FS_GROUP_FOLDER, path, name, entries),
     mkdir: (p, name) => ipcRenderer.invoke(IpcChannels.FS_MKDIR, p, name),
     exists: (p) => ipcRenderer.invoke(IpcChannels.FS_EXISTS, p),
     stat: (p) => ipcRenderer.invoke(IpcChannels.FS_STAT, p),
@@ -316,8 +320,9 @@ const api: TabulaAPI = {
     get: (k) => ipcRenderer.invoke(IpcChannels.CFG_GET, k),
     set: (k, v) => ipcRenderer.invoke(IpcChannels.CFG_SET, k, v),
     all: () => ipcRenderer.invoke(IpcChannels.CFG_ALL),
+    organizer: () => ipcRenderer.invoke(IpcChannels.CFG_ORGANIZER),
     getFolderView: (path) => ipcRenderer.invoke(IpcChannels.CFG_FOLDER_VIEW_GET, path),
-    setFolderView: (path, patch) => ipcRenderer.invoke(IpcChannels.CFG_FOLDER_VIEW_SET, path, patch),
+    setFolderView: (path, patch, rememberDefault) => ipcRenderer.invoke(IpcChannels.CFG_FOLDER_VIEW_SET, path, patch, rememberDefault),
   },
 
   // P7 快捷键 (sibling p7-shortcuts)
@@ -326,7 +331,7 @@ const api: TabulaAPI = {
     getBindings: () => ipcRenderer.invoke(IpcChannels.SHORTCUTS_GET_BINDINGS),
     setBinding: (commandId, combo) =>
       ipcRenderer.invoke(IpcChannels.SHORTCUTS_SET_BINDING, commandId, combo),
-    windowsPreset: (trash, confirmed) => ipcRenderer.invoke(IpcChannels.SHORTCUTS_WINDOWS, trash, confirmed),
+    windowsPreset: (trash, confirmed, style) => ipcRenderer.invoke(IpcChannels.SHORTCUTS_WINDOWS, trash, confirmed, style),
     onChanged: listener => {
       ipcRenderer.on(IpcChannels.SHORTCUTS_CHANGED, listener);
       return () => ipcRenderer.removeListener(IpcChannels.SHORTCUTS_CHANGED, listener);

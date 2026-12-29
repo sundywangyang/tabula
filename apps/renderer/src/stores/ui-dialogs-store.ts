@@ -46,6 +46,7 @@ export interface UiDialogsState {
   openTools: (mode: NonNullable<UiDialogsState['toolsDialog']>['mode'], paneId: string, path: string) => void;
   closeTools: () => void;
   /** 新建文件夹对话框 */
+  groupSelection: {parent:string;entries:FsEntry[]} | null;
   newFolderOpen: boolean;
   /** 触发该 dialog 的目标 pane(若 null,后续用 active pane) */
   newFolderTargetPane: string | null;
@@ -89,6 +90,7 @@ export const useUiDialogsStore = create<UiDialogsState>((set) => ({
   toolsDialog: null,
   openTools: (mode, paneId, path) => set({ toolsDialog: { mode, paneId, path } }),
   closeTools: () => set({ toolsDialog: null }),
+  groupSelection: null,
   newFolderOpen: false,
   newFolderTargetPane: null,
   newFileOpen: false,
@@ -115,7 +117,7 @@ export const useUiDialogsStore = create<UiDialogsState>((set) => ({
   },
 
   setNewFolder: (open, paneId) =>
-    set({ newFolderOpen: open, newFolderTargetPane: paneId ?? null }),
+    set({ newFolderOpen: open, newFolderTargetPane: paneId ?? null, groupSelection:null }),
   setNewFile: (open, paneId) =>
     set({ newFileOpen: open, newFileTargetPane: paneId ?? null }),
   setConfirmDelete: (data) =>

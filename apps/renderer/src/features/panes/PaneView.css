@@ -129,3 +129,12 @@
 .pane-side-preview .preview-meta { display: none; }
 .preview-placeholder { padding: 16px; font-size: 13px; overflow-wrap: anywhere; color: var(--fg-secondary); }
 .preview-placeholder button { display: block; margin-bottom: 15px; padding: 4px 10px; }
+.pane-side-preview.selection-info { width: clamp(180px, 28%, 320px); overflow: auto; padding: 14px 16px; font-size: 13px; overflow-wrap: anywhere; }
+.selection-info header { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 16px; }
+.selection-info h3 { font-size: 14px; line-height: 1.5; margin: 8px 0; }
+.selection-info dl { border-top: 1px solid var(--border); }
+.selection-info dt { color: var(--fg-secondary); font-size: 12px; margin: 12px 0 3px; }
+.selection-info dd { margin: 0; }
+.selection-info button { border-radius: 6px; padding: 5px 10px; color: var(--fg-primary); border: 1px solid var(--border); background: var(--bg-base); cursor: pointer; }
+.selection-info header button { padding: 3px; display: flex; border: none; background: transparent; }
+.selection-info button:hover { background: var(--bg-hover); }

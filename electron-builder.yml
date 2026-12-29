@@ -42,6 +42,8 @@ asarUnpack:
   - 'resources/**'
   - 'out/main/ext-host/**'
   - 'out/main/TabulaTrash.exe'
+  - 'out/main/TabulaClipboard.exe'
+  - 'out/main/TabulaAttributes.exe'
   - 'out/preload/**'
 
 # 平台主 icon (electron-builder 默认会从 buildResources 找 icon.{icns,ico,png},

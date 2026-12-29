@@ -1,16 +1,8 @@
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import type { GroupByMode } from '../../../stores/file/types';
-import { buildViewRows } from '../view-layout';
 
 export const FILE_DRAG_HINT = '直接拖到目录或其他应用即可复制，保留原文件';
-
-// =================== 详情视图 ===================
-
-/** G007: 视图内一行可能是 header 或 entry */
-export type ViewRow =
-  | { kind: 'header'; key: string; header: string; height: number; }
-  | { kind: 'entry'; key: string; entry: FsEntry; height: number; };
 
 export interface FileViewProps {
   entries: FsEntry[];
@@ -37,15 +29,6 @@ export interface FileViewProps {
   onBodyMouseDown?: (e: ReactMouseEvent<HTMLDivElement>) => void;
   /** G004: 当前 rubber-band overlay 几何(用于在 body 上画 overlay) */
   rubberBand?: { startX: number; startY: number; curX: number; curY: number; } | null;
-}
-
-export function buildGroupedRows(entries: FsEntry[], groupBy: GroupByMode): ViewRow[] {
-  const out: ViewRow[] = [];
-  for (const row of buildViewRows(entries, groupBy)) {
-    if (row.header) out.push({ kind: 'header', key: `h:${row.header}`, header: row.header, height: row.height });
-    for (const entry of row.entries) out.push({ kind: 'entry', key: `e:${entry.path}`, entry, height: row.height });
-  }
-  return out;
 }
 
 // =================== Helpers ===================

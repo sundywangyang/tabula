@@ -26,18 +26,8 @@ import { useSettingsStore } from './stores/settings-store';
 import { useUiDialogsStore } from './stores/ui-dialogs-store';
 import { toggleCommandPalette } from './features/command-palette/CommandPalette';
 
-/** 工具:取父路径(供 file.duplicate 用) */
-function parentPath(p: string): string {
-  if (!p) return '';
-  if (/^[a-zA-Z]:[\\/]?$/.test(p)) return '';
-  const m = p.match(/^(.*)[\\/]([^\\/]+)[\\/]?$/);
-  if (m) {
-    const parent = m[1];
-    if (/^[a-zA-Z]:$/.test(parent)) return parent + '\\';
-    return parent;
-  }
-  return '';
-}
+import { parentPath, sameFilePath } from './stores/file/paths';
+import { runBrowseCommand } from './native-commands';
 
 /** 取当前 active pane(若不存在返回 null) — 仅返回 node */
 function findActivePane(): LayoutNode | null {
@@ -129,6 +119,8 @@ export function runCommandById(commandId: string): boolean {
       return true;
     }
   }
+  const browse = runBrowseCommand(commandId, activePaneId, path);
+  if (browse !== undefined) return browse;
   switch (commandId) {
     case 'tools.content': case 'tools.duplicates': case 'tools.history': case 'tools.network': case 'tools.links': case 'tools.icons': case 'tools.associations': {
       const data = file.panes[activePaneId];
@@ -158,9 +150,10 @@ export function runCommandById(commandId: string): boolean {
     case 'file.refresh': {
       if (inRecycleBin(activePaneId)) {
         if (!file.trashLoading) void file.loadTrash();
-      } else void file.refresh(activePaneId);
+      } else file.requestRefresh(activePaneId);
       return true;
     }
+    case 'file.open-extra':
     case 'file.open': {
       // 命令面板触发的「打开选中项」:取 cursor 路径,目录 → navigate,文件 → fs.openPath
       // (FileList 组件级 keydown 也处理 Enter,这里只覆盖 focus 不在 file list 的场景)
@@ -185,6 +178,7 @@ export function runCommandById(commandId: string): boolean {
     case 'file.delete':
     case 'file.delete-permanent':
       return requestDeletion(activePaneId, commandId === 'file.delete-permanent');
+    case 'file.rename-extra':
     case 'file.rename': {
       const data = file.panes[activePaneId];
       const selected = data?.selectedPaths ?? new Set<string>();
@@ -248,17 +242,11 @@ export function runCommandById(commandId: string): boolean {
         showToast('未选中任何项', 'warn');
         return false;
       }
-      if (selected.size > 1) {
-        showToast('复制到同级目录仅支持单选', 'warn');
-        return false;
-      }
-      const srcPath = Array.from(selected)[0]!;
-      const destDir = parentPath(srcPath);
-      if (!destDir) {
+      if (!path || !data || data.currentPath!==path || [...selected].some(item=>!sameFilePath(parentPath(item),path))) {
         showToast('无法确定目标目录', 'error');
         return false;
       }
-      void file.performBulk([srcPath], destDir, 'copy', activePaneId);
+      void file.performBulk([...selected], path, 'copy', activePaneId);
       return true;
     }
     case 'file.select-all': {
@@ -303,6 +291,7 @@ export function runCommandById(commandId: string): boolean {
     }
 
     // ============ 标签 ============
+    case 'navigation.back-extra':
     case 'navigation.back':
       layout.pane.goBack(activePaneId); return true;
     case 'navigation.forward':
@@ -319,7 +308,8 @@ export function runCommandById(commandId: string): boolean {
       return true;
     }
     case 'preview.side':
-      useFileStore.setState({ sidePreviewPane: file.sidePreviewPane === activePaneId ? null : activePaneId });
+    case 'view.info':
+      file.toggleInspector(activePaneId, commandId === 'view.info' ? 'info' : 'preview');
       return true;
     case 'navigation.parent': {
       const path = file.panes[activePaneId]?.currentPath;
@@ -434,6 +424,7 @@ export function runCommandById(commandId: string): boolean {
       void file.openGlobalSearch();
       return true;
     }
+    case 'search.find-extra':
     case 'search.find':
     case 'search.focus': {
       if (inRecycleBin(activePaneId)) { file.openTrashFilter(); return true; }
@@ -446,9 +437,10 @@ export function runCommandById(commandId: string): boolean {
       input?.focus(); input?.select();
       return true;
     }
+    case 'preview.quick':
     case 'preview.toggle': {
       const data = file.panes[activePaneId];
-      const path = data?.selectedPaths.size === 1 ? Array.from(data.selectedPaths)[0] : data?.cursorPath;
+      const path = data?.viewMode==='gallery' ? data.cursorPath : data?.selectedPaths.size === 1 ? Array.from(data.selectedPaths)[0] : data?.cursorPath;
       const entry = data?.entries.find((item) => item.path === path);
       if (!entry || entry.isDirectory) return false;
       if (file.previewState?.entry.path === entry.path) file.closePreview();

@@ -382,3 +382,107 @@ describe('RTF converter in the main process', () => {
     expect(await readRtf(join(root, 'missing.rtf'))).toMatchObject({ ok: false, error: { code: 'ENOENT' } });
   });
 });
+
+describe('native organization',()=>{
+  async function version(path:string) {
+    const s=await fs.stat(path);
+    return {path,size:s.size,mtime:s.mtimeMs,isDirectory:s.isDirectory(),fileId:[s.dev,s.ino,s.ctimeMs].join(':')};
+  }
+
+  it('groups a file and a nested directory via IPC with one undo and redo',async()=>{
+    const a=await file('hello.txt');
+    const b=dirname(await file('nested/world.txt'));
+    const versions=await Promise.all([version(a),version(b)]);
+    const result=await handlers.get(IpcChannels.FS_GROUP_FOLDER)!(null,root,'归档',versions);
+    expect(result).toEqual({ok:true,data:join(root,'归档')});
+    expect(history.getUndoSize()).toBe(1);
+    expect(await pathExists(a)).toBe(false);
+    await history.undo();
+    expect(await fs.readFile(a,'utf8')).toBe('hello.txt');
+    expect(await pathExists(result.data)).toBe(false);
+    await history.redo();
+    expect(await fs.readFile(join(result.data,'nested/world.txt'),'utf8')).toBe('nested/world.txt');
+    expect(record.mock.calls.map(([event])=>event.phase)).toEqual(['do','undo','redo']);
+  });
+
+  it.each(['..','../escape','with\\separator','', '..\\dir','/absolute'])('refuses an invalid group name %s',async(name)=>{
+    const item=await file('safe.txt');
+    expect((await operations.groupFolder(root,name,[await version(item)])).ok).toBe(false);
+    expect(await fs.readFile(item,'utf8')).toBe('safe.txt');
+    expect(history.getUndoSize()).toBe(0);
+  });
+
+  it('rejects stale, mixed-parent and repeated entries before creating a folder',async()=>{
+    const a=await file('a'), b=await file('child/b');
+    const va=await version(a), vb=await version(b);
+    for (const list of [[va,vb],[va,va],[]]) expect((await operations.groupFolder(root,'group',list)).ok).toBe(false);
+    await fs.writeFile(a,'replacement');
+    expect((await operations.groupFolder(root,'group',[va])).ok).toBe(false);
+    expect(await pathExists(join(root,'group'))).toBe(false);
+  });
+
+  it('does not merge with a pre-existing group or overwrite a competing restore target',async()=>{
+    const a=await file('memo.txt','original'); await file('taken/memo.txt','old');
+    expect((await operations.groupFolder(root,'taken',[await version(a)])).ok).toBe(false);
+    expect(await fs.readFile(join(root,'taken/memo.txt'),'utf8')).toBe('old');
+    expect((await operations.groupFolder(root,'new',[await version(a)])).ok).toBe(true);
+    await fs.writeFile(a,'later');
+    await expect(history.undo()).rejects.toMatchObject({code:'EEXIST'});
+    expect(await fs.readFile(a,'utf8')).toBe('later');
+    expect(await fs.readFile(join(root,'new/memo.txt'),'utf8')).toBe('original');
+  });
+
+  it('rolls back the first move when the second fails',async()=>{
+    const a=await file('a'), b=await file('b');
+    const rename=fs.rename.bind(fs);
+    vi.spyOn(fs,'rename').mockImplementation(async(from,to)=>{
+      if(from===b) throw Object.assign(Error('mock lock'),{code:'EBUSY'});
+      return rename(from,to);
+    });
+    expect((await operations.groupFolder(root,'group',[await version(a),await version(b)])).ok).toBe(false);
+    expect((await fs.readdir(root)).sort()).toEqual(['a','b']);
+    expect(history.getUndoSize()).toBe(0);
+  });
+
+  it('protects external edits in grouped subdirectories and on redo',async()=>{
+    const path=await file('folder/child');
+    await operations.groupFolder(root,'group',[await version(dirname(path))]);
+    await fs.writeFile(join(root,'group/folder/child'),'edited externally');
+    await expect(history.undo()).rejects.toMatchObject({code:'EBUSY'});
+    expect(history.getUndoSize()).toBe(1);
+    const item=await file('before.txt');
+    await operations.groupFolder(root,'another',[await version(item)]);
+    await history.undo();
+    await fs.writeFile(item,'later edit');
+    await expect(history.redo()).rejects.toMatchObject({code:'EBUSY'});
+    expect(await pathExists(join(root,'another'))).toBe(false);
+  });
+
+  it('stages shortcuts without overwrite and refuses undo of an edited link',async()=>{
+    const a=await file('sample.txt','origin');
+    const ops=new FileOperations(join(root,'backup'),async()=>{},history,{
+      shortcut:async (source,destination)=>fs.writeFile(destination,source),
+    });
+    const first=await ops.createShortcut(a,root);
+    const second=await ops.createShortcut(a,root);
+    if (!first.ok || !second.ok) throw Error('shortcut operation failed');
+    expect(first.data).not.toBe(second.data);
+    await history.undo();
+    expect(await pathExists(second.data)).toBe(false);
+    await history.redo();
+    await fs.writeFile(second.data,'edited');
+    await expect(history.undo()).rejects.toMatchObject({code:'EBUSY'});
+    expect(await fs.readFile(first.data,'utf8')).toBe(a);
+    expect(await fs.readFile(a,'utf8')).toBe('origin');
+    expect((await fs.readdir(root)).some(name=>name.startsWith('.tabula-link-'))).toBe(false);
+  });
+
+  it('cleans up a failed shortcut writer without touching the source',async()=>{
+    const a=await file('sample.txt');
+    const ops=new FileOperations(join(root,'backup'),async()=>{},history,{
+      shortcut:async (_source,destination)=>{ await fs.writeFile(destination,'partial');throw Error('failure'); },
+    });
+    expect((await ops.createShortcut(a,root)).ok).toBe(false);
+    expect(await fs.readdir(root)).toEqual(['sample.txt']);
+  });
+});

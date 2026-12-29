@@ -44,7 +44,7 @@ export function NewTabDialog() {
     setBusy(true);
     setError('');
     try {
-      const result = await window.tabula.fs.listDir(target);
+      const result = await window.tabula.fs.checkDirectory(target);
       if (request !== requestRef.current || useUiDialogsStore.getState().newTabPaneId !== paneId) return;
       if (!result.ok) {
         setError(result.error.message || '无法打开此目录');

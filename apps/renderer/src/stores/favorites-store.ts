@@ -18,6 +18,7 @@
  *   或者由 PaneView/TabBar 在路径变更时调)。本 store 提供 recordVisit() 让 UI 主动调。
  */
 import { create } from 'zustand';
+import type { AppConfig } from '@tabula/bridge';
 
 export interface FavoriteItem {
   id: string;
@@ -41,7 +42,7 @@ interface FavoritesStore {
   /** 是否已经从持久化恢复完成 */
   hydrated: boolean;
 
-  hydrate: () => Promise<void>;
+  hydrate: (snapshot?: AppConfig & { favorites?: FavoriteItem[]; history?: HistoryItem[] }) => Promise<void>;
   persist: () => Promise<void>;
 
   // Favorites
@@ -94,9 +95,9 @@ export const useFavoritesStore = create<FavoritesStore>((set, get) => ({
   history: [],
   hydrated: false,
 
-  hydrate: async () => {
-    const favs = await loadK<FavoriteItem[]>(FAVORITES_KEY, []);
-    const hist = await loadK<HistoryItem[]>(HISTORY_KEY, []);
+  hydrate: async (snapshot) => {
+    const favs = snapshot ? snapshot.favorites : await loadK<FavoriteItem[]>(FAVORITES_KEY, []);
+    const hist = snapshot ? snapshot.history : await loadK<HistoryItem[]>(HISTORY_KEY, []);
     set({
       favorites: Array.isArray(favs) ? favs : [],
       history: Array.isArray(hist) ? hist.slice(0, HISTORY_MAX) : [],

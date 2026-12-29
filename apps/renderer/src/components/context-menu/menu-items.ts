@@ -11,6 +11,8 @@ import { requestMenuDelete } from '../../stores/file/deletion';
 import { useKeymapStore } from '../../stores/keymap-store';
 import { shortcutLabel } from '../../shortcut-label';
 import { getCachedPlatform } from '../../platform-cache';
+import { createShortcuts } from '../../stores/file/shortcuts';
+import { requestGroupFolder } from '../../stores/file/group-folder';
 import { useFileStore, makeFolderTab } from '../../stores/file-store';
 import { sendAcross } from '../AcrossPanes';
 import { togglePin } from '../../features/library/library';
@@ -50,21 +52,27 @@ export function buildMenuItems(args: {
 }): MenuItem[] {
   const { paneId, targetEntry, isEmptySpace, selectedPaths, currentPath, clipboard, actions, archiveApplications, archiveApplicationsLoading, archiveApplicationsError } = args;
   const items: MenuItem[] = [];
+  const { bindings }=useKeymapStore.getState();
+  const keyFor=(...commands:string[])=>commands.map(id=>shortcutLabel(bindings.get(id),getCachedPlatform())).filter(Boolean).join(' / ') || undefined;
 
   if (isEmptySpace) {
-    const hasClipboard = clipboard !== null && clipboard.paths.length > 0;
+    const hasClipboard = getCachedPlatform()==='macos' || !!clipboard?.paths.length;
     items.push({
       label: '粘贴',
       icon: menuIcon(ClipboardPaste),
-      shortcut: 'Ctrl+V',
+      shortcut: keyFor('file.paste'),
       disabled: !hasClipboard,
       action: () => { void actions.pasteToPane(paneId); hideGlobalMenu(); },
+    });
+    if (hasClipboard && (getCachedPlatform()==='macos' || clipboard?.mode==='copy')) items.push({
+      label: '移到这里', icon: menuIcon(ClipboardPaste), shortcut:keyFor('file.paste-move'),
+      action: () => { void actions.pasteToPane(paneId,true); hideGlobalMenu(); },
     });
     items.push({ label: '', divider: true });
     items.push({
       label: '新建文件夹',
       icon: menuIcon(Folder),
-      shortcut: 'Ctrl+N',
+      shortcut: keyFor('file.new-folder','file.new-folder-quick'),
       action: () => {
         window.dispatchEvent(new CustomEvent('tabula:new-folder', { detail: { paneId } }));
         hideGlobalMenu();
@@ -82,14 +90,14 @@ export function buildMenuItems(args: {
     items.push({
       label: '刷新',
       icon: menuIcon(RefreshCw),
-      shortcut: 'F5',
-      action: () => { void actions.loadDir(paneId, currentPath); hideGlobalMenu(); },
+      shortcut: keyFor('file.refresh'),
+      action: () => { actions.requestRefresh(paneId); hideGlobalMenu(); },
     });
     // G002: 空右键菜单也提供反选
     items.push({
       label: '反选',
       icon: menuIcon(ArrowRightLeft),
-      shortcut: 'Ctrl+Shift+I',
+      shortcut: keyFor('file.invert-selection'),
       action: () => { actions.selectInvert(paneId); hideGlobalMenu(); },
     });
   } else {
@@ -97,7 +105,7 @@ export function buildMenuItems(args: {
 
     // 1. 打开 (顶层,最常用)
     items.push({
-      label: '打开',
+      label: '打开', shortcut:keyFor('file.open'),
       icon: menuIcon(FolderOpen),
       action: () => {
         if (targetEntry) {
@@ -119,22 +127,22 @@ export function buildMenuItems(args: {
         {
           label: '复制',
           icon: menuIcon(Copy),
-          shortcut: 'Ctrl+C',
+          shortcut: keyFor('file.copy'),
           disabled: !hasSelection,
           action: () => { actions.copySelected(paneId); hideGlobalMenu(); },
         },
         {
           label: '剪切',
           icon: menuIcon(Scissors),
-          shortcut: 'Ctrl+X',
+          shortcut: keyFor('file.cut'),
           disabled: !hasSelection,
           action: () => { actions.cutSelected(paneId); hideGlobalMenu(); },
         },
         {
           label: '粘贴',
           icon: menuIcon(ClipboardPaste),
-          shortcut: 'Ctrl+V',
-          disabled: !clipboard || clipboard.paths.length === 0,
+          shortcut: keyFor('file.paste'),
+          disabled: getCachedPlatform()!=='macos' && !clipboard?.paths.length,
           action: () => { void actions.pasteToPane(paneId); hideGlobalMenu(); },
         },
       ],
@@ -206,11 +214,15 @@ export function buildMenuItems(args: {
     // 4. 编辑 (二级: 重命名 / 批量重命名 / 收藏 / 复制路径 / 复制到当前位置 / 发送到)
     {
       const editSubmenu: MenuItem[] = [];
+      if (selectedPaths.size) editSubmenu.push({
+        label:'用所选项目新建文件夹', icon:menuIcon(Folder), shortcut:keyFor('file.group-folder'),
+        action:()=>{ requestGroupFolder(paneId); hideGlobalMenu(); },
+      });
 
       editSubmenu.push({
         label: '重命名',
         icon: menuIcon(Pencil),
-        shortcut: 'F2',
+        shortcut: keyFor('file.rename'),
         disabled: selectedPaths.size !== 1 && !targetEntry,
         action: () => {
           if (targetEntry) {
@@ -234,16 +246,11 @@ export function buildMenuItems(args: {
       }
 
       editSubmenu.push({
-        label: '复制路径',
+        label: '复制路径', shortcut:keyFor('file.copy-path'),
         icon: menuIcon(Link2),
         disabled: !hasSelection && !targetEntry,
         action: async () => {
-          const paths: string[] = [];
-          if (targetEntry) {
-            paths.push(targetEntry.path);
-          } else if (selectedPaths.size > 0) {
-            paths.push(...selectedPaths);
-          }
+          const paths = targetEntry && !selectedPaths.has(targetEntry.path) ? [targetEntry.path] : [...selectedPaths];
           if (paths.length > 0) {
             await window.tabula.fs.writeClipboard(paths.join('\n'));
             actions.showToast('路径已复制', 'success', 1500);
@@ -253,21 +260,13 @@ export function buildMenuItems(args: {
       });
 
       editSubmenu.push({
-        label: '复制到当前位置',
+        label: '制作副本',
         icon: menuIcon(Files),
-        shortcut: 'Ctrl+D',
-        disabled: selectedPaths.size !== 1 && !targetEntry,
+        shortcut: keyFor('file.duplicate'),
+        disabled: !hasSelection || !currentPath,
         action: () => {
-          const srcPath = targetEntry?.path ?? (selectedPaths.size === 1 ? Array.from(selectedPaths)[0] : null);
-          if (srcPath && currentPath) {
-            const sep = srcPath.includes('\\') ? '\\' : '/';
-            const parent = srcPath.substring(0, srcPath.lastIndexOf(sep));
-            if (parent !== currentPath) {
-              void actions.performBulk([srcPath], currentPath, 'copy', paneId);
-            } else {
-              actions.showToast('已在当前位置', 'info', 1500);
-            }
-          }
+          const paths=targetEntry && !selectedPaths.has(targetEntry.path) ? [targetEntry.path] : [...selectedPaths];
+          if (paths.length) void actions.performBulk(paths,currentPath,'copy',paneId);
           hideGlobalMenu();
         },
       });
@@ -533,7 +532,7 @@ export function buildMenuItems(args: {
     items.push({
       label: '反选',
       icon: menuIcon(ArrowRightLeft),
-      shortcut: 'Ctrl+Shift+I',
+      shortcut: keyFor('file.invert-selection'),
       action: () => { actions.selectInvert(paneId); hideGlobalMenu(); },
     });
 
@@ -598,7 +597,6 @@ export function buildMenuItems(args: {
 
     items.push({ label: '', divider: true });
 
-    const { bindings } = useKeymapStore.getState();
     for (const permanent of [false, true]) {
       const command = permanent ? 'file.delete-permanent' : 'file.delete';
       items.push({
@@ -616,11 +614,18 @@ export function buildMenuItems(args: {
 
     items.push({ label: '', divider: true });
 
-    // 11. G011: 创建快捷方式 (顶层,独立)
+    // Native shortcuts and filesystem links have different semantics.
     {
       const singlePath = targetEntry?.path ?? (selectedPaths.size === 1 ? Array.from(selectedPaths)[0] : null);
+      const platform=getCachedPlatform();
+      const paths=selectedPaths.size ? [...selectedPaths] : singlePath ? [singlePath] : [];
+      if (platform==='windows'||platform==='macos') items.push({
+        label: platform==='macos'?'制作替身':'创建快捷方式',
+        icon: menuIcon(Link2), disabled: !paths.length || !currentPath,
+        action: () => { hideGlobalMenu(); void createShortcuts(paths,currentPath); },
+      });
       items.push({
-        label: '创建快捷方式',
+        label: '创建符号链接',
         icon: menuIcon(Link2),
         disabled: !singlePath,
         action: () => {
@@ -638,7 +643,7 @@ export function buildMenuItems(args: {
 
     // 12. 属性 (顶层,常驻)
     items.push({
-      label: '属性',
+      label: '属性', shortcut:keyFor('file.properties'),
       icon: menuIcon(Info),
       action: () => {
         if (targetEntry) {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import '../layout-store';
 import { useFileStore } from '../file-store';
-import { buildViewRows, entriesInBox, gridColumnCount } from '../../features/file-list/view-layout';
+import { buildViewRows, createViewLayout, entriesInBox, gridColumnCount } from '../../features/file-list/view-layout';
 import { installTabulaMock } from './setup';
 import type { FsEntry } from '@tabula/bridge';
 const entry = (name: string) => ({ name, path: '/files/' + name, ext: '.' + name.split('.').pop(), isDirectory: false, isFile: true, isSymlink: false, size: 1, mtime: 1, atime: 1, ctime: 1, birthtime: 1, mode: 0o644 } as FsEntry);
@@ -25,6 +25,25 @@ describe('grouped selection and type filtering', () => {
     const rows = buildViewRows(entries, 'type', 3, 176);
     expect(rows.map(row => row.top)).toEqual([0, 28, 204, 232]);
     expect(entriesInBox(rows, { left: 8, right: 100, top: 232, bottom: 400 }, 600, 3)).toEqual([entries[1].path]);
+  });
+  it('reads only the requested rows at the far end of a large directory', () => {
+    const files = Array.from({ length: 8000 }, (_, i) => entry(i + '.txt'));
+    const layout = createViewLayout(files, 'none', 3, 112);
+    expect(layout.totalHeight).toBe(2667 * 112);
+    expect(layout.rowsInRange(layout.totalHeight - 1, layout.totalHeight + 10)).toEqual([
+      { top: 2666 * 112, height: 112, entries: files.slice(-2) },
+    ]);
+    expect(layout.rowsInRange(layout.totalHeight, Infinity)).toEqual([]);
+    expect(layout.rowsInRange(224, 224)).toEqual([]);
+    expect(createViewLayout([], 'none').rowsInRange(-100, 500)).toEqual([]);
+  });
+  it('clips sections at exact and fractional edges without losing a header or partial grid row', () => {
+    const layout = createViewLayout(entries, 'type', 3, 176);
+    expect(layout.totalHeight).toBe(408);
+    expect(layout.rowsInRange(28, 204).map(row => row.entries)).toEqual([[entries[0], entries[2]]]);
+    expect(layout.rowsInRange(204, 232).map(row => row.top)).toEqual([204]);
+    expect(layout.rowsInRange(203.9, 232.1).map(row => row.top)).toEqual([28, 204, 232]);
+    expect(layout.rowsInRange(232, 500).map(row => row.entries)).toEqual([[entries[1]]]);
   });
   it('fits grid columns to narrow panes and hit tests the single-column padding', () => {
     expect(gridColumnCount(100, 64)).toBe(1);

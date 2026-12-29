@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FolderViewSettings } from '@tabula/bridge';
 import type { SortDir, SortField } from '../../../stores/file/types';
+import { fitDetails } from '../../../native-commands';
 import { SortHeader } from './SortHeader';
 
 type Column = 'size' | 'mtime' | 'type';
@@ -10,7 +11,8 @@ const columns: { key: Column; label: string; width: number }[] = [
   { key: 'type', label: '类型', width: 100 },
 ];
 
-export function DetailsHeader({ settings, sortBy, sortDir, onSort, onChange }: {
+export function DetailsHeader({ paneId, settings, sortBy, sortDir, onSort, onChange }: {
+  paneId?:string;
   settings: FolderViewSettings; sortBy: SortField; sortDir: SortDir;
   onSort: (field: SortField) => void;
   onChange: (settings: Pick<FolderViewSettings, 'columnWidths' | 'visibleColumns'>, persist?: boolean) => void;
@@ -36,11 +38,12 @@ export function DetailsHeader({ settings, sortBy, sortDir, onSort, onChange }: {
       <button type="button" className="detail-columns-button" aria-label="选择显示的列" title="选择显示的列" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>⋯</button>
       {menuOpen && <div className="detail-columns-menu">
         {columns.map(c => <label key={c.key}><input type="checkbox" checked={settings.visibleColumns?.[c.key] !== false} onChange={e => onChange({ visibleColumns: { ...settings.visibleColumns, [c.key]: e.target.checked } })} />{c.label}</label>)}
+        {paneId && <button type="button" onClick={()=>{fitDetails(paneId);setMenuOpen(false);}}>按内容调整列宽</button>}
         <button type="button" onClick={() => setMenuOpen(false)}>完成</button>
       </div>}
     </div>
     {columns.filter(c => settings.visibleColumns?.[c.key] !== false).map(c => <div className="detail-column-header" key={c.key}>
-      <span className="detail-column-resize" role="separator" aria-label={`调整${c.label}列宽`} onPointerDown={e => resize(e, c.key, settings.columnWidths?.[c.key] ?? c.width)} />
+      <span className="detail-column-resize" role="separator" title="双击按内容调整列宽" onDoubleClick={()=>{if(paneId)fitDetails(paneId,c.key);}} aria-label={`调整${c.label}列宽`} onPointerDown={e => resize(e, c.key, settings.columnWidths?.[c.key] ?? c.width)} />
       <SortHeader field={c.key} label={c.label} currentField={sortBy} currentDir={sortDir} onSort={onSort} className={`col col-${c.key}`} />
     </div>)}
   </div>;

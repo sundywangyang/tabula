@@ -12,6 +12,7 @@ import { useLayoutStore } from '../../stores/layout-store';
 let container: HTMLDivElement;
 let root: Root;
 const listDir = vi.fn();
+const checkDirectory = vi.fn();
 const tab = makeFolderTab('C:\\existing');
 function currentPath() {
   const pane = useLayoutStore.getState().getActivePane();
@@ -21,7 +22,8 @@ function currentPath() {
 beforeEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   listDir.mockReset().mockImplementation(async (path: string) => ({ ok: true, data: { path, entries: [], total: 0 } }));
-  window.tabula = { fs: { listDir }, config: { set: vi.fn(async () => {}) } } as unknown as TabulaAPI;
+  checkDirectory.mockReset().mockResolvedValue({ ok: true });
+  window.tabula = { fs: { listDir, checkDirectory }, config: { set: vi.fn(async () => {}) } } as unknown as TabulaAPI;
   useLayoutStore.setState({ rootLayout: { type: 'pane', id: 'p', tabs: [tab], activeTabId: tab.id }, activePaneId: 'p' });
   useFileStore.setState({ panes: {}, pathBarOpen: false });
   useFavoritesStore.setState({ history: [{ path: 'D:\\work', visitedAt: 2 }, { path: 'E:\\other', visitedAt: 1 }] });
@@ -46,7 +48,7 @@ describe('go to path dialog', () => {
   });
 
   it('shows validation errors and stays open', async () => {
-    listDir.mockResolvedValueOnce({ ok: false, error: { message: '目录不存在' } });
+    checkDirectory.mockResolvedValueOnce({ ok: false, error: { message: '目录不存在' } });
     await act(async () => useFileStore.getState().openPathBar('p', 'D:\\missing'));
     await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('目录不存在');
@@ -55,7 +57,7 @@ describe('go to path dialog', () => {
 
   it('does not navigate after pending validation is cancelled', async () => {
     let resolve!: (value: unknown) => void;
-    listDir.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    checkDirectory.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
     await act(async () => useFileStore.getState().openPathBar('p', 'D:\\work'));
     await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     await act(async () => (container.querySelector('.new-tab-close') as HTMLButtonElement).click());

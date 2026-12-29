@@ -504,7 +504,8 @@ export interface KeybindingContribution {
 // =================== 配置 ===================
 
 export interface FolderViewSettings {
-  viewMode?: 'list' | 'grid' | 'details';
+  iconSize?: number;
+  viewMode?: 'list' | 'grid' | 'details' | 'columns' | 'gallery';
   sortBy?: 'name' | 'size' | 'mtime' | 'type';
   sortDir?: 'asc' | 'desc' | null;
   columnWidths?: Partial<Record<'size' | 'mtime' | 'type', number>>;
@@ -544,7 +545,7 @@ export interface AppConfig {
   showSystem?: boolean;
   showDotFiles?: boolean;
   showExtensions: boolean;
-  defaultView: 'list' | 'grid' | 'details';
+  defaultView: 'list' | 'grid' | 'details' | 'columns' | 'gallery';
   sortBy: 'name' | 'size' | 'mtime' | 'type';
   sortDir: 'asc' | 'desc' | null;
   confirmDelete: boolean;

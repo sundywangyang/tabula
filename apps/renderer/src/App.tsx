@@ -14,10 +14,10 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ensureStartupDirectory } from './stores/startup-directory';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
+import { submitGroupFolder } from './stores/file/group-folder';
 import { PathBar } from './components/PathBar';
 import { StatusBar } from './components/StatusBar';
 import { ToastHost } from './components/Toast';
-import { useResultStats } from './features/library/library';
 import { layoutAction } from './layout-automation';
 import { listenExternal } from './external-open';
 import { AcrossPanes } from './components/AcrossPanes';
@@ -43,13 +43,12 @@ import { useFileStore } from './stores/file-store';
 import { useLayoutStore } from './stores/layout-store';
 import { useFavoritesStore } from './stores/favorites-store';
 import { useThemeStore } from './stores/theme-store';
-import { useSettingsStore } from './stores/settings-store';
 import { useKeymapStore } from './stores/keymap-store';
 import { useUiDialogsStore } from './stores/ui-dialogs-store';
 import { makeFolderTab } from './stores/file-store';
 import { usePerfStore } from './stores/perf-store';
 import { reportFirstPaint, pullStartupTimings } from './perf/perf-client';
-import { initPlatformCache, getCachedRootPath } from './platform-cache';
+import { getCachedRootPath, getCachedPlatform } from './platform-cache';
 import './styles/app.css';
 
 // P7:重组件懒加载(仅在用户首次触发时下载对应的 chunk)
@@ -77,18 +76,18 @@ function FileOverlays() {
   );
 }
 
-export function App() {
+export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
   const [sidebarVisible, setSidebarVisible] = useState(true);
-  const [sidebarWidth, setSidebarWidth] = useState(230);
+  const statusVisible = useFileStore(s => s.statusVisible);
+  useEffect(()=>{
+    const toggle = () => setSidebarVisible(value=>!value);
+    window.addEventListener('tabula:toggle-sidebar',toggle);
+    return ()=>window.removeEventListener('tabula:toggle-sidebar',toggle);
+  },[]);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    typeof initialSidebarWidth === 'number' ? Math.max(160, Math.min(480, initialSidebarWidth)) : 230);
   const sidebarWidthRef = useRef(sidebarWidth);
   const stopSidebarResize = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    let active = true;
-    void window.tabula.config.all().then(config => {
-      if (active && typeof config.sidebarWidth === 'number') setSidebarWidth(Math.max(160, Math.min(480, config.sidebarWidth)));
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
   sidebarWidthRef.current = sidebarWidth;
   useEffect(() => () => stopSidebarResize.current?.(), []);
   const resizeSidebar = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -112,6 +111,7 @@ export function App() {
   // P3: dialog state — 集中到 ui-dialogs-store(P7 v1 收口),
   // 这样命令面板(runCommandById)也能直接驱动 dialog 开关,
   // 不用走 custom event 绕一圈。
+  const groupSelection = useUiDialogsStore(s=>s.groupSelection);
   const newFolderOpen = useUiDialogsStore((s) => s.newFolderOpen);
   const setNewFolder = useUiDialogsStore((s) => s.setNewFolder);
   const newFileOpen = useUiDialogsStore((s) => s.newFileOpen);
@@ -144,7 +144,6 @@ export function App() {
   const closeBatchRename = useUiDialogsStore((s) => s.closeBatchRename);
 
   // file-store
-  const hydrateFromConfig = useFileStore((s) => s.hydrateFromConfig);
   const loadDir = useFileStore((s) => s.loadDir);
   const refresh = useFileStore((s) => s.refresh);
   const ensurePane = useFileStore((s) => s.ensurePane);
@@ -181,8 +180,6 @@ export function App() {
   const showToast = useFileStore((s) => s.showToast);
 
   // P5
-  const hydrateFavorites = useFavoritesStore((s) => s.hydrate);
-  const hydrateSettings = useSettingsStore((s) => s.hydrate);
   const recordVisit = useFavoritesStore((s) => s.recordVisit);
   const themeSetEffective = useThemeStore((s) => s.setEffective);
 
@@ -197,21 +194,11 @@ export function App() {
   useEffect(() => { if (readyForPaths) return listenExternal(); }, [readyForPaths]);
   const hydrated = useLayoutStore((s) => s.hydrated);
   useEffect(() => window.tabula.onLayoutRequest?.(layoutAction), []);
-  const hydrateLayout = useLayoutStore((s) => s.hydrateFromConfig);
 
-  // 视图设置(从 file-store 全局取,用于 StatusBar)
-  const sortBy = useFileStore((s) => s.panes[activePaneId]?.sortBy ?? s.sortBy);
-  const sortDir = useFileStore((s) => s.panes[activePaneId]?.sortDir !== undefined ? s.panes[activePaneId].sortDir! : s.sortDir);
-
-  // StatusBar 数据:从 active pane 拉
-  const activePaneData = useFileStore((s) => s.panes[activePaneId]);
-  const activePath = activePaneData?.currentPath ?? '';
+  const activePath = useFileStore(s => s.panes[activePaneId]?.currentPath ?? '');
   const pane = findPaneInLayout(rootLayout, activePaneId);
-  const resultsTab = useResultStats(stats => stats[activePaneId]);
   const activeTabPath = pane?.type === 'pane' ? pane.tabs.find(tab => tab.id === pane.activeTabId)?.path : undefined;
   const inTrash = activeTabPath === 'trash:///';
-  const trashCount = useFileStore(s => s.trashItems.length);
-  const trashSelectedCount = useFileStore(s => s.trashSelectedPaths.size);
 
   useEffect(() => {
     const unsubscribe = useFileStore.subscribe((next, previous) => {
@@ -243,14 +230,7 @@ export function App() {
     void pullStartupTimings().then(usePerfStore.getState().setStartupTimings).catch(() => undefined);
 
     void (async () => {
-      // 平台信息缓存 (同步供 onKey handler 使用)
-      await initPlatformCache();
-      void useFileStore.getState().syncFileClipboard();
-      // 主题已在首次 render 前完成初始化,这里继续加载工作区配置。
-      await hydrateSettings();
-      await hydrateFavorites();
-      await hydrateFromConfig();
-      await hydrateLayout();
+      if (getCachedPlatform()==='windows') void useFileStore.getState().syncFileClipboard();
       // P7 v1: 拉快捷键配置(electron-store 持久化的用户覆盖)
       await hydrateKeymap();
 
@@ -296,8 +276,6 @@ export function App() {
         const newTab = makeFolderTab(initPath, '主页');
         useLayoutStore.getState().pane.openTab(active, newTab);
       }
-      // 记录首次访问到 history
-      if (initPath) recordVisit(initPath);
       setReadyForPaths(true);
     })();
 
@@ -416,7 +394,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const updateClipboard = () => { void useFileStore.getState().syncFileClipboard(); };
+    const updateClipboard = () => {
+      // On macOS the pasteboard is read only for an explicit paste operation.
+      if (getCachedPlatform()==='windows') void useFileStore.getState().syncFileClipboard();
+    };
     window.addEventListener('focus', updateClipboard);
     return () => window.removeEventListener('focus', updateClipboard);
   }, []);
@@ -455,15 +436,11 @@ export function App() {
             <div className="layout-loading">加载布局…</div>
           )}
           <PathBar />
-          <StatusBar
+          {statusVisible && <StatusBar
             inTrash={inTrash}
-            count={inTrash ? trashCount : resultsTab?.count ?? activePaneData?.entries.length ?? 0}
-            selectedCount={inTrash ? trashSelectedCount : resultsTab?.selected ?? activePaneData?.selectedPaths.size ?? 0}
-            sortBy={sortBy}
-            sortDir={sortDir}
             paneCount={paneCount}
             activePaneIndex={activePaneIndex}
-          />
+          />}
         </div>
       </div>
 
@@ -495,12 +472,13 @@ export function App() {
       <InputDialog
         open={newFolderOpen}
         kind="folder"
-        title="新建文件夹"
+        title={groupSelection ? '用所选 '+groupSelection.entries.length+' 项新建文件夹' : '新建文件夹'}
         placeholder="新文件夹名称"
         defaultValue=""
         okLabel="创建"
         onSubmit={(name) => {
-          if (newTargetPane) void createFolder(newTargetPane, name);
+          if (groupSelection && newTargetPane) void submitGroupFolder(newTargetPane,name);
+          else if (newTargetPane) void createFolder(newTargetPane, name);
           setNewFolder(false, null);
         }}
         onCancel={() => setNewFolder(false, null)}

@@ -50,6 +50,109 @@ describe('roadmap interaction regressions', () => {
     expect(container.querySelector<HTMLElement>('.file-list')!.style.getPropertyValue('--file-row-h')).toBe('32px');
   });
 
+  it('reuses visible rows at the same scroll position when toggling details', async () => {
+    const entries = Array.from({ length: 8000 }, (_, i) => entry(String(i).padStart(4, '0') + '.txt'));
+    useFileStore.setState({ panes: { p: { entries, currentPath: 'C:/fixtures', breadcrumb: [], loading: false, error: null, selectedPaths: new Set(), cursorPath: null, lastClickedPath: null, renameTarget: null, searchQuery: '', searchOpen: false, viewMode: 'list', groupBy: 'none' } } });
+    await act(async () => root.render(<FileList paneId="p" onOpenEntry={() => { }} />));
+    const body = container.querySelector<HTMLElement>('.list-view')!;
+    body.scrollTop = 7976 * 32;
+    await act(async () => body.dispatchEvent(new Event('scroll')));
+    const row = body.querySelector('[data-entry-path="C:/fixtures/7999.txt"]');
+    expect(row).toBeTruthy();
+    expect(body.querySelectorAll('[data-entry-path]').length).toBeLessThan(50);
+    expect(row?.querySelector('.col-size')).toBeNull();
+    await act(async () => useFileStore.getState().setViewMode('p', 'details'));
+    expect(container.querySelector('.details-view')).toBe(body);
+    expect(body.scrollTop).toBe(7976 * 32);
+    expect(body.querySelector('[data-entry-path="C:/fixtures/7999.txt"]')).toBe(row);
+    expect(row?.querySelector('.col-size')).toBeTruthy();
+  });
+
+  it('commits every repeated key immediately but scrolls once to the final cursor', async () => {
+    const entries = Array.from({ length: 120 }, (_, i) => entry(String(i).padStart(3, '0') + '.txt'));
+    useFileStore.setState({ panes: { p: { entries, currentPath: 'C:/fixtures', breadcrumb: [], loading: false, error: null, selectedPaths: new Set([entries[0].path]), cursorPath: entries[0].path, lastClickedPath: entries[0].path, renameTarget: null, searchQuery: '', searchOpen: false, viewMode: 'details', groupBy: 'none' } } });
+    await act(async () => root.render(<FileList paneId="p" onOpenEntry={() => { }} />));
+    const list = container.querySelector<HTMLElement>('.file-list')!;
+    const body = container.querySelector<HTMLElement>('.details-view')!;
+    // Let the initial restored-cursor positioning finish before measuring repeats.
+    await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
+    const measure = vi.fn(() => 320);
+    Object.defineProperty(body, 'clientHeight', { get: measure });
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal('requestAnimationFrame', vi.fn((fn: FrameRequestCallback) => { frame = fn; return 1; }));
+    const key = (key: string) => list.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key, shiftKey: true }));
+    await act(async () => {
+      for (let i = 1; i <= 80; ++i) {
+        key('ArrowDown');
+        expect(useFileStore.getState().panes.p.cursorPath).toBe(entries[i].path);
+      }
+    });
+    expect([...useFileStore.getState().panes.p.selectedPaths]).toEqual(entries.slice(0, 81).map(e => e.path));
+    expect(measure).not.toHaveBeenCalled();
+    expect(requestAnimationFrame).toHaveBeenCalledOnce();
+    await act(async () => frame!(1));
+    expect(measure).toHaveBeenCalledOnce();
+    expect(body.scrollTop).toBe(81 * 32 - 320);
+    await act(async () => body.dispatchEvent(new Event('scroll')));
+    expect(body.querySelector<HTMLElement>('.cursor')?.dataset.entryPath).toBe(entries[80].path);
+    await act(async () => { key('ArrowUp'); key('ArrowUp'); });
+    expect(useFileStore.getState().panes.p.selectedPaths.size).toBe(79);
+    expect(useFileStore.getState().panes.p.lastClickedPath).toBe(entries[0].path);
+    await act(async () => frame!(2));
+    expect(body.querySelector<HTMLElement>('.cursor')?.dataset.entryPath).toBe(entries[78].path);
+  });
+
+  it('keeps single moves on the next frame and bounds the delay of sustained bursts', async () => {
+    const entries = Array.from({ length: 120 }, (_, i) => entry(String(i).padStart(3, '0') + '.txt'));
+    useFileStore.setState({ panes: { p: { entries, currentPath: 'C:/fixtures', breadcrumb: [], loading: false, error: null, selectedPaths: new Set(), cursorPath: null, lastClickedPath: null, renameTarget: null, searchQuery: '', searchOpen: false, viewMode: 'details', groupBy: 'none' } } });
+    await act(async () => root.render(<FileList paneId="p" onOpenEntry={() => { }} />));
+    const list = container.querySelector<HTMLElement>('.file-list')!;
+    const body = container.querySelector<HTMLElement>('.details-view')!;
+    Object.defineProperty(body, 'clientHeight', { value: 320 });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn));
+    const step = async (count: number) => act(async () => {
+      for (let i = 0; i < count; i++) list.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown', shiftKey: true }));
+    });
+    const draw = async (now: number) => act(async () => { frames.shift()!(now); });
+    const cursor = () => body.querySelector<HTMLElement>('.cursor')?.dataset.entryPath;
+    await step(1);
+    await draw(100);
+    expect(cursor()).toBe(entries[0].path);
+    await step(1);
+    await draw(116);
+    expect(cursor()).toBe(entries[1].path);
+    await step(40);
+    await draw(132);
+    expect(useFileStore.getState().panes.p.cursorPath).toBe(entries[41].path);
+    expect(cursor()).toBe(entries[1].path);
+    await step(20);
+    await draw(148);
+    expect(cursor()).toBe(entries[61].path);
+    expect(body.scrollTop).toBe(62 * 32 - 320);
+    expect(frames).toHaveLength(0);
+  });
+
+  it('cancels pending keyboard scrolls on a pointer selection or unmount', async () => {
+    const entries = Array.from({ length: 60 }, (_, i) => entry(String(i).padStart(2, '0') + '.txt'));
+    useFileStore.setState({ panes: { p: { entries, currentPath: 'C:/fixtures', breadcrumb: [], loading: false, error: null, selectedPaths: new Set(), cursorPath: null, lastClickedPath: null, renameTarget: null, searchQuery: '', searchOpen: false, viewMode: 'list', groupBy: 'none' } } });
+    await act(async () => root.render(<FileList paneId="p" onOpenEntry={() => { }} />));
+    const list = container.querySelector<HTMLElement>('.file-list')!;
+    const body = container.querySelector<HTMLElement>('.list-view')!;
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 42));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const end = () => list.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'End' }));
+    await act(async () => { end(); });
+    expect(useFileStore.getState().panes.p.cursorPath).toBe(entries.at(-1)!.path);
+    await act(async () => body.querySelector<HTMLElement>('[data-entry-path]')!.click());
+    expect(cancelAnimationFrame).toHaveBeenCalledWith(42);
+    expect(body.querySelector<HTMLElement>('.cursor')?.dataset.entryPath).toBe(entries[0].path);
+    vi.mocked(cancelAnimationFrame).mockClear();
+    await act(async () => { end(); });
+    await act(async () => root.render(null));
+    expect(cancelAnimationFrame).toHaveBeenCalledWith(42);
+  });
+
   it('grid geometry follows thumbnail changes and keeps group headers compact', async () => {
     const entries = [entry('a.txt'), entry('b.txt')];
     useFileStore.setState({ panes: { p: { entries, currentPath: 'C:/fixtures', breadcrumb: [], loading: false, error: null, selectedPaths: new Set(), cursorPath: null, lastClickedPath: null, renameTarget: null, searchQuery: '', searchOpen: false, viewMode: 'grid', groupBy: 'type' } } });

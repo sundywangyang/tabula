@@ -28,6 +28,7 @@ export function getDirectoryTags(entries: readonly { path: string }[]): Record<s
   const tags: Record<string, string[]> = {};
   if (!entries.length) return tags;
   const all = getAllTags();
+  if (!Object.keys(all).length) return tags;
   for (const { path } of entries) {
     if (all[path]?.length) tags[path] = all[path];
   }

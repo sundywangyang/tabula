@@ -42,3 +42,5 @@
 .new-tab-button.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .new-tab-button:disabled, .new-tab-history-item:disabled { opacity: 0.5; cursor: not-allowed; }
 .new-tab-dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.new-tab-history-item[aria-selected=true] { background: var(--accent-soft); color: var(--fg-primary); }
+.new-tab-history-item small { margin-left:auto; max-width:62%; color:var(--fg-tertiary); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; direction:rtl; text-align:left; }

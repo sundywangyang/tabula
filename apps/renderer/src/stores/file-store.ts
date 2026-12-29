@@ -12,11 +12,11 @@
  * 走 panes[paneId] 分片。
  */
 import { create } from 'zustand';
-import type { AppConfig, FolderViewSettings } from '@tabula/bridge';
+import { unpackDirectory, type FsEntry, type AppConfig, type FolderViewSettings, type ListDirResult, type Result } from '@tabula/bridge';
 import { useLayoutStore } from './layout-store';
 import type { FileStore, ClipboardState, ViewMode, SortDir, SortField, ConflictItem } from './file/types';
 import { emptyPaneData } from './file/pane-data';
-import { pathToBreadcrumb, joinPath, parentPath, basename, findPaneInLayout, sameFilePath } from './file/paths';
+import { addressPath, needsSpecialPath, pathToBreadcrumb, joinPath, parentPath, basename, findPaneInLayout, sameFilePath } from './file/paths';
 import { displayEntries } from './file/view-selectors';
 import { primeDirectoryTags } from './file/tag-cache';
 import { createSelectionSlice } from './file/selection-slice';
@@ -57,6 +57,13 @@ export { groupEntries } from './file/view-selectors';
 export { THUMBNAIL_EXTS, isThumbnailable } from './file/thumbnail-slice';
 
 const VIEW_KEY = 'defaultView';
+
+async function listPaneDirectory(path: string, request: number, previous?: FsEntry[]): Promise<Result<ListDirResult>> {
+  const fs = window.tabula.fs;
+  if (!fs.listPaneDirectory) return fs.cancelList ? fs.listDir(path, request) : fs.listDir(path);
+  const result = await fs.listPaneDirectory(path, request);
+  return result.ok ? { ok: true, data: unpackDirectory(result.data, previous) } : result;
+}
 const SORTBY_KEY = 'sortBy';
 const SORTDIR_KEY = 'sortDir';
 
@@ -80,7 +87,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
   let clipboardGeneration = 0;
   let pendingClipboardWrite: Promise<void> = Promise.resolve();
   let pendingClipboardRead: Promise<void> = Promise.resolve();
-  const nativeClipboard = () => getCachedPlatform() === 'windows' && typeof window.tabula.fs.readFileClipboard === 'function';
+  const nativeClipboard = () => ['windows','macos'].includes(getCachedPlatform()) && typeof window.tabula.fs.readFileClipboard === 'function';
   const setFileClipboard = (paneId: string, mode: 'copy' | 'cut', explicit?: string[], results?: ClipboardState['results']) => {
     const data = get().panes[paneId];
     if (!(explicit?.length ?? data?.selectedPaths.size)) { get().showToast('未选中任何项', 'warn'); return; }
@@ -115,17 +122,25 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     if (get().clipboard === cb) set({ clipboard: null });
   };
   const directoryRequests = new Map<string, number>();
+  const refreshing = new Set<string>();
   const abortListing = (paneId: string) => {
     const request = directoryRequests.get(paneId);
-    if (request !== undefined && get().panes[paneId]?.loading) void window.tabula.fs.cancelList?.(request).catch(() => {});
+    const wasRefreshing = refreshing.delete(paneId);
+    if (request !== undefined && (wasRefreshing || get().panes[paneId]?.loading)) void window.tabula.fs.cancelList?.(request).catch(() => {});
     directoryRequests.delete(paneId);
   };
   const folderViewRevisions = new Map<string, number>();
-  const saveFolderView = (paneId: string, patch: FolderViewSettings) => {
+  const saveFolderView = (paneId: string, patch: FolderViewSettings, rememberDefault = false) => {
     const path = get().panes[paneId]?.currentPath;
-    if (!path || !window.tabula.config.setFolderView) return;
+    if (!path || !window.tabula.config.setFolderView) {
+      if (rememberDefault && patch.viewMode) void persistConfig(VIEW_KEY, patch.viewMode);
+      return;
+    }
     folderViewRevisions.set(paneId, (folderViewRevisions.get(paneId) ?? 0) + 1);
-    void window.tabula.config.setFolderView(path, patch).catch(error => get().showToast(`保存目录视图失败: ${String(error)}`, 'warn'));
+    const save = rememberDefault
+      ? window.tabula.config.setFolderView(path, patch, true)
+      : window.tabula.config.setFolderView(path, patch);
+    void save.catch(error => get().showToast(`保存目录视图失败: ${String(error)}`, 'warn'));
   };
   const refreshAffected = async (sources: string[], destination: string) => {
     const normalize = (path: string) => {
@@ -239,7 +254,20 @@ export const useFileStore = create<FileStore>((set, get, store) => {
 
     // P4
     previewState: null,
+    pathVisible: true,
+    statusVisible: true,
     sidePreviewPane: null,
+    infoPane: null,
+    toggleInspector: (paneId, kind) => set(s => ({
+      infoPane: kind === 'info' ? (s.infoPane === paneId ? null : paneId) : s.infoPane === paneId ? null : s.infoPane,
+      sidePreviewPane: kind === 'preview' ? (s.sidePreviewPane === paneId ? null : paneId) : s.sidePreviewPane === paneId ? null : s.sidePreviewPane,
+    })),
+    setIconSize: (paneId, size) => {
+      if (!get().panes[paneId] || !Number.isFinite(size)) return;
+      const patch = { iconSize: Math.min(160, Math.max(40, Math.round(size))), viewMode: 'grid' as const };
+      set(s => ({ panes: { ...s.panes, [paneId]: {...s.panes[paneId], ...patch, slideshow:false} } }));
+      saveFolderView(paneId,patch);
+    },
     globalSearch: {
       open: false,
       query: '',
@@ -274,10 +302,13 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     panes: {},
 
     // ============ Pane 数据生命周期 ============
-    ensurePane: async (paneId) => {
+    ensurePane: async (paneId, initialView) => {
       if (!get().panes[paneId]) {
         // Publish the shell before awaiting configuration, so concurrent loads share it.
-        set((s) => ({ panes: { ...s.panes, [paneId]: emptyPaneData() } }));
+        const pane = emptyPaneData();
+        if (initialView) pane.viewMode = initialView;
+        set((s) => ({ panes: { ...s.panes, [paneId]: pane } }));
+        if (initialView) return;
         // 尝试从持久化配置读 viewMode 默认值(没有则用 'details')
         let defaultView: ViewMode = 'details';
         try {
@@ -364,7 +395,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
             ...(s.panes[paneId] ?? emptyPaneData()),
             loading: true,
             error: null,
-            currentPath: path, location,
+            currentPath: path, location, slideshow: false,
             entries: [],
             breadcrumb: pathToBreadcrumb(path),
             selectedPaths: new Set(),
@@ -378,8 +409,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }));
       let result;
       try {
-        const fs = window.tabula.fs;
-        result = await (fs.cancelList ? fs.listDir(path, request) : fs.listDir(path));
+        result = await listPaneDirectory(path, request);
       } catch (error) {
         result = { ok: false as const, error: { message: String(error) } };
       }
@@ -389,6 +419,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       if ((folderViewRevisions.get(paneId) ?? 0) === viewRevision && supportsFolderViews) {
         set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId],
           viewMode: rememberedView?.viewMode ?? fallbackView,
+          iconSize: rememberedView?.iconSize,
           sortBy: rememberedView?.sortBy ?? s.sortBy,
           sortDir: rememberedView?.sortDir !== undefined ? rememberedView.sortDir : s.sortDir,
           columnWidths: rememberedView?.columnWidths ?? {},
@@ -400,7 +431,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         set((s) => {
           const pending = s.pendingSessionSelections[paneId] ?? prior;
           const matches = pending && sameFilePath(pending.path, path);
-          const paths = matches ? new Set(result.data.entries.filter(entry => isVisible(entry, s)).map(entry => entry.path)) : null;
+          const paths = matches && (pending.paths.length || pending.cursorPath)
+            ? new Set(result.data.entries.filter(entry => isVisible(entry, s)).map(entry => entry.path)) : null;
           const remaining = { ...s.pendingSessionSelections };
           if (pending) delete remaining[paneId];
           return ({
@@ -425,16 +457,25 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }
     },
 
+    // Repeated manual commands can share a scan. A watcher or completed mutation
+    // must start a fresh scan even when the previous one has not returned yet.
+    requestRefresh: (paneId) => {
+      if (!refreshing.has(paneId) && !get().panes[paneId]?.loading) void get().refresh(paneId);
+    },
     refresh: async (paneId, preserveSelection = false) => {
       const data = get().panes[paneId];
-      if (!data || !data.currentPath) return;
+      if (!data?.currentPath) return;
+      abortListing(paneId);
+      refreshing.add(paneId);
       const request = ++nextDirectoryRequest;
       directoryRequests.set(paneId, request);
       let result;
       try {
-        result = await window.tabula.fs.listDir(data.currentPath);
+        result = await listPaneDirectory(data.currentPath, request, data.entries);
       } catch (error) {
         result = { ok: false as const, error: { message: String(error) } };
+      } finally {
+        if (directoryRequests.get(paneId) === request) refreshing.delete(paneId);
       }
       if (directoryRequests.get(paneId) !== request || get().panes[paneId]?.currentPath !== data.currentPath) return;
       if (result.ok) {
@@ -444,12 +485,22 @@ export const useFileStore = create<FileStore>((set, get, store) => {
             ...s.panes,
             [paneId]: (() => {
               const pane = s.panes[paneId];
-              const paths = new Set(result.data.entries.filter(entry => isVisible(entry, s)).map((entry) => entry.path));
-              return { ...pane, entries: result.data.entries, loading: false, error: null,
-                selectedPaths: preserveSelection ? new Set([...pane.selectedPaths].filter((path) => paths.has(path))) : new Set(),
-                cursorPath: preserveSelection && pane.cursorPath && !paths.has(pane.cursorPath) ? null : pane.cursorPath,
-                lastClickedPath: preserveSelection && pane.lastClickedPath && !paths.has(pane.lastClickedPath) ? null : pane.lastClickedPath,
-              };
+              // Neighbor columns use the identity of the listing to refresh their own paths.
+              const entries = pane.viewMode === 'columns' && pane.entries === result.data.entries
+                ? pane.entries.slice() : result.data.entries;
+              const updated = { ...pane, entries, loading: false, error: null };
+              if (!preserveSelection) return { ...updated, selectedPaths: new Set<string>() };
+              if (!pane.selectedPaths.size && !pane.cursorPath && !pane.lastClickedPath) return updated;
+              const present = new Set<string>();
+              let cursorPath = null, lastClickedPath = null;
+              for (const entry of updated.entries) {
+                if (!isVisible(entry, s)) continue;
+                if (pane.selectedPaths.has(entry.path)) present.add(entry.path);
+                if (entry.path === pane.cursorPath) cursorPath = entry.path;
+                if (entry.path === pane.lastClickedPath) lastClickedPath = entry.path;
+              }
+              const selectedPaths = new Set([...pane.selectedPaths].filter(path => present.has(path)));
+              return { ...updated, selectedPaths, cursorPath, lastClickedPath };
             })(),
           },
         }));
@@ -468,11 +519,10 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       set((s) => ({
         panes: {
           ...s.panes,
-          [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), viewMode: mode },
+          [paneId]: { ...(s.panes[paneId] ?? emptyPaneData()), viewMode: mode, slideshow: false },
         },
       }));
-      void persistConfig(VIEW_KEY, mode); // 持久化最后一个切换的视图模式(新 pane 默认值)
-      saveFolderView(paneId, { viewMode: mode });
+      saveFolderView(paneId, { viewMode: mode }, true);
     },
 
     setDetailColumns: (paneId, settings, persist = true) => {
@@ -536,9 +586,9 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       void persistConfig(EXT_KEY, v);
     },
 
-    hydrateFromConfig: async () => {
+    hydrateFromConfig: async (snapshot) => {
       try {
-        const all = await window.tabula.config.all();
+        const all = snapshot ?? await window.tabula.config.all();
         set({
           sortBy: (all.sortBy ?? 'name') as SortField,
           sortDir: (all.sortDir !== undefined ? all.sortDir : 'asc') as SortDir,
@@ -651,10 +701,20 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       set({ pathBarValue: value, pathBarError: null, pathBarCompletions: [] });
     },
 
-    completePathBar: () => {
-      const { pathBarValue, pathBarTargetPaneId } = get();
+    completePathBar: async () => {
+      const { pathBarTargetPaneId } = get();
+      let {pathBarValue} = get();
       if (!pathBarValue) return;
       const generation = ++pathBarGeneration;
+      try {
+        const special=needsSpecialPath(pathBarValue) ? await window.tabula.platform.specialPaths() : undefined;
+        if (generation !== pathBarGeneration) return;
+        const current=pathBarTargetPaneId ? get().panes[pathBarTargetPaneId]?.currentPath : '';
+        pathBarValue=addressPath(pathBarValue,current??'',special);
+      } catch (error) {
+        if (generation===pathBarGeneration) set({pathBarError:String(error)});
+        return;
+      }
       const m = pathBarValue.match(/^(.*[\\/])([^\\/]*)$/);
       let base: string;
       let prefix: string;
@@ -674,7 +734,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       void (async () => {
         let res;
         try {
-          res = await window.tabula.fs.listDir(base);
+          res = await window.tabula.fs.listDir(base, undefined, 'folders');
         } catch (error) {
           if (generation === pathBarGeneration) set({ pathBarError: error instanceof Error ? error.message : '无法读取目录' });
           return;
@@ -696,7 +756,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           return;
         }
         const names = dirs.map((p) => basename(p));
-        const minLen = Math.min(...names.map((n) => n.length));
+        const minLen = names.reduce((min,n)=>Math.min(min,n.length),Infinity);
         let common = '';
         for (let i = 0; i < minLen; i++) {
           const c = names[0]![i]!.toLowerCase();
@@ -708,7 +768,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         set({
           pathBarValue: newValue,
           pathBarCompletions: dirs,
-          pathBarError: common.length > prefix.length ? null : `候选 ${dirs.length} 项(再次 Tab 切换)`,
+          pathBarError: null,
         });
       })();
     },
@@ -729,7 +789,11 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }
       let res;
       try {
-        res = await window.tabula.fs.listDir(target);
+        const special=needsSpecialPath(target) ? await window.tabula.platform.specialPaths() : undefined;
+        if (generation !== pathBarGeneration) return;
+        const current=pathBarTargetPaneId ? get().panes[pathBarTargetPaneId]?.currentPath : '';
+        target=addressPath(target,current??'',special);
+        res = await window.tabula.fs.checkDirectory(target);
       } catch (error) {
         if (generation === pathBarGeneration) set({ pathBarError: error instanceof Error ? error.message : '无法打开此目录' });
         return;
@@ -785,6 +849,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           if (generation !== clipboardGeneration) return;
           if (!result.ok) throw new Error(result.error.message);
           const prior = get().clipboard;
+          if (!prior && !result.data.paths.length) return;
           if (prior?.results && prior.sequence === result.data.sequence && result.data.mode === 'cut' &&
             prior.paths.length === result.data.paths.length && prior.paths.every((p,i) => sameFilePath(p, result.data.paths[i]))) return;
           set({ clipboard: result.data.paths.length ? { ...result.data, sourcePaneId: null } : null });
@@ -804,7 +869,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     },
 
     // ============ P3: 粘贴 ============
-    pasteToPane: async (paneId) => {
+    pasteToPane: async (paneId, moveHere = false) => {
+      const target = get().getPanePathByLayout(paneId);
       if (nativeClipboard()) await get().syncFileClipboard();
       const cb = get().clipboard;
       if (!cb || cb.paths.length === 0) {
@@ -816,7 +882,13 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         get().showToast('无法确定目标目录', 'error');
         return;
       }
-      const mode: 'copy' | 'move' = cb.mode === 'cut' ? 'move' : 'copy';
+      const node=findPaneInLayout(useLayoutStore.getState().rootLayout,paneId);
+      const active=node?.type==='pane' && node.tabs.find(tab=>tab.id===node.activeTabId);
+      if (moveHere && (!target || target !== destDir || !active || !sameFilePath(active.path ?? '',target) || /^(tabula|trash):/.test(target))) {
+        get().showToast('目标位置已变化，请在文件夹中重新操作', 'warn');
+        return;
+      }
+      const mode: 'copy' | 'move' = moveHere || cb.mode === 'cut' ? 'move' : 'copy';
       if (cb.results && mode === 'move') {
         try {
           const { sources, skipped } = await moveResults(cb.results, destDir);
@@ -836,11 +908,11 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       });
     },
 
-    setDragTarget: (targetPath, targetKind) => {
+    setDragTarget: (targetPath, targetKind, effect='copy') => {
       const cur = get().dragState;
       if (!cur) return;
       set({
-        dragState: { ...cur, targetPath, targetKind },
+        dragState: { ...cur, targetPath, targetKind, effect },
       });
     },
 

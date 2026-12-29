@@ -29,8 +29,8 @@ export function registerShortcutsHandlers(): void {
     },
   );
 
-  ipcMain.handle(IpcChannels.SHORTCUTS_WINDOWS, (_event, trash: boolean, confirmed?: string[]) => {
-    const changes = km.windowsPreset(trash === true, confirmed);
+  ipcMain.handle(IpcChannels.SHORTCUTS_WINDOWS, (_event, trash: boolean, confirmed?: string[], style?: 'windows'|'finder') => {
+    const changes = km.windowsPreset(trash === true, confirmed, style === 'finder' ? style : 'windows');
     if (confirmed) {
       updateApplicationMenu();
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IpcChannels.SHORTCUTS_CHANGED);

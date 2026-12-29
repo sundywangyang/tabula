@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { promises as fs, type BigIntStats } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { promises as fs, constants, type BigIntStats } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { SearchVersion, DeleteItem, DeleteResult, MoveOrCopyRequest, Result } from '@tabula/bridge';
 import { UndoManager, undoManager } from '../undo/undo-manager';
 import { batchRename, type RenameItem } from './batch-rename';
@@ -20,6 +20,7 @@ async function matchesSearch(path: string, versions: SearchVersion[]) {
 }
 
 export interface OperationHooks {
+  shortcut?: (source:string, destination:string) => Promise<void>;
   migrate?: (mappings: Array<{ source: string; destination: string }>, copy?: boolean) => void;
   record?: (event: { operation: string; phase: 'do' | 'undo' | 'redo'; paths: string[]; destinations?: string[] }) => void;
 }
@@ -284,6 +285,111 @@ export class FileOperations {
       unwrap(await batchRename(changes.map((item) => ({ oldPath: item.newPath, newPath: item.oldPath }))));
       this.hooks.migrate?.(changes.map(p => ({ source: p.newPath, destination: p.oldPath })));
     }, undefined, changes.map(p => p.oldPath), changes.map(p => p.newPath));
+  }
+
+  async createShortcut(source:string, directory:string):Promise<Result<string>> {
+    const write=this.hooks.shortcut;
+    if (!write || typeof source!=='string' || typeof directory!=='string' || !isAbsolute(source) || !isAbsolute(directory)) {
+      return mapError(fileError('EINVAL','无效的快捷方式来源或目标'));
+    }
+    const win=process.platform==='win32';
+    const suffix=win?'.lnk':'';
+    const stem=(basename(resolve(source)) || '磁盘')+(win?' - 快捷方式':' 替身');
+    let target='';
+    let signature:string|null=null;
+    const destinations:string[]=[];
+    const result=await this.execute(win?'创建快捷方式':'创建替身',async()=>{
+      await fs.lstat(source);
+      if (!target) {
+        target=join(directory,stem+suffix);
+        for (let i=2;await pathExists(target);i++) target=join(directory,stem+' ('+i+')'+suffix);
+        destinations.push(target);
+      }
+      await assertAbsent(target);
+      // OS writers can replace an existing path. Stage privately and publish without overwrite.
+      const dir=await fs.mkdtemp(join(directory,'.tabula-link-'));
+      const temporary=join(dir,'link'+suffix);
+      try {
+        await write(resolve(source),temporary);
+        if (win) await fs.copyFile(temporary,target,constants.COPYFILE_EXCL);
+        else await fs.link(temporary,target);
+        signature=await fingerprint(target);
+      } finally {
+        await fs.unlink(temporary).catch(()=>{});
+        await fs.rmdir(dir).catch(()=>{});
+      }
+    },async()=>{
+      await assertUnchanged(target,signature);
+      await fs.unlink(target);
+    },undefined,[source],destinations);
+    return result.ok?ok(target):result;
+  }
+
+  /** A single history entry for creating a directory and moving its direct siblings into it. */
+  async groupFolder(parent:string, name:string, entries:SearchVersion[]):Promise<Result<string>> {
+    if (typeof parent !== 'string' || !isAbsolute(parent) || typeof name !== 'string' || !name.trim() ||
+        name === '.' || name === '..' || /[\\/\0]/.test(name) ||
+        (process.platform==='win32' && (/[<>:"|?*\x01-\x1f]|[. ]$/.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name))) ||
+        !Array.isArray(entries) || !entries.length ||
+        entries.some(item=>typeof item?.path!=='string' || !isAbsolute(item.path)
+          || !samePath(dirname(resolve(item.path)),parent) || samePath(item.path,parent) || !basename(item.path) || ['.','..'].includes(basename(item.path))) ||
+        new Set(entries.map(item=>pathKey(item.path))).size!==entries.length) {
+      return mapError(fileError('EINVAL','请输入有效的文件夹名称，并选择同一目录中的项目'));
+    }
+    const folder=join(parent,name);
+    const plans=entries.map(item=>({source:item.path,destination:join(folder,basename(item.path))}));
+    const reverse=plans.map(({source,destination})=>({source:destination,destination:source}));
+    let grouped:string|null=null;
+    let originals:(string|null)[]|undefined;
+    const apply = async (undo:boolean) => {
+      const changes=undo ? reverse : plans;
+      if (undo) {
+        await assertUnchanged(folder,grouped);
+        for (const {destination} of changes) await assertAbsent(destination);
+      } else {
+        for (const [i,entry] of entries.entries()) {
+          if (originals) await assertUnchanged(entry.path,originals[i]);
+          else if (!await matchesSearch(entry.path,[entry])) throw fileError('EBUSY','项目已变化、不可用或为链接，请重新选择 · '+entry.path);
+        }
+        await fs.mkdir(folder);
+      }
+      const done:typeof plans=[];
+      let removed=false;
+      try {
+        for (const change of changes) {
+          await assertAbsent(change.destination);
+          // Both locations share the same parent volume. Never fall back to copy/delete.
+          await fs.rename(change.source,change.destination);
+          done.push(change);
+        }
+        if (undo) {
+          await fs.rmdir(folder);
+          removed=true;
+          originals=[];
+          for (const {source} of plans) originals.push(await fingerprint(source));
+        } else {
+          grouped=await fingerprint(folder);
+          if (!grouped || (await fs.readdir(folder)).length!==entries.length) throw fileError('EBUSY','新文件夹内容已变化');
+        }
+        this.hooks.migrate?.(changes);
+      } catch (error) {
+        try {
+          if (removed) await fs.mkdir(folder);
+          for (const item of done.reverse()) {
+            await assertAbsent(item.source);
+            await fs.rename(item.destination,item.source);
+          }
+          if (!undo) await fs.rmdir(folder);
+          else grouped=await fingerprint(folder);
+        } catch (rollback) {
+          throw fileError('EIO','整理失败，部分项目需手动检查 '+folder+' · '+String(error)+' · '+String(rollback));
+        }
+        throw error;
+      }
+    };
+    const result=await this.execute('用 '+plans.length+' 项新建文件夹',()=>apply(false),()=>apply(true),undefined,
+      plans.map(p=>p.source),plans.map(p=>p.destination));
+    return result.ok ? ok(folder) : result;
   }
 
   async mkdir(path: string, name?: string): Promise<Result<string>> {

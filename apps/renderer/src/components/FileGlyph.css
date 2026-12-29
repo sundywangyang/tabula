@@ -1,0 +1,8 @@
+.file-glyph { display: block; flex: none; pointer-events: none; }
+.glyph-art {
+  width: 20px;
+  height: 20px;
+  background: center / contain no-repeat url('./document.svg');
+}
+.glyph-art.file-icon-folder { background-image: url('./folder.svg'); }
+.glyph-art.file-icon-image { background-image: url('./image.svg'); }

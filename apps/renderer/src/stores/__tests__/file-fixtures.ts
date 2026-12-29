@@ -25,6 +25,7 @@ export async function seedFiles() {
     config: { all: vi.fn(async () => ({})), set: vi.fn(async () => undefined) },
     platform: { get: vi.fn(async () => 'windows'), defaultRootPath: vi.fn(async () => 'C:\\') },
     fs: {
+      checkDirectory: vi.fn(async (_path: string) => ({ ok: true as const, data: undefined })),
       listDir: vi.fn(async (path: string) => listing(path)),
       exists: vi.fn(async (_path: string) => false),
       stat: vi.fn(async (_path: string): Promise<any> => ({ ok: false, error: { code: 'ENOENT', message: 'missing' } })),

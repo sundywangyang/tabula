@@ -81,7 +81,7 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
       const detail = (e as CustomEvent<{ paneId: string; sourcePath: string; }>).detail;
       const sep = detail.sourcePath.includes('\\') ? '\\' : '/';
       const baseName = detail.sourcePath.substring(detail.sourcePath.lastIndexOf(sep) + 1);
-      const defaultName = baseName ? `${baseName} - Shortcut` : 'Shortcut';
+      const defaultName = baseName ? `${baseName} - 链接` : '链接';
       setSymlinkDialog({ paneId: detail.paneId, sourcePath: detail.sourcePath, defaultName });
     };
     window.addEventListener('tabula:add-tag', onAdd);
@@ -306,7 +306,7 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
       {symlinkDialog && (
         <InputDialog
           open={true}
-          title="创建快捷方式"
+          title="创建符号链接"
           placeholder="链接名称"
           defaultValue={symlinkDialog.defaultName}
           okLabel="创建"
@@ -322,7 +322,7 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
               linkPath,
             });
             if (result.ok) {
-              actions.showToast(`已创建快捷方式: ${trimmed}`, 'success', 1500);
+              actions.showToast(`已创建符号链接: ${trimmed}`, 'success', 1500);
               void actions.loadDir(symlinkDialog.paneId, parent);
             } else {
               actions.showToast(`创建失败: ${result.error.message}`, 'error', 3000);

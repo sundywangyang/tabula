@@ -34,7 +34,7 @@ export function SidebarTree({ path, depth = 0, renderRow, ...actions }: BranchPr
     let active = true;
     setLoading(true);
     setError('');
-    void window.tabula.fs.listDir(path).then(result => {
+    void window.tabula.fs.listDir(path, undefined, 'folders').then(result => {
       if (!active) return;
       if (result.ok) {
         setChildren(result.data.entries

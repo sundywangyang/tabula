@@ -14,6 +14,7 @@ import { useUiDialogsStore } from '../../stores/ui-dialogs-store';
 let container: HTMLDivElement;
 let root: Root;
 const listDir = vi.fn();
+const checkDirectory = vi.fn();
 const pane = (id: string): Extract<LayoutNode, { type: 'pane' }> => ({
   type: 'pane', id, tabs: [makeFolderTab('C:\\existing')], activeTabId: null,
 });
@@ -43,7 +44,8 @@ function setInput(value: string) {
 beforeEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   listDir.mockReset().mockImplementation(async (path: string) => ({ ok: true, data: { path, entries: [], total: 0 } }));
-  window.tabula = { fs: { listDir }, config: { set: vi.fn(async () => {}) } } as unknown as TabulaAPI;
+  checkDirectory.mockReset().mockResolvedValue({ ok: true });
+  window.tabula = { fs: { listDir, checkDirectory }, config: { set: vi.fn(async () => {}) } } as unknown as TabulaAPI;
   const left = pane('left'); left.activeTabId = left.tabs[0].id;
   const right = pane('right'); right.activeTabId = right.tabs[0].id;
   useLayoutStore.setState({ rootLayout: { type: 'split', id: 'split', dir: 'horizontal', sizes: [50, 50], children: [left, right] }, activePaneId: 'left' });
@@ -69,7 +71,7 @@ describe('new tab path dialog', () => {
   });
 
   it('opens the same dialog through the tab command, validates input and creates a tab on success', async () => {
-    listDir.mockResolvedValueOnce({ ok: false, error: { message: '目录不存在' } });
+    checkDirectory.mockResolvedValueOnce({ ok: false, error: { message: '目录不存在' } });
     await act(async () => { runCommandById('tab.new'); });
     await act(async () => setInput('D:\\missing'));
     await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
@@ -82,7 +84,7 @@ describe('new tab path dialog', () => {
 
   it('cancels a pending validation without creating a tab', async () => {
     let resolve!: (result: unknown) => void;
-    listDir.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    checkDirectory.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
     await act(async () => click('[data-tab-bar-pane-id="left"] .tab-add'));
     await act(async () => click('.new-tab-history-item'));
     await act(async () => click('.new-tab-close'));

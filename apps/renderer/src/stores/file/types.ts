@@ -1,12 +1,12 @@
 import type { StateCreator } from 'zustand';
-import type { ArchiveProgress, FsEntry, TrashEntry, FileTypeCategory, SearchRequest, WindowSessionSnapshot, FolderViewSettings } from '@tabula/bridge';
+import type { AppConfig, ArchiveProgress, FsEntry, TrashEntry, FileTypeCategory, SearchRequest, WindowSessionSnapshot, FolderViewSettings } from '@tabula/bridge';
 
 export interface BreadcrumbSegment {
   name: string;
   path: string;
 }
 
-export type ViewMode = 'list' | 'grid' | 'details';
+export type ViewMode = 'list' | 'grid' | 'details' | 'columns' | 'gallery';
 
 export type SortField = 'name' | 'size' | 'mtime' | 'type';
 
@@ -40,8 +40,8 @@ export interface DragState {
   paths: string[];
   /** null when the source is in a different Tabula window. */
   sourcePaneId: string | null;
-  /** 文件拖放只复制，光标和落盘操作共用此值。 */
-  readonly effect: 'copy';
+  /** 常规拖放保留源文件。显式修饰键可请求制作快捷方式。 */
+  readonly effect: 'copy' | 'link';
   /** 拖到目标 dir 的视觉反馈 */
   targetPath: string | null;
   targetKind: 'pane' | 'sidebar' | 'breadcrumb' | 'tab' | null;
@@ -125,7 +125,9 @@ export interface PaneFileData {
   searchOpen: boolean;
 
   /** 视图模式(list/grid/details)，每个 pane 独立 */
+  slideshow?: boolean;
   viewMode: ViewMode;
+  iconSize?: number;
   sortBy?: SortField;
   sortDir?: SortDir;
   columnWidths?: FolderViewSettings['columnWidths'];
@@ -256,7 +258,12 @@ export interface FileStore {
   // ===== P4: 预览 / 全局搜索 =====
   /** 全局预览状态(单实例 overlay) */
   previewState: PreviewState | null;
+  pathVisible: boolean;
+  statusVisible: boolean;
   sidePreviewPane: string | null;
+  infoPane: string | null;
+  toggleInspector: (paneId: string, kind: 'info' | 'preview') => void;
+  setIconSize: (paneId: string, size: number) => void;
   /** 全局搜索状态(单实例 overlay) */
   globalSearch: GlobalSearchState;
 
@@ -285,12 +292,13 @@ export interface FileStore {
   panes: Record<string, PaneFileData>;
 
   // ============ Per-pane: 目录 ============
-  ensurePane: (paneId: string) => Promise<void>;
+  ensurePane: (paneId: string, initialView?: ViewMode) => Promise<void>;
   removePaneData: (paneId: string) => void;
   clearPaneDirectory: (paneId: string) => void;
   /** Committed directory request ID. Failed or superseded loads return null. */
   cancelLoading: (paneId: string) => void;
   loadDir: (paneId: string, path: string) => Promise<number | null>;
+  requestRefresh: (paneId: string) => void;
   refresh: (paneId: string, preserveSelection?: boolean) => Promise<void>;
 
   // ============ Per-pane: 视图设置(每个 pane 独立)===========
@@ -301,12 +309,12 @@ export interface FileStore {
   cycleSort: (field: SortField, paneId?: string) => void;
   toggleShowHidden: () => void;
   toggleShowExtensions: () => void;
-  hydrateFromConfig: () => Promise<void>;
+  hydrateFromConfig: (snapshot?: AppConfig) => Promise<void>;
 
   // ============ Per-pane: 选择 ============
   selectOne: (paneId: string, path: string) => void;
   toggleSelect: (paneId: string, path: string) => void;
-  rangeSelect: (paneId: string, path: string) => void;
+  rangeSelect: (paneId: string, path: string, replace?: boolean) => void;
   clearSelection: (paneId: string) => void;
   selectAll: (paneId: string) => void;
   selectInvert: (paneId: string) => void;
@@ -350,7 +358,7 @@ export interface FileStore {
   copySelected: (paneId: string) => void;
   cutSelected: (paneId: string) => void;
   syncFileClipboard: () => Promise<void>;
-  pasteToPane: (paneId: string) => Promise<void>;
+  pasteToPane: (paneId: string, moveHere?: boolean) => Promise<void>;
   clearClipboard: () => void;
 
   // ============ P3: 拖放(全局)============
@@ -358,6 +366,7 @@ export interface FileStore {
   setDragTarget: (
     targetPath: string | null,
     targetKind: DragState['targetKind'],
+    effect?: DragState['effect'],
   ) => void;
   endDrag: () => void;
 

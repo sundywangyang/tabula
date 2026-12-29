@@ -200,3 +200,23 @@ describe('file drag', () => {
     expect(useFileStore.getState().toasts.some(t => t.message.includes('File not found'))).toBe(true);
   });
 });
+
+it.each([
+  ['windows',{altKey:true}],
+  ['macos',{altKey:true,metaKey:true}],
+] as const)('uses a native link for a modified drag on %s without copying or moving',async(platform,modifiers)=>{
+  const cache=await import('../../../platform-cache');
+  const platformMock=vi.spyOn(cache,'getCachedPlatform').mockReturnValue(platform);
+  const createShortcut=vi.fn(async()=>({ok:true,data:'created'}));
+  Object.assign(window.tabula.fs,{createShortcut});
+  try {
+    await act(async()=>event(row('a'),'dragstart'));
+    await act(async()=>event(row('folder'),'dragover',modifiers));
+    expect(transfer.dropEffect).toBe('link');
+    expect(useFileStore.getState().dragState?.effect).toBe('link');
+    await act(async()=>event(row('folder'),'drop',modifiers));
+    expect(createShortcut).toHaveBeenCalledWith('C:/work/a','C:/work/folder');
+    expect(bulk).not.toHaveBeenCalled();
+    expect(useFileStore.getState().dragState).toBeNull();
+  } finally {platformMock.mockRestore();}
+});

@@ -17,6 +17,7 @@ export const IpcChannels = {
   TOOLS_RUN: 'tools:run',
   TOOLS_PROGRESS: 'tools:progress',
   // 文件系统
+  FS_CHECK_DIRECTORY: 'fs:check-directory',
   FS_LIST_DIR: 'fs:list-dir',
   FS_CANCEL_LIST: 'fs:cancel-list',
   FS_CHANGED: 'fs:changed',
@@ -39,6 +40,8 @@ export const IpcChannels = {
   FS_BATCH_RENAME: 'fs:batch-rename',
   FS_MOVE: 'fs:move',
   FS_COPY: 'fs:copy',
+  FS_CREATE_SHORTCUT: 'fs:create-shortcut',
+  FS_GROUP_FOLDER: 'fs:group-folder',
   FS_MKDIR: 'fs:mkdir',
   FS_EXISTS: 'fs:exists',
   FS_STAT: 'fs:stat',
@@ -129,6 +132,7 @@ export const IpcChannels = {
   CFG_GET: 'cfg:get',
   CFG_SET: 'cfg:set',
   CFG_ALL: 'cfg:all',
+  CFG_ORGANIZER: 'cfg:organizer',
   CFG_FOLDER_VIEW_GET: 'cfg:folder-view-get',
   CFG_FOLDER_VIEW_SET: 'cfg:folder-view-set',
 

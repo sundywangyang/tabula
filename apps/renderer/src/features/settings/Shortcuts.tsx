@@ -13,6 +13,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CommandSpec, KeyCombo } from '@tabula/bridge';
 import { useKeymapStore } from '../../stores/keymap-store';
+import { shortcutKey, shortcutLabel } from '../../shortcut-label';
+import { getCachedPlatform } from '../../platform-cache';
 import './Shortcuts.css';
 
 interface ShortcutsProps {
@@ -35,17 +37,17 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
   const resetAll = useKeymapStore((s) => s.resetAll);
   const hydrate = useKeymapStore((s) => s.hydrate);
 
-  const [preset, setPreset] = useState<{ trash: boolean; changes: string[] }>();
+  const [preset, setPreset] = useState<{ trash: boolean; changes: string[]; style:'windows'|'finder' }>();
   const [busy, setBusy] = useState(false);
-  async function windowsPreset(trash: boolean, confirmed?: string[]) {
+  async function previewPreset(trash: boolean, confirmed?: string[], style: 'windows'|'finder' = 'windows') {
     setBusy(true);
     try {
-      const changes = await window.tabula.shortcuts.windowsPreset(trash, confirmed);
-      if (!confirmed) setPreset({ trash, changes });
+      const changes = await window.tabula.shortcuts.windowsPreset(trash, confirmed, style);
+      if (!confirmed) setPreset({ trash, changes, style });
       else {
         await useKeymapStore.getState().refresh();
         setPreset(undefined); onChanged?.();
-        setToast({ msg: 'Windows 快捷键已生效', kind: 'success' });
+        setToast({ msg: (style === 'finder' ? 'Finder' : 'Windows')+' 快捷键已生效', kind: 'success' });
       }
     } catch (error) {
       setPreset(undefined); setToast({ msg: String(error), kind: 'error' });
@@ -70,7 +72,7 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
 
   // 把 KeyboardEvent → KeyCombo
   const eventToCombo = useCallback((e: KeyboardEvent): KeyCombo | null => {
-    const mainKey = e.key === ' ' ? 'space' : e.key.toLowerCase();
+    const mainKey = shortcutKey(e,getCachedPlatform());
     // 修饰键自身不算主键
     if (['control', 'alt', 'shift', 'meta'].includes(mainKey)) return null;
     return {
@@ -94,7 +96,7 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
         return;
       }
       // Backspace / Delete 视作解绑
-      if (e.key === 'Backspace' || e.key === 'Delete') {
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
         e.preventDefault();
         e.stopPropagation();
         void doSet(capturing.commandId, null, '已解绑');
@@ -150,7 +152,8 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
         <div className="shortcuts-toolbar-hint">
           {commands.length} 个可自定义命令 · 修改后会立即生效
         </div>
-        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void windowsPreset(false)}>Windows 预设</button>
+        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void previewPreset(false)}>Windows 预设</button>
+        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void previewPreset(false,undefined,'finder')}>Finder 预设</button>
         <button
           className="shortcuts-reset-btn"
           onClick={() => {
@@ -165,14 +168,14 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
       </div>
 
       {preset && <section className="shortcuts-preset">
-        <strong>切换到 Windows 快捷键</strong>
+        <strong>切换到 {preset.style==='finder'?'Finder':'Windows'} 快捷键</strong>
         <p>确认后替换下列绑定，其他自定义快捷键保持不变。</p>
-        {preset.changes.length ? <ul>{preset.changes.map(line => <li key={line}>{line}</li>)}</ul> : <p>这些快捷键已启用。</p>}
-        <label><input type="checkbox" checked={preset.trash} disabled={busy} onChange={e => void windowsPreset(e.target.checked)} />
-          将 Ctrl+D 改为移到回收站，仍需确认。此操作会替换原有的同目录复制快捷键。</label>
+        {preset.changes.length ? <ul>{preset.changes.map(line => <li key={line}>{getCachedPlatform()==='macos' ? line.replaceAll('Ctrl+Meta+','Control+Command+').replaceAll('Ctrl+','Command+').replaceAll('Alt+','Option+') : line}</li>)}</ul> : <p>这些快捷键已启用。</p>}
+        {preset.style==='finder' ? <p>{getCachedPlatform()==='macos'?'按回车重命名，按 Command+O 打开。':'本机以 Ctrl 代替 Command，以 Alt 代替 Option。按回车重命名，按 Ctrl+O 打开。'}</p> : <label><input type="checkbox" checked={preset.trash} disabled={busy} onChange={e => void previewPreset(e.target.checked)} />
+          将 Ctrl+D 改为移到回收站，仍需确认。此操作会替换原有的同目录复制快捷键。</label>}
         <div><button className="ui-control-button" disabled={busy} onClick={() => setPreset(undefined)}>取消</button>
           <button className="ui-control-button" disabled={busy || !preset.changes.length}
-            onClick={() => void windowsPreset(preset.trash, preset.changes)}>确认应用</button></div>
+            onClick={() => void previewPreset(preset.trash, preset.changes,preset.style)}>确认应用</button></div>
       </section>}
 
       {toast && (
@@ -222,7 +225,7 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
                             } ${isCustom ? 'modified' : ''}`}
                             title={isCustom ? '已自定义' : '默认'}
                           >
-                            {formatCombo(current)}
+                            {shortcutLabel(current,getCachedPlatform()) ?? '未绑定'}
                           </div>
                           <button
                             className="shortcuts-action-btn"
@@ -271,36 +274,4 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
       )}
     </div>
   );
-}
-
-// =================== 客户端:把 KeyCombo 渲染为可读字符串 ===================
-
-function formatCombo(c: KeyCombo | null): string {
-  if (!c) return '未绑定';
-  const parts: string[] = [];
-  if (c.ctrl) parts.push('Ctrl');
-  if (c.alt) parts.push('Alt');
-  if (c.shift) parts.push('Shift');
-  if (c.meta) parts.push('Meta');
-  let main = c.key;
-  if (main.length === 1) {
-    main = c.shift ? main.toUpperCase() : main.toLowerCase();
-  } else {
-    // 常见名称美化
-    const pretty: Record<string, string> = {
-      escape: 'Esc',
-      enter: 'Enter',
-      space: 'Space',
-      arrowup: '↑',
-      arrowdown: '↓',
-      arrowleft: '←',
-      arrowright: '→',
-      delete: 'Del',
-      pageup: 'PgUp',
-      pagedown: 'PgDn',
-    };
-    main = pretty[main] ?? main.charAt(0).toUpperCase() + main.slice(1);
-  }
-  parts.push(main);
-  return parts.join(' + ');
 }

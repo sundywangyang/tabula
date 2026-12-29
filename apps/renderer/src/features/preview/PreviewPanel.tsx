@@ -70,11 +70,11 @@ export function DockedPreview({ paneId }: { paneId: string }) {
   const entry = data?.entries.find(item => item.path === path && data.selectedPaths.has(item.path));
   const close = () => useFileStore.setState({ sidePreviewPane: null });
   return <aside className="pane-side-preview" aria-label="预览窗格">
-    {entry && !entry.isDirectory && entry.size <= 32 * 1024 ** 2
+    {entry && !entry.isDirectory && entry.cloudState !== 'online' && entry.size <= 32 * 1024 ** 2
       ? <PreviewPanel key={JSON.stringify([entry.path, entry.mtime, entry.size])} side={{ entry, close }} />
       : <div className="preview-placeholder">
           <button className="ui-control-button" onClick={close}>关闭预览窗格</button>
-          {entry ? entry.name + (entry.isDirectory ? ' · 文件夹' : ' · 按空格预览大文件') : '选择文件以预览'}
+          {entry ? entry.name + (entry.isDirectory ? ' · 文件夹' : entry.cloudState === 'online' ? ' · 仅在线，打开时下载' : ' · 按空格预览大文件') : '选择文件以预览'}
         </div>}
   </aside>;
 }

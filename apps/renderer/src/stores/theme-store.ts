@@ -19,6 +19,7 @@
  * 切换零闪烁:CSS 变量替换不触发 layout;data-theme 切换也只重算根元素的派生变量。
  */
 import { create } from 'zustand';
+import type { AppConfig } from '@tabula/bridge';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type EffectiveTheme = 'light' | 'dark';
@@ -41,7 +42,7 @@ interface ThemeStore {
   accentColor: string;
   hydrated: boolean;
 
-  hydrate: () => Promise<void>;
+  hydrate: (snapshot?: AppConfig) => Promise<AppConfig | undefined>;
   setMode: (mode: ThemeMode) => void;
   setAccent: (color: string) => void;
   /** 内部:用于响应系统主题变化 */
@@ -94,14 +95,15 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
   accentColor: DEFAULT_ACCENT_COLOR,
   hydrated: false,
 
-  hydrate: async () => {
+  hydrate: async (snapshot) => {
     try {
-      const cfg = await window.tabula.config.all();
+      const cfg = snapshot ?? await window.tabula.config.all();
       const mode = cfg.theme === 'light' || cfg.theme === 'dark' ? cfg.theme : 'system';
       const accent = cfg.accentColor ?? DEFAULT_ACCENT_COLOR;
       const eff = effectiveFor(mode);
       set({ mode, accentColor: accent, effective: eff, hydrated: true });
       applyTheme(eff, accent);
+      return cfg;
     } catch (e) {
       console.warn('[theme-store] hydrate failed', e);
       const effective = resolveSystem();

@@ -1,12 +1,15 @@
 /** Shared artwork for the three file views, search, tabs and the path bar. */
 import { Braces, CodeXml, FileText, Grid2X2, Music2, Package, Play, Presentation, Type } from 'lucide-react';
+import './FileGlyph.css';
 
-const folderUrl = new URL('./folder.svg', import.meta.url).href;
-const documentUrl = new URL('./document.svg', import.meta.url).href;
-const imageUrl = new URL('./image.svg', import.meta.url).href;
+// Shared CSS artwork keeps virtual rows free of individual image loads.
+function artwork(name: string, size: number) {
+  return <span aria-hidden="true" className={`file-glyph glyph-art file-icon-${name}`}
+    style={size === 20 ? undefined : { width: size, height: size }} />;
+}
 
 export function FolderGlyph({ size = 20 }: { size?: number }) {
-  return <img className="file-glyph file-icon-folder" width={size} height={size} src={folderUrl} alt="" draggable={false} />;
+  return artwork('folder', size);
 }
 
 const types = [
@@ -30,12 +33,7 @@ export function FileGlyph({ ext, size = 20, large = false }: { ext: string; size
   const kind = byExtension.get(ext.toLowerCase());
   const Glyph = kind?.icon;
   const isArchive = kind?.name === 'archive';
-  // Reuse the same artwork for all image placeholders and plain files.
-  // Virtual rows only mount one img instead of a tree of SVG paths.
-  if (!Glyph && !isArchive) {
-    return <img className={`file-glyph file-icon-${kind?.name ?? 'default'}`} width={size} height={size}
-      src={kind?.name === 'image' ? imageUrl : documentUrl} draggable={false} alt="" />;
-  }
+  if (!Glyph && !isArchive) return artwork(kind?.name ?? 'default', size);
   const label = ext.replace(/^\./, '').toUpperCase();
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 40 40"

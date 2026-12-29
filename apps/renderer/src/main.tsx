@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { useThemeStore } from './stores/theme-store';
 import { initPlatformCache } from './platform-cache';
+import { prepareWorkspace } from './stores/startup-workspace';
 import './styles/global.css';
 
 // 把任何渲染端错误写到 stderr(打包后方便诊断黑屏)
@@ -25,12 +26,13 @@ console.error('[renderer] script executing, root:', document.getElementById('roo
 
 async function mount(): Promise<void> {
   // 在任何 React 内容显示前应用保存的主题和重点色。
-  await Promise.all([useThemeStore.getState().hydrate(), initPlatformCache()]);
+  const [config] = await Promise.all([useThemeStore.getState().hydrate(), initPlatformCache()]);
+  await prepareWorkspace(config);
   const rootEl = document.getElementById('root');
   if (!rootEl) throw new Error('root element not found');
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
-      <App />
+      <App initialSidebarWidth={config?.sidebarWidth} />
     </React.StrictMode>,
   );
   // eslint-disable-next-line no-console

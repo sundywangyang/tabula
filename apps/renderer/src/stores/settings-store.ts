@@ -17,13 +17,14 @@
  * 实时生效:Zustand subscription → 对应的 consumer store 更新。
  */
 import { create } from 'zustand';
+import type { AppConfig } from '@tabula/bridge';
 import type { ThemeMode } from './theme-store';
 import { DEFAULT_ACCENT_COLOR, useThemeStore } from './theme-store';
 
 export type SortField = 'name' | 'size' | 'mtime' | 'type';
 export type SortDir = 'asc' | 'desc';
 export type Language = 'zh-CN' | 'en-US';
-export type DefaultView = 'list' | 'grid' | 'details';
+export type DefaultView = 'list' | 'grid' | 'details' | 'columns' | 'gallery';
 
 export interface SettingsState {
   theme: ThemeMode;
@@ -36,7 +37,7 @@ export interface SettingsState {
   language: Language;
   hydrated: boolean;
 
-  hydrate: () => Promise<void>;
+  hydrate: (snapshot?: AppConfig) => Promise<void>;
   setTheme: (v: ThemeMode) => void;
   setAccent: (v: string) => void;
   setShowHidden: (v: boolean) => void;
@@ -67,11 +68,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   language: 'zh-CN',
   hydrated: false,
 
-  hydrate: async () => {
+  hydrate: async (snapshot) => {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const cfg = await (window.tabula.config.all as any)();
-      const theme = cfg.theme ?? 'system';
+      const cfg = snapshot ?? await window.tabula.config.all();
+      const theme = cfg.theme === 'light' || cfg.theme === 'dark' ? cfg.theme : 'system';
       const accentColor = cfg.accentColor ?? DEFAULT_ACCENT_COLOR;
       set({
         theme,
@@ -81,12 +81,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         sortBy: cfg.sortBy ?? 'name',
         sortDir: cfg.sortDir ?? 'asc',
         confirmDelete: cfg.confirmDelete ?? true,
-        language: cfg.language ?? 'zh-CN',
+        language: cfg.language === 'en-US' ? 'en-US' : 'zh-CN',
         hydrated: true,
       });
-      // 同步 theme store
-      useThemeStore.getState().setMode(theme);
-      useThemeStore.getState().setAccent(accentColor);
+      const current = useThemeStore.getState();
+      if (!current.hydrated || current.mode !== theme || current.accentColor !== accentColor) {
+        await current.hydrate(cfg);
+      }
     } catch (e) {
       console.warn('[settings-store] hydrate failed', e);
       set({ hydrated: true });

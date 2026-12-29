@@ -165,8 +165,8 @@ class KeymapManager {
     return { ok: true, data: { commandId, combo } };
   }
 
-  windowsPreset(trash: boolean, confirmed?: string[]) {
-    const { next, changes } = planWindowsPreset(this.getAllCommands(), this.resolved, trash);
+  windowsPreset(trash: boolean, confirmed?: string[], style: 'windows'|'finder' = 'windows') {
+    const { next, changes } = planWindowsPreset(this.getAllCommands(), this.resolved, trash, style);
     if (confirmed === undefined) return changes;
     if (JSON.stringify(changes) !== JSON.stringify(confirmed)) throw new Error('快捷键已变化，请重新核对');
     const overrides = { ...(this.memoryOverrides ?? this.store?.get(PERSIST_KEY) ?? {}) };

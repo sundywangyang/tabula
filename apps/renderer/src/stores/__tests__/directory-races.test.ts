@@ -20,6 +20,49 @@ describe('directory request ownership', () => {
     expect([...store().panes.p.selectedPaths]).toEqual(['C:\\initial\\a.txt']);
     expect(store().panes.p.cursorPath).toBeNull();
   });
+  it('shares in-flight manual requests but invalidates them on a filesystem event', async () => {
+    await store().loadDir('p', 'C:\\initial');
+    const first = deferred<ReturnType<typeof listing>>();
+    const cancelList = vi.fn().mockResolvedValue(undefined);
+    Object.assign(mock.fs, { cancelList });
+    mock.fs.listDir.mockClear().mockImplementationOnce(() => first.promise);
+    for (let i = 0; i < 5; i++) store().requestRefresh('p');
+    expect(mock.fs.listDir).toHaveBeenCalledTimes(1);
+    const [path, request] = mock.fs.listDir.mock.calls[0] as unknown as [string, number];
+    expect(request).toBeTypeOf('number');
+    mock.fs.listDir.mockResolvedValueOnce(listing(path, ['new.txt']));
+    await store().refresh('p', true);
+    expect(cancelList).toHaveBeenCalledWith(request);
+    first.resolve(listing(path, ['old.txt']));
+    await first.promise;
+    expect(store().panes.p.entries[0].name).toBe('new.txt');
+    store().requestRefresh('p');
+    expect(mock.fs.listDir).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses the current sort, filter and visibility for selection without mutating the old list', async () => {
+    mock.fs.listDir.mockResolvedValueOnce(listing('C:\\initial', ['b.txt', 'a.txt', '.dot']));
+    await store().loadDir('p', 'C:\\initial');
+    const view = () => store().getFilteredSortedEntries('p');
+    const original = view();
+    expect(original.map(e => e.name)).toEqual(['a.txt', 'b.txt']);
+    store().selectOne('p', original[0].path);
+    store().rangeSelect('p', original[1].path);
+    expect(view()).toBe(original);
+    store().cycleSort('name', 'p');
+    expect(view()[0].name).toBe('b.txt');
+    useFileStore.setState({ showDotFiles: true });
+    expect(view()).toHaveLength(3);
+    store().setSearchQuery('p', '.dot');
+    expect(view().map(e => e.name)).toEqual(['.dot']);
+    store().setSearchQuery('p', '');
+    store().setGroupBy('p', 'type');
+    expect(view()).not.toBe(original);
+    expect(original.map(e => e.name)).toEqual(['a.txt', 'b.txt']);
+    await store().refresh('p');
+    expect(view().map(e => e.name)).toEqual(['a.txt']);
+  });
+
   it('ignores an older directory response after a newer navigation finishes', async () => {
     const older = deferred<ReturnType<typeof listing>>();
     const newer = deferred<ReturnType<typeof listing>>();
@@ -89,8 +132,11 @@ describe('directory request ownership', () => {
   });
 
   it('address-bar navigation updates the tab path and back history', async () => {
+    mock.fs.listDir.mockClear();
     store().openPathBar('p', 'C:\\from-address-bar');
     await store().submitPathBar();
+    expect(mock.fs.checkDirectory).toHaveBeenCalledWith('C:\\from-address-bar');
+    expect(mock.fs.listDir).toHaveBeenCalledTimes(1);
     const pane = useLayoutStore.getState().getActivePane();
     expect(pane?.type).toBe('pane');
     if (pane?.type === 'pane') {

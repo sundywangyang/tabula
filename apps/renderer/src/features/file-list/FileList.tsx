@@ -19,20 +19,22 @@ import {
 } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import { Search, TriangleAlert } from 'lucide-react';
-import { dragOverDirectory, dropIntoDirectory, leaveDirectory } from './file-drag';
+import { createShortcuts } from '../../stores/file/shortcuts';
+import { dragOverDirectory, dropIntoDirectory, leaveDirectory, shortcutDrag } from './file-drag';
+import { moveCursorInFrame, useKeyboardPane } from './use-keyboard-pane';
 import { useTypeahead } from './use-typeahead';
 import { FolderGlyph } from '../../components/FileGlyph';
 import { useFileStore } from '../../stores/file-store';
 import { parentPath as parentOf, sameFilePath } from '../../stores/file/paths';
-import { DetailsView } from './views/DetailsView';
 import { ListView } from './views/ListView';
+import { ColumnsView, GalleryView } from './views/BrowseViews';
 import { GridView } from './views/GridView';
 import { DetailsHeader } from './views/DetailsHeader';
 import { useLayoutStore } from '../../stores/layout-store';
 import { subscribeTagsCache } from '../../stores/file/tag-cache';
 import { useFileListPerfReport } from '../../perf/use-file-list-perf';
 import './FileList.css';
-import { buildViewRows, entriesInBox, FILE_VIEW_METRICS, gridColumnCount, gridRowHeight } from './view-layout';
+import { buildViewRows, createViewLayout, entriesInBox, FILE_VIEW_METRICS, gridColumnCount, gridRowHeight, fileKeyboardTarget } from './view-layout';
 
 const FILE_VIEW_STYLE = {
   '--file-row-h': `${FILE_VIEW_METRICS.rowHeight}px`,
@@ -55,10 +57,10 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   const showHidden = useFileStore((s) => s.showHidden);
   const showExtensions = useFileStore((s) => s.showExtensions);
 
-  const paneData = useFileStore((s) => s.panes[paneId]);
+  const paneData = useKeyboardPane(paneId, () => useFileStore.getState().panes[paneId]);
   const viewMode = paneData?.viewMode ?? 'details';
   const groupBy = paneData?.groupBy ?? 'none';
-  const thumbnailSize = useFileStore(s => s.thumbnailSize);
+  const thumbnailSize = useFileStore(s => s.panes[paneId]?.iconSize ?? s.thumbnailSize);
   const selectedPaths = paneData?.selectedPaths ?? new Set<string>();
   const cursorPath = paneData?.cursorPath ?? null;
   const renameTarget = paneData?.renameTarget ?? null;
@@ -76,33 +78,18 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   const toggleSelect = useFileStore((s) => s.toggleSelect);
   const rangeSelect = useFileStore((s) => s.rangeSelect);
   const clearSelection = useFileStore((s) => s.clearSelection);
-  const selectAll = useFileStore((s) => s.selectAll);
   const selectRect = useFileStore((s) => s.selectRect);
   const setCursor = useFileStore((s) => s.setCursor);
   const cycleSort = useFileStore((s) => s.cycleSort);
   const setDetailColumns = useFileStore((s) => s.setDetailColumns);
-  const beginRename = useFileStore((s) => s.beginRename);
   const endRename = useFileStore((s) => s.endRename);
   const renameEntry = useFileStore((s) => s.renameEntry);
-  const moveCursor = useFileStore((s) => s.moveCursor);
-  const cursorToEdge = useFileStore((s) => s.cursorToEdge);
-  const deleteSelected = useFileStore((s) => s.deleteSelected);
-  const refresh = useFileStore((s) => s.refresh);
   const getFilteredSortedEntries = useFileStore((s) => s.getFilteredSortedEntries);
 
   // P3
-  const copySelected = useFileStore((s) => s.copySelected);
-  const cutSelected = useFileStore((s) => s.cutSelected);
-  const pasteToPane = useFileStore((s) => s.pasteToPane);
-  const openSelected = useFileStore((s) => s.openSelected);
   const showToast = useFileStore((s) => s.showToast);
   const performBulk = useFileStore((s) => s.performBulk);
 
-  // P4
-  const openSearch = useFileStore((s) => s.openSearch);
-  const closeSearch = useFileStore((s) => s.closeSearch);
-  // G006: openPreview 不再在 FileList 调用,由 App.tsx 全局 keydown handler 统一处理
-  // (避免和 App.tsx 的 Space handler 冲突,导致 1 次按键被 open→close 翻转)
 
   // 用 entries 触发重算(getFilteredSortedEntries 不订阅 entries,需主动调用)
   const sortedEntries = useMemo(
@@ -123,7 +110,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   // G004: 橡皮筋拖框 — ref 指向视图 body(滚动容器),用于坐标原点
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [gridCols, setGridCols] = useState(4);
-  const jump = useTypeahead(paneId, sortedEntries, bodyRef, gridCols);
+  const jump = useTypeahead(paneId, sortedEntries, bodyRef, gridCols, paneData);
 
   // G004: rubber-band 状态。当前鼠标位置 + 起点的 clientX/Y。
   // 当不为 null 时,说明正在拖框;UI 会渲染 .rubber-band-rect overlay。
@@ -145,9 +132,11 @@ export function FileList({ paneId, onOpenEntry }: Props) {
     if (!el) return;
     const update = () => {
       const w = viewMode === 'grid' ? (bodyRef.current?.clientWidth ?? el.clientWidth) : el.clientWidth;
-      setGridCols(gridColumnCount(w, thumbnailSize));
+      if (w > 0) setGridCols(gridColumnCount(w, thumbnailSize));
     };
-    update();
+    // The active grid needs correct columns before keyboard navigation. Other modes
+    // can use the normal resize delivery without forcing a synchronous layout.
+    if (viewMode === 'grid') update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     if (bodyRef.current && bodyRef.current !== el) ro.observe(bodyRef.current);
@@ -185,6 +174,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   );
 
   const dropDirectory = useCallback((target: EventTarget | null): string => {
+    if (target instanceof Element && target.closest('[data-no-context-menu]')) return '';
     const element = target instanceof Element ? target.closest<HTMLElement>('[data-entry-path]') : null;
     const entry = entries.find((item) => item.path === element?.dataset.entryPath);
     return entry?.isDirectory ? entry.path : currentPath;
@@ -207,7 +197,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       } else if (e.dataTransfer.types.includes('Files')) {
         e.preventDefault();
         e.stopPropagation();
-        e.dataTransfer.dropEffect = 'copy';
+        e.dataTransfer.dropEffect = shortcutDrag(e) ? 'link' : 'copy';
       }
     },
     [dropDirectory],
@@ -234,94 +224,89 @@ export function FileList({ paneId, onOpenEntry }: Props) {
         showToast('拖入内容没有可访问的本地文件', 'warn');
         return;
       }
-      await performBulk(paths, destination, 'copy', paneId);
+      if (shortcutDrag(e)) await createShortcuts(paths,destination);
+      else await performBulk(paths, destination, 'copy', paneId);
     },
     [dropDirectory, paneId, performBulk, showToast],
   );
 
-  // === 键盘导航(组件级)===
-  const handleKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (renameTarget || e.nativeEvent.isComposing || e.key === 'Process' || e.target instanceof HTMLInputElement && e.target !== jump.input.current) return;
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== ' ') {
-        e.preventDefault();
-        void jump.type(e.key);
-        return;
-      }
-      const list = sortedEntries;
-      if (list.length === 0) return;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || loading || error) return;
+    function zoom(e: WheelEvent) {
+      if (!e.ctrlKey || !e.deltaY || renameTarget || (e.target as Element).closest('.browse-preview')) return;
+      e.preventDefault();
+      const state = useFileStore.getState();
+      const size = state.panes[paneId]?.iconSize ?? state.thumbnailSize;
+      state.setIconSize(paneId, size - 8 * Math.sign(e.deltaY));
+    }
+    el.addEventListener('wheel', zoom, {passive:false});
+    return () => el.removeEventListener('wheel', zoom);
+  }, [paneId, loading, error, renameTarget, sortedEntries.length]);
 
-      // Configurable commands are handled once by the window capture listener.
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const path = e.key;
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (renameTarget || e.nativeEvent.isComposing || e.key === 'Process' || e.altKey
+      || (e.target !== jump.input.current && (e.target as Element).closest('input, textarea, [contenteditable], [data-no-context-menu]'))) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (!ctrl && e.key.length === 1 && e.key !== ' ') {
+      e.preventDefault();
+      void jump.type(e.key);
+      return;
+    }
+    // Several repeat events can arrive before React paints the previous step.
+    const cursor = useFileStore.getState().panes[paneId]?.cursorPath ?? null;
+    const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+    if (horizontal && viewMode !== 'grid' && viewMode !== 'gallery') {
+      if (ctrl) return;
+      e.preventDefault();
+      if (e.key === 'ArrowLeft') {
+        const parent = parentOf(currentPath);
+        if (parent && parent !== currentPath) void useLayoutStore.getState().pane.navigate(paneId,parent);
+      } else {
+        const entry = sortedEntries.find(item => item.path === cursor);
+        if (entry?.isDirectory) onOpenEntry(entry);
+      }
+      return;
+    }
+    if (ctrl && e.key === ' ' && cursor) {
+      e.preventDefault();
+      toggleSelect(paneId,cursor);
+      return;
+    }
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)) return;
+    e.preventDefault();
+    const body = bodyRef.current;
+    const height = viewMode === 'grid' ? gridRowHeight(thumbnailSize) : FILE_VIEW_METRICS.rowHeight;
+    const page = !e.key.startsWith('Page') ? 1 : viewMode === 'gallery'
+      ? Math.floor((body?.clientWidth ?? 0) / 98)
+      : Math.floor((body?.clientHeight ?? 0) / height) - 1;
+    const target = fileKeyboardTarget(sortedEntries, groupBy, viewMode === 'grid' ? gridCols : 1, height, cursor, e.key, page);
+    if (!target) return;
+    const { row, entry } = target;
+    moveCursorInFrame(paneId, { body: viewMode === 'gallery' ? null : body, top: row.top, height: row.height }, () => {
+      if (e.shiftKey) rangeSelect(paneId, entry.path, !ctrl);
+      else if (ctrl) setCursor(paneId, entry.path);
+      else selectOne(paneId, entry.path);
+    });
+  };
 
-      // Home/End
-      if (path === 'Home') {
-        e.preventDefault();
-        cursorToEdge(paneId, 'start');
-        return;
-      }
-      if (path === 'End') {
-        e.preventDefault();
-        cursorToEdge(paneId, 'end');
-        return;
-      }
-      // PageUp/PageDown
-      if (path === 'PageUp' || path === 'PageDown') {
-        e.preventDefault();
-        const dir = path === 'PageDown' ? 1 : -1;
-        const rowH = viewMode === 'grid' ? gridRowHeight(thumbnailSize) : FILE_VIEW_METRICS.rowHeight;
-        const visible = Math.max(1, Math.floor((bodyRef.current?.clientHeight || containerRef.current?.clientHeight || 400) / rowH) - 1);
-        const step = dir * visible * (viewMode === 'grid' ? gridCols : 1);
-        moveCursor(paneId, step, visible);
-        return;
-      }
-      // 方向键
-      if (path === 'ArrowUp' || path === 'ArrowDown' || path === 'ArrowLeft' || path === 'ArrowRight') {
-        e.preventDefault();
-        if (path === 'ArrowUp') moveCursor(paneId, -1, 1);
-        else if (path === 'ArrowDown') moveCursor(paneId, 1, 1);
-        else if (path === 'ArrowLeft') {
-          if (currentPath) {
-            const parent = parentOf(currentPath);
-            if (parent) void useLayoutStore.getState().pane.navigate(paneId, parent);
-          }
-        } else if (path === 'ArrowRight') {
-          const target = cursorPath ?? (selectedPaths.size === 1 ? Array.from(selectedPaths)[0] : null);
-          if (!target) return;
-          const entry = list.find((x) => x.path === target);
-          if (entry?.isDirectory) onOpenEntry(entry);
-        }
-        return;
-      }
-    },
-    [
-      jump.type,
-      renameTarget,
-      sortedEntries,
-      copySelected,
-      cutSelected,
-      pasteToPane,
-      selectAll,
-      clearSelection,
-      cursorPath,
-      selectedPaths,
-      beginRename,
-      showToast,
-      refresh,
-      cursorToEdge,
-      viewMode,
-      gridCols,
-      thumbnailSize,
-      moveCursor,
-      currentPath,
-      onOpenEntry,
-      openSelected,
-      paneId,
-      openSearch,
-      closeSearch,
-    ],
-  );
+  // Keep an offscreen selection visible when switching between layouts or zoom levels.
+  useLayoutEffect(()=>{
+    if (viewMode==='gallery' || !cursorPath || !bodyRef.current) return;
+    const height=viewMode==='grid'?gridRowHeight(thumbnailSize):FILE_VIEW_METRICS.rowHeight;
+    const columns=viewMode==='grid'?gridCols:1;
+    const idx=sortedEntries.findIndex(item=>item.path===cursorPath);
+    if (idx<0) return;
+    const bounds=groupBy==='none' ? {top:Math.floor(idx/columns)*height,height} :
+      buildViewRows(sortedEntries,groupBy,columns,height).find(row=>row.entries.includes(sortedEntries[idx]));
+    if (!bounds) return;
+    const frame=requestAnimationFrame(()=>{
+      const el=bodyRef.current;
+      if (el && (bounds.top<el.scrollTop || bounds.top+bounds.height>el.scrollTop+el.clientHeight))
+        el.scrollTop=Math.max(0,bounds.top-(el.clientHeight-bounds.height)/2);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[viewMode,gridCols,thumbnailSize]);
 
   // 容器 mount 后自动 focus,接收键盘事件
   useEffect(() => {
@@ -349,15 +334,15 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       } else if (e.ctrlKey || e.metaKey) {
         toggleSelect(paneId, entry.path);
       } else {
-        const sel = useFileStore.getState().panes[paneId]?.selectedPaths ?? new Set<string>();
-        if (sel.size === 1 && sel.has(entry.path) && cursorPath === entry.path) {
+        const pane = useFileStore.getState().panes[paneId];
+        if (pane?.selectedPaths.size === 1 && pane.selectedPaths.has(entry.path) && pane.cursorPath === entry.path) {
           clearSelection(paneId);
         } else {
           selectOne(paneId, entry.path);
         }
       }
     },
-    [rangeSelect, toggleSelect, selectOne, clearSelection, cursorPath, paneId],
+    [rangeSelect, toggleSelect, selectOne, clearSelection, paneId],
   );
 
   const handleRowDoubleClick = useCallback(
@@ -379,13 +364,16 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       const viewport = bodyRef.current;
       if (!viewport) return [];
       const rect = viewport.getBoundingClientRect();
-      return entriesInBox(buildViewRows(list, groupBy, viewMode === 'grid' ? gridCols : 1, viewMode === 'grid' ? gridRowHeight(thumbnailSize) : FILE_VIEW_METRICS.rowHeight), {
+      const grid = viewMode === 'grid';
+      const cols = grid ? gridCols : 1;
+      const layout = createViewLayout(list, groupBy, cols, grid ? gridRowHeight(thumbnailSize) : FILE_VIEW_METRICS.rowHeight);
+      const box = {
         left: Math.min(band.startX, band.curX) - rect.left + viewport.scrollLeft,
         right: Math.max(band.startX, band.curX) - rect.left + viewport.scrollLeft,
         top: Math.min(band.startY, band.curY) - rect.top + viewport.scrollTop,
         bottom: Math.max(band.startY, band.curY) - rect.top + viewport.scrollTop,
-      }, viewport.clientWidth || rect.width, viewMode === 'grid' ? gridCols : 1, viewMode === 'grid');
-
+      };
+      return entriesInBox(layout.rowsInRange(box.top, box.bottom), box, viewport.clientWidth || rect.width, cols, grid);
     },
     [viewMode, gridCols, groupBy, thumbnailSize],
   );
@@ -432,7 +420,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       const target = e.target as HTMLElement;
       // 点到了 row 内部 / column header → 不是空白,跳过
       if (target.closest('[data-entry-path]')) return;
-      if (target.closest('.file-list-header')) return;
+      if (target.closest('.file-list-header, [data-no-context-menu], .column-title')) return;
       // 显式聚焦当前 pane — 不依赖 PaneView onMouseDown 冒泡
       if (useLayoutStore.getState().activePaneId !== paneId) {
         useLayoutStore.getState().pane.focusPane(paneId);
@@ -518,7 +506,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
         : 'file-list-dropping'
       : '';
 
-  if (sortedEntries.length === 0) {
+  if (sortedEntries.length === 0 && viewMode !== 'columns') {
     const filtered = Boolean(paneData?.searchQuery || (paneData?.fileType && paneData.fileType !== 'all'));
     return (
       <div
@@ -542,7 +530,15 @@ export function FileList({ paneId, onOpenEntry }: Props) {
     );
   }
 
-  // === 视图分发 ===
+  const viewProps = {
+    entries: sortedEntries, groupBy, showExtensions, selectedPaths, cursorPath, renameTarget,
+    dropTargetPath: dragState?.targetKind === 'pane' ? dragState.targetPath : null,
+    onRowClick: handleRowClick, onRowDoubleClick: handleRowDoubleClick,
+    onRenameSubmit: handleRenameSubmit, onRenameCancel: handleRenameCancel,
+    onRowDragStart: handleRowDragStart, onRowDragEnd: handleRowDragEnd,
+    onDragOver: handleContainerDragOver, onDragLeave: leaveDirectory, onDrop: handleContainerDrop,
+    bodyRef,
+  };
   return (
     <div
       ref={containerRef}
@@ -567,84 +563,19 @@ export function FileList({ paneId, onOpenEntry }: Props) {
         onInput={event => { if (!(event.nativeEvent as InputEvent).isComposing) event.currentTarget.value = ''; }} />}
       {jump.prefix && <output className="file-jump-prefix">{jump.prefix}</output>}
       {viewMode === 'details' && (
-        <DetailsHeader key={currentPath} settings={paneData ?? {}} sortBy={sortBy} sortDir={sortDir} onSort={field => cycleSort(field, paneId)} onChange={(settings, persist) => setDetailColumns(paneId, settings, persist)} />
+        <DetailsHeader paneId={paneId} key={currentPath} settings={paneData ?? {}} sortBy={sortBy} sortDir={sortDir} onSort={field => cycleSort(field, paneId)} onChange={(settings, persist) => setDetailColumns(paneId, settings, persist)} />
       )}
       {viewMode === 'list' && (
         <div className="file-list-header">
           <div className="col col-name-full">名称</div>
         </div>
       )}
-      {viewMode === 'details' && (
-        <DetailsView
-          entries={sortedEntries}
-          groupBy={groupBy}
-          showExtensions={showExtensions}
-          selectedPaths={selectedPaths}
-          cursorPath={cursorPath}
-          renameTarget={renameTarget}
-          dropTargetPath={dragState?.targetKind === 'pane' ? dragState.targetPath : null}
-          onRowClick={handleRowClick}
-          onRowDoubleClick={handleRowDoubleClick}
-          onRenameSubmit={handleRenameSubmit}
-          onRenameCancel={handleRenameCancel}
-          onRowDragStart={handleRowDragStart}
-          onRowDragEnd={handleRowDragEnd}
-          onDragOver={handleContainerDragOver}
-          onDragLeave={leaveDirectory}
-          onDrop={handleContainerDrop}
-          bodyRef={bodyRef}
-          onBodyMouseDown={handleBodyMouseDown}
-          rubberBand={rubberBand}
-        />
+      {(viewMode === 'details' || viewMode === 'list') && (
+        <ListView {...viewProps} details={viewMode === 'details'} onBodyMouseDown={handleBodyMouseDown} rubberBand={rubberBand}/>
       )}
-      {viewMode === 'list' && (
-        <ListView
-          entries={sortedEntries}
-          groupBy={groupBy}
-          showExtensions={showExtensions}
-          selectedPaths={selectedPaths}
-          cursorPath={cursorPath}
-          renameTarget={renameTarget}
-          dropTargetPath={dragState?.targetKind === 'pane' ? dragState.targetPath : null}
-          onRowClick={handleRowClick}
-          onRowDoubleClick={handleRowDoubleClick}
-          onRenameSubmit={handleRenameSubmit}
-          onRenameCancel={handleRenameCancel}
-          onRowDragStart={handleRowDragStart}
-          onRowDragEnd={handleRowDragEnd}
-          onDragOver={handleContainerDragOver}
-          onDragLeave={leaveDirectory}
-          onDrop={handleContainerDrop}
-          bodyRef={bodyRef}
-          onBodyMouseDown={handleBodyMouseDown}
-          rubberBand={rubberBand}
-        />
-      )}
-      {viewMode === 'grid' && (
-        <GridView
-          groupBy={groupBy}
-          thumbnailSize={thumbnailSize}
-          entries={sortedEntries}
-          cols={gridCols}
-          showExtensions={showExtensions}
-          selectedPaths={selectedPaths}
-          cursorPath={cursorPath}
-          renameTarget={renameTarget}
-          dropTargetPath={dragState?.targetKind === 'pane' ? dragState.targetPath : null}
-          onRowClick={handleRowClick}
-          onRowDoubleClick={handleRowDoubleClick}
-          onRenameSubmit={handleRenameSubmit}
-          onRenameCancel={handleRenameCancel}
-          onRowDragStart={handleRowDragStart}
-          onRowDragEnd={handleRowDragEnd}
-          onDragOver={handleContainerDragOver}
-          onDragLeave={leaveDirectory}
-          onDrop={handleContainerDrop}
-          bodyRef={bodyRef}
-          onBodyMouseDown={handleBodyMouseDown}
-          rubberBand={rubberBand}
-        />
-      )}
+      {viewMode === 'grid' && <GridView {...viewProps} onBodyMouseDown={handleBodyMouseDown} rubberBand={rubberBand} thumbnailSize={thumbnailSize} cols={gridCols}/>}
+      {viewMode === 'columns' && <ColumnsView {...viewProps} onBodyMouseDown={handleBodyMouseDown} rubberBand={rubberBand} paneId={paneId} path={currentPath}/>}
+      {viewMode === 'gallery' && <GalleryView {...viewProps} paneId={paneId} path={currentPath}/>}
     </div>
   );
 }

@@ -2,13 +2,14 @@
 import { useState, type ReactNode } from 'react';
 import type { FileTypeCategory, LayoutNode } from '@tabula/bridge';
 import {
-  ArrowDownUp, ChevronLeft, ChevronRight, ChevronUp, CircleEllipsis, Clipboard, Columns2, Copy, Eye,
+  Columns3, GalleryHorizontalEnd, Info, ArrowDownUp, ChevronLeft, ChevronRight, ChevronUp, CircleEllipsis, Clipboard, Columns2, Copy, Eye,
   FilePlus2, Filter, FolderOpen, FolderPlus, LayoutGrid, LayoutList, Link2, List,
   MapPin, PanelTop, Pencil, Plus, RotateCw, Scissors, Search,
   Star, Terminal, Trash2, Shredder, Type, Wrench,
 } from 'lucide-react';
 import { useFileStore, type GroupByMode, type SortField, type ViewMode } from '../stores/file-store';
 import { sendAcross } from './AcrossPanes';
+import { requestGroupFolder } from '../stores/file/group-folder';
 import { requestMenuDelete } from '../stores/file/deletion';
 import { useUiDialogsStore } from '../stores/ui-dialogs-store';
 import { useFavoritesStore } from '../stores/favorites-store';
@@ -27,6 +28,8 @@ const EMPTY_SET = new Set<string>();
 const VIEW_MODES: { mode: ViewMode; icon: ReactNode; label: string }[] = [
   { mode: 'details', icon: <LayoutList size={16} />, label: '详情' },
   { mode: 'list', icon: <List size={16} />, label: '列表' },
+  { mode: 'columns', icon: <Columns3 size={16} />, label: '分栏' },
+  { mode: 'gallery', icon: <GalleryHorizontalEnd size={16} />, label: '画廊' },
   { mode: 'grid', icon: <LayoutGrid size={16} />, label: '网格' },
 ];
 const SORT_FIELDS: { field: SortField; label: string }[] = [
@@ -63,6 +66,8 @@ function findPane(node: LayoutNode, paneId: string): Extract<LayoutNode, { type:
 
 export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder: () => void } }) {
   const bindings = useKeymapStore((s) => s.bindings);
+  const info = useFileStore(s => s.infoPane === paneId);
+  const preview = useFileStore(s => s.sidePreviewPane === paneId);
   const viewMode = useFileStore((s) => s.panes[paneId]?.viewMode ?? 'details');
   const groupBy = useFileStore((s) => s.panes[paneId]?.groupBy ?? 'none');
   const fileType = useFileStore((s) => s.panes[paneId]?.fileType ?? 'all');
@@ -70,8 +75,10 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
   const showExtensions = useFileStore((s) => s.showExtensions);
   const searchOpen = useFileStore((s) => !home && !!s.panes[paneId]?.searchOpen);
   const currentPath = useFileStore((s) => home ? '' : s.panes[paneId]?.currentPath ?? '');
-  const selectedPaths = useFileStore((s) => s.panes[paneId]?.selectedPaths ?? EMPTY_SET);
-  const cursorPath = useFileStore((s) => s.panes[paneId]?.cursorPath ?? null);
+  const hasSelection = useFileStore(s => !!s.panes[paneId]?.selectedPaths.size);
+  const hasCursor = useFileStore(s => !!s.panes[paneId]?.cursorPath);
+  // Menu availability changes less frequently than the actual selection.
+  const selection = () => useFileStore.getState().panes[paneId]?.selectedPaths ?? EMPTY_SET;
   const clipboard = useFileStore((s) => s.clipboard);
   const sortBy = useFileStore((s) => s.panes[paneId]?.sortBy ?? s.sortBy);
   const sortDir = useFileStore((s) => s.panes[paneId]?.sortDir !== undefined ? s.panes[paneId].sortDir : s.sortDir);
@@ -86,8 +93,7 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
   const parent = /^\\\\[^\\/]+[\\/][^\\/]+[\\/]?$/.test(currentPath) ? '' : parentPath(currentPath);
   const isFavorite = favorites.some((favorite) => favorite.path === currentPath);
   const folderName = currentPath.split(/[\\/]/).filter(Boolean).pop() || currentPath || '文件夹';
-  const hasSelection = selectedPaths.size > 0;
-  const hasClipboard = Boolean(clipboard?.paths.length);
+  const hasClipboard = getCachedPlatform()==='macos' || Boolean(clipboard?.paths.length);
   const [openMenu, setOpenMenu] = useState<{ kind: MenuKind; anchor: HTMLButtonElement } | null>(null);
   const shortcut = (...ids: string[]) => ids.map((id) => shortcutLabel(bindings.get(id), getCachedPlatform())).filter(Boolean).join(' / ') || '无快捷键';
   const file = useFileStore.getState();
@@ -112,6 +118,7 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
     void file.openGlobalSearch();
   };
   const openTools = (mode: ToolMode) => {
+    const selectedPaths = selection();
     const path = ['content', 'duplicates', 'history', 'network'].includes(mode)
       ? currentPath : selectedPaths.size === 1 ? [...selectedPaths][0] : currentPath;
     useUiDialogsStore.getState().openTools(mode, paneId, path);
@@ -129,7 +136,9 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
     }
   };
   const copyPath = async () => {
-    const paths = hasSelection ? [...selectedPaths] : cursorPath ? [cursorPath] : [];
+    const selectedPaths = selection();
+    const cursorPath = useFileStore.getState().panes[paneId]?.cursorPath;
+    const paths = selectedPaths.size ? [...selectedPaths] : cursorPath ? [cursorPath] : [];
     try {
       await window.tabula.fs.writeClipboard(paths.join('\n'));
       file.showToast('路径已复制', 'success', 1500);
@@ -138,6 +147,8 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
     }
   };
   const rename = () => {
+    const selectedPaths = selection();
+    const cursorPath = useFileStore.getState().panes[paneId]?.cursorPath;
     if (selectedPaths.size > 1) {
       file.showToast('重命名仅支持单选', 'warn', 1500);
       return;
@@ -148,11 +159,16 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
 
   const newItems: ToolbarMenuEntry[] = [
     { id: 'new-folder', label: '新建文件夹', icon: <FolderPlus size={16} />, shortcut: shortcut('file.new-folder', 'file.new-folder-quick'), disabled: !currentPath, action: newFolder },
+    { id: 'group-folder', label: '用所选项目新建文件夹', icon: <FolderPlus size={16}/>, shortcut: shortcut('file.group-folder'), disabled: !hasSelection, action: () => {requestGroupFolder(paneId);} },
     { id: 'new-file', label: '新建文件', icon: <FilePlus2 size={16} />, disabled: !currentPath, action: newFile },
   ];
   const viewItems: ToolbarMenuEntry[] = VIEW_MODES.map(({ mode, label, icon }) => ({
     id: `view-${mode}`, label: `${label}视图`, icon, checked: viewMode === mode, action: () => file.setViewMode(paneId, mode),
   }));
+  viewItems.push(
+    { id: 'preview', label: '预览窗格', icon: <Eye size={16}/>, checked: preview, shortcut: shortcut('preview.side'), action:()=>file.toggleInspector(paneId,'preview') },
+    { id: 'info', label: '详细信息窗格', icon: <Info size={16}/>, checked: info, shortcut: shortcut('view.info'), action:()=>file.toggleInspector(paneId,'info') },
+  );
   const arrangeItems: ToolbarMenuEntry[] = [
     { type: 'heading', id: 'sort-heading', label: '排序方式 · 再次选择切换方向' },
     ...SORT_FIELDS.map(({ field, label }) => ({
@@ -162,17 +178,16 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
     { type: 'separator', id: 'group-separator' },
     ...GROUPS.map(({ mode, label }) => ({ id: `group-${mode}`, label, checked: groupBy === mode, action: () => file.setGroupBy(paneId, mode) })),
   ];
-  const selected = useFileStore(s => s.panes[paneId]?.selectedPaths);
   const splitDirections: ToolbarMenuEntry[] = [
     { id: 'split-horizontal', label: '左右分屏', icon: <Columns2 size={16} />, shortcut: shortcut('pane.split-horizontal'), action: () => useLayoutStore.getState().pane.splitPane(paneId, 'horizontal') },
     { id: 'split-vertical', label: '上下分屏', icon: <PanelTop size={16} />, shortcut: shortcut('pane.split-vertical'), action: () => useLayoutStore.getState().pane.splitPane(paneId, 'vertical') },
   ];
   const splitItems: ToolbarMenuEntry[] = [
-    { id: 'to-other-copy', label: '复制到另一栏', disabled: !selected?.size, action: () => sendAcross(paneId, [...(selected ?? [])], 'copy') },
-    { id: 'to-other-move', label: '移动到另一栏', disabled: !selected?.size, action: () => sendAcross(paneId, [...(selected ?? [])], 'move') },
+    { id: 'to-other-copy', label: '复制到另一栏', disabled: !hasSelection, action: () => sendAcross(paneId, [...selection()], 'copy') },
+    { id: 'to-other-move', label: '移动到另一栏', disabled: !hasSelection, action: () => sendAcross(paneId, [...selection()], 'move') },
     ...splitDirections,
   ];
-  const pathItem: ToolbarMenuEntry = { id: 'path', label: '转到路径', icon: <MapPin size={16} />, shortcut: shortcut('file.path-bar'), action: openPath };
+  const pathItem: ToolbarMenuEntry = { id: 'path', label: '转到路径', icon: <MapPin size={16} />, shortcut: shortcut('file.path-bar','navigation.address'), action: openPath };
   const searchItem: ToolbarMenuEntry = { id: 'search', label: searchLabel, icon: <Search size={16} />, shortcut: searchShortcut, action: openSearch };
   const moreItems: ToolbarMenuEntry[] = home ? [
     { id: 'open-folder', label: '打开文件夹…', icon: <FolderOpen size={16} />, action: home.openFolder },
@@ -187,14 +202,15 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
     { id: 'copy', label: '复制', icon: <Copy size={16} />, shortcut: shortcut('file.copy'), disabled: !hasSelection, action: () => file.copySelected(paneId) },
     { id: 'cut', label: '剪切', icon: <Scissors size={16} />, shortcut: shortcut('file.cut'), disabled: !hasSelection, action: () => file.cutSelected(paneId) },
     { id: 'paste', label: '粘贴', icon: <Clipboard size={16} />, shortcut: shortcut('file.paste'), disabled: !hasClipboard, action: () => { void file.pasteToPane(paneId); } },
-    { id: 'rename', label: '重命名', icon: <Pencil size={16} />, shortcut: shortcut('file.rename'), disabled: !hasSelection && !cursorPath, action: rename },
-    { id: 'copy-path', label: '复制路径', icon: <Link2 size={16} />, disabled: !hasSelection && !cursorPath, action: () => { void copyPath(); } },
-    { id: 'delete', label: '移到回收站', icon: <Trash2 size={16} />, shortcut: shortcut('file.delete'), disabled: !hasSelection, danger: true, action: () => requestMenuDelete(paneId, selectedPaths) },
-    { id: 'delete-permanent', label: '永久删除', icon: <Shredder size={16} />, shortcut: shortcut('file.delete-permanent'), disabled: !hasSelection, danger: true, action: () => requestMenuDelete(paneId, selectedPaths, true) },
+    { id: 'paste-move', label:'移到这里', icon:<Clipboard size={16}/>, disabled:!hasClipboard, shortcut:shortcut('file.paste-move'), action:()=>{ void file.pasteToPane(paneId,true); } },
+    { id: 'rename', label: '重命名', icon: <Pencil size={16} />, shortcut: shortcut('file.rename'), disabled: !hasSelection && !hasCursor, action: rename },
+    { id: 'copy-path', label: '复制路径', shortcut:shortcut('file.copy-path'), icon: <Link2 size={16} />, disabled: !hasSelection && !hasCursor, action: () => { void copyPath(); } },
+    { id: 'delete', label: '移到回收站', icon: <Trash2 size={16} />, shortcut: shortcut('file.delete'), disabled: !hasSelection, danger: true, action: () => requestMenuDelete(paneId, selection()) },
+    { id: 'delete-permanent', label: '永久删除', icon: <Shredder size={16} />, shortcut: shortcut('file.delete-permanent'), disabled: !hasSelection, danger: true, action: () => requestMenuDelete(paneId, selection(), true) },
     { type: 'separator', id: 'folder-separator' },
     { id: 'new', label: '新建', icon: <Plus size={16} />, children: newItems },
     pathItem,
-    { id: 'refresh', label: '刷新', icon: <RotateCw size={16} />, shortcut: shortcut('file.refresh'), disabled: !currentPath, action: () => { void file.refresh(paneId); } },
+    { id: 'refresh', label: '刷新', icon: <RotateCw size={16} />, shortcut: shortcut('file.refresh'), disabled: !currentPath, action: () => { file.requestRefresh(paneId); } },
     { id: 'favorite', label: isFavorite ? '从收藏移除' : '收藏当前目录', icon: <Star size={16} />, checked: isFavorite, disabled: !currentPath, action: toggleFavorite },
     { id: 'terminal', label: '在当前目录打开终端', icon: <Terminal size={16} />, disabled: !currentPath, action: () => { void openTerminal(); } },
     { type: 'separator', id: 'display-separator' },

@@ -21,6 +21,7 @@ import { FolderGlyph } from '../../components/FileGlyph';
 import type { FsEntry, LayoutNode, Tab } from '@tabula/bridge';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { Toolbar } from '../../components/Toolbar';
+import { SelectionInfo } from './SelectionInfo';
 import { FileList } from '../file-list/FileList';
 import { TrashPane, TrashToolbar } from '../trash/TrashPane';
 import { useFileStore, type BreadcrumbSegment } from '../../stores/file-store';
@@ -53,9 +54,14 @@ export function PaneView({
   const setDropEdge = useLayoutStore((s) => s.tabDragOps.setDropEdge);
   const tabDragEnd = useLayoutStore((s) => s.tabDragOps.end);
 
-  const paneData = useFileStore((s) => s.panes[paneId]);
+  const currentPath = useFileStore(s => s.panes[paneId]?.currentPath);
+  const loading = useFileStore(s => s.panes[paneId]?.loading);
+  const error = useFileStore(s => s.panes[paneId]?.error);
+  const segments = useFileStore(s => s.panes[paneId]?.breadcrumb);
   const loadDir = useFileStore((s) => s.loadDir);
 
+  const pathVisible = useFileStore(s => s.pathVisible);
+  const info = useFileStore(s => s.infoPane === paneId);
   const preview = useFileStore(s => s.sidePreviewPane === paneId);
   const isFocused = activePaneId === paneId;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -73,8 +79,8 @@ export function PaneView({
   const isHome = activeTabPath === HOME;
   const library = virtualPage(activeTabPath);
   useEffect(() => {
-    const path = paneData?.currentPath;
-    if (!path || paneData.loading || paneData.error || isTrash || virtualPage(path) || path !== activeTabPath || !window.tabula.fs.watchDirectory) return;
+    const path = currentPath;
+    if (!path || loading || error || isTrash || virtualPage(path) || path !== activeTabPath || !window.tabula.fs.watchDirectory) return;
     const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let active = true;
     const off = window.tabula.fs.onDirectoryChanged((event) => {
@@ -89,7 +95,7 @@ export function PaneView({
       if (active && !result.ok) useFileStore.getState().showToast(`目录自动刷新不可用: ${result.error.message}；请手动刷新`, 'warn', 4000);
     }).catch((error) => { if (active) useFileStore.getState().showToast(`目录自动刷新不可用: ${String(error)}；请手动刷新`, 'warn', 4000); });
     return () => { active = false; off(); void window.tabula.fs.unwatchDirectory(paneId, token).catch(() => undefined); };
-  }, [paneId, paneData?.currentPath, paneData?.loading, paneData?.error, activeTabPath, isTrash]);
+  }, [paneId, currentPath, loading, error, activeTabPath, isTrash]);
   useEffect(() => {
     if (!activeTab) return;
     if (!activeTabPath) return;
@@ -124,7 +130,7 @@ export function PaneView({
   };
 
   // 面包屑
-  const breadcrumb: BreadcrumbSegment[] = paneData?.breadcrumb ?? [];
+  const breadcrumb: BreadcrumbSegment[] = segments ?? [];
 
   // =================== P2 v2: pane 边缘拖出 ===================
 
@@ -275,7 +281,7 @@ export function PaneView({
         <TabBar paneId={paneId} pane={pane} />
       </div>
 
-      <div className={'pane-content' + (preview && !isTrash && !library ? ' show-side' : '')}>
+      <div className={'pane-content' + ((preview || info) && !isTrash && !library ? ' show-side' : '')}>
         {/* 空窗格(无 tabs):显示引导提示 */}
         {pane.activeTabId === null ? (
           <div className="pane-empty-state">
@@ -300,13 +306,14 @@ export function PaneView({
                 }
               }}
             />
-            {preview && <Suspense fallback={null}><DockedPreview paneId={paneId} /></Suspense>}
+            {info && <SelectionInfo paneId={paneId}/>}
+            {preview && !info && <Suspense fallback={null}><DockedPreview paneId={paneId} /></Suspense>}
             {/* P3 右键菜单已上移至 App 顶层(全局单例) */}
           </>
         )}
       </div>
 
-      {(!library || isHome) && !isTrash && (
+      {pathVisible && (!library || isHome) && !isTrash && (
         <div className="pane-pathbar" data-no-context-menu onContextMenu={blockContextMenu}>
           <Breadcrumb home={isHome} segments={breadcrumb} onNavigate={(p) => {
             if (activeTab) replaceTabPath(paneId, activeTab.id, p);
