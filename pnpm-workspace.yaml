@@ -3,6 +3,10 @@ packages:
   - 'packages/*'
   - 'extensions/*'
 
+# Keep the numeric Windows fields separate from the full release string before signing.
+patchedDependencies:
+  app-builder-lib@26.15.3: patches/app-builder-lib@26.15.3.patch
+
 # Keep pnpm 11 in sync with the build allowlist in package.json.
 allowBuilds:
   electron: true

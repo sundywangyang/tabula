@@ -765,6 +765,7 @@ export interface UpdateInfo {
 }
 
 export interface UpdateStatus {
+  automatic?: boolean;
   state: UpdateChannelState;
   channel: 'latest' | 'preview';
   currentVersion: string;

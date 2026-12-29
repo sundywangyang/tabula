@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { releasePlan, makeManifest, artifacts } from './windows-release.mjs';
+import { releasePlan, makeManifest, artifacts, releaseBody } from './windows-release.mjs';
+
+test('every download page links to policies for the exact release tag', () => {
+  for (const version of ['1.0.2', '1.0.2-preview.3']) {
+    const text = releaseBody(releasePlan(version), 'owner/tabula', 'Release notes');
+    const base = 'https://github.com/owner/tabula/blob/v' + version;
+    assert(text.includes('[Code signing policy](' + base + '/docs/CODE_SIGNING.md)'));
+    assert(text.includes(base + '/docs/PRIVACY.md)'));
+  }
+});
 
 test('stable and preview feeds have separate manifests and release types', () => {
   const preview = releasePlan('0.1.1-preview.1');

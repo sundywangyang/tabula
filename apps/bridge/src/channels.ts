@@ -177,6 +177,7 @@ export const IpcChannels = {
 
   // P7 自动更新
   UPDATE_CHECK: 'update:check',              // 触发一次更新检查
+  UPDATE_SET_AUTOMATIC: 'update:set-automatic',
   UPDATE_DOWNLOAD: 'update:download',        // 触发下载(已发现新版本时)
   UPDATE_INSTALL: 'update:install',          // 退出并安装(已下载完成时)
   UPDATE_GET_STATUS: 'update:get-status',    // 取当前状态

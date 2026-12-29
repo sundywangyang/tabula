@@ -1,5 +1,6 @@
 appId: com.tabula.files
 productName: Tabula
+beforePack: ./scripts/windows-helpers.cjs
 copyright: Copyright (c) 2026 sundywangyang
 
 directories:
@@ -17,11 +18,15 @@ files:
 extraResources:
   - from: 'LICENSE'
     to: 'LICENSE.tabula.txt'
+  - from: 'docs/PRIVACY.md'
+    to: 'PRIVACY.txt'
+  - from: 'docs/CODE_SIGNING.md'
+    to: 'CODE_SIGNING.md'
   - from: 'build-assets/seven-worker.cjs'
     to: 'seven/seven-worker.cjs'
-  - from: 'apps/main/node_modules/7z-wasm'
+  - from: 'out/seven'
     to: 'seven'
-    filter: ['7zz.umd.js', '7zz.wasm', 'License.txt', 'unRarLicense.txt']
+    filter: ['archive.wasm', 'wasm_exec.cjs', 'THIRD-PARTY-NOTICES.txt']
   - from: 'build-assets/icon/Tabula.icns'
     to: 'resources/Tabula.icns'
   - from: 'build-assets/icon/Tabula.ico'
@@ -71,9 +76,6 @@ win:
       arch:
         - x64
   artifactName: ${productName}-${version}-Setup.${ext}
-  # 签名预留(P1 加上)
-  # certificateFile: ''
-  # certificatePassword: ''
 
 nsis:
   include: build-assets/tabula-menu.nsh

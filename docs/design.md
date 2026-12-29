@@ -259,7 +259,7 @@ RTF 由主进程使用回调包装转换器解析，再返回用于预览的内�
 
 ZIP、TAR 和 TGZ 支持创建、浏览和解压。`.tar.gz` 按 TGZ 路由。TAR 支持 USTAR、PAX 与 GNU 长文件名解析，TGZ 先解 gzip。任务按 ID 关联阶段、进度、错误和取消状态。
 
-7z 使用随应用分发的 [WebAssembly 工作线程](../build-assets/seven-worker.cjs)，支持密码和选择成员解压。输入和所选解压数据各限 256 MiB。Windows 上 RAR 浏览和选取解压使用系统 `tar.exe`，加密 RAR 需外部工具处理。
+7z 由 sevenzip 处理，支持密码和选择成员解压。Windows 上 RAR 优先使用系统 `tar.exe`，遇到 Unicode 文件名兼容问题时回退到 rardecode，加密 RAR 需外部工具处理。两个库从[锁定的 Go 模块](../build-assets/archive/go.mod)编译为 WebAssembly，由[独立工作线程](../build-assets/seven-worker.cjs)执行，输入和所选解压数据各限 256 MiB。构建时收集实际链接模块的许可并随包分发。
 
 解压前检查条目名称、输出路径、重复目标、占用冲突和符号链接路径，避免归档条目写出目标目录。压缩目标已存在时返回冲突。TAR 压缩原始数据及读取的归档输入有 1 GB 检查，但解 gzip / 解析仍在内存完成，不能视作对所有展开大小的硬性控制。
 

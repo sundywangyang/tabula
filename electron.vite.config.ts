@@ -7,56 +7,16 @@ import type { Plugin } from 'vite';
 
 const workspaceRoot = fileURLToPath(new URL('.', import.meta.url));
 
-/**
- * Dev/build 共用: 在 main 进程的 bundle 完成后,跑一次 scripts/build-ext-host.cjs
- * 把 ext-host-bootstrap.mjs 转写到 out/main/ext-host/。
- * 把它做成 vite plugin 是因为 electron-vite 在 dev / build 都会清空 outDir,
- * 普通 pre-script 跑完后 vite 重建 bundle 会把刚写好的文件清掉,
- * 但 closeBundle 阶段 vite 已经写完,文件会保留。
- */
-function transpileExtHost(): Plugin {
+// Vite clears out/main on every build. Prepare all runtime helpers after writing the bundle.
+function buildRuntimeHelpers(): Plugin {
   return {
-    name: 'tabula:transpile-ext-host',
-    apply(_config, env) {
-      return env.command === 'build' || env.command === 'serve';
-    },
+    name: 'tabula:runtime-helpers',
     closeBundle() {
-      const script = resolve(workspaceRoot, 'scripts/build-ext-host.cjs');
-      const r = spawnSync(process.execPath, [script], { stdio: 'inherit', cwd: workspaceRoot });
-      if (r.status !== 0) {
-        throw new Error('build-ext-host.cjs failed');
-      }
-    },
-  };
-}
-
-// Compile only at build time. Windows builds without the Framework compiler and
-// cross-builds can still use the streaming PowerShell reader.
-function buildWindowsHelpers(): Plugin {
-  return {
-    name: 'tabula:windows-helpers',
-    closeBundle() {
-      if (process.platform !== 'win32') return;
-      const csc = resolve(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
-      const helpers = {
-        TabulaTrash: ['providers/trash/TrashReader.cs', 'providers/trash/TrashMetadata.cs', 'providers/trash/TrashRestore.cs'],
-        TabulaClipboard: ['fs/WindowsFileClipboard.cs'],
-        TabulaAttributes: ['fs/WindowsDirectoryFlags.cs'],
-        TabulaFolders: ['window/DefaultFolder.cs'],
-      };
-      for (const [name, sources] of Object.entries(helpers)) {
-        const result = spawnSync(csc, [
-          '/nologo', '/optimize+', '/platform:x64', '/codepage:65001',
-          // The file helpers only use pipes. No console host is required.
-          ...(name === 'TabulaTrash' ? [] : ['/target:winexe']),
-          '/out:' + resolve(workspaceRoot, 'out/main/' + name + '.exe'),
-          ...sources.map(source => resolve(workspaceRoot, 'apps/main/src/main', source)),
-        ], { cwd: workspaceRoot, stdio: 'inherit', windowsHide: true });
-        if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
-          console.warn('Windows C# compiler unavailable. Using PowerShell fallbacks. Verified restore requires TabulaTrash.exe.');
-          return;
-        }
-        if (result.status !== 0) throw result.error ?? new Error('Failed to compile ' + name + '.exe');
+      for (const script of ['build-ext-host.cjs', 'build-archive.cjs', 'windows-helpers.cjs']) {
+        const result = spawnSync(process.execPath, [resolve(workspaceRoot, 'scripts', script)], {
+          stdio: 'inherit', cwd: workspaceRoot, windowsHide: true,
+        });
+        if (result.status !== 0) throw result.error ?? new Error(script + ' failed');
       }
     },
   };
@@ -65,8 +25,7 @@ function buildWindowsHelpers(): Plugin {
 export default defineConfig({
   main: {
     plugins: [
-      transpileExtHost(),
-      buildWindowsHelpers(),
+      buildRuntimeHelpers(),
       externalizeDepsPlugin({ exclude: ['@tabula/bridge', '@tabula/core', '@tabula/ext-api'] }),
     ],
     resolve: {

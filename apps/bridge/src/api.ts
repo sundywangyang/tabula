@@ -128,6 +128,8 @@ export interface TabulaAPI {
 
   // P7 自动更新
   update: {
+    /** 只控制后台检查，手动检查始终可用。 */
+    setAutomatic(enabled: boolean): Promise<UpdateStatus>;
     /** 触发一次检查(开发模式 / 平台不支持时立即返回 state='disabled') */
     check(): Promise<UpdateStatus>;
     /** 用户同意后开始下载(available 状态之后) */

@@ -1,26 +1,33 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
 vi.mock('../logger', () => ({ mainLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
+const profiles: string[] = [];
 async function setup(isPackaged = true, version = '1.0.0') {
+  const profile = mkdtempSync(join(tmpdir(), 'tabula-update-test-'));
+  profiles.push(profile);
   const client = Object.assign(new EventEmitter(), {
     autoDownload: true, autoInstallOnAppQuit: true,
     checkForUpdates: vi.fn(), downloadUpdate: vi.fn(), quitAndInstall: vi.fn(),
   });
   const load = vi.fn(() => ({ autoUpdater: client }));
-  const app = Object.assign(new EventEmitter(), { getVersion: () => version, isPackaged });
+  const app = Object.assign(new EventEmitter(), { getVersion: () => version, isPackaged, getPath: () => profile });
   vi.doMock('electron', () => ({
     app,
     BrowserWindow: { getAllWindows: () => [] },
   }));
   vi.doMock('electron-updater', load);
   const api = await import('../updater');
-  return { api, client, load, app };
+  return { api, client, load, app, profile };
 }
 
 afterEach(() => {
+  for (const path of profiles.splice(0)) rmSync(path, { recursive:true, force:true });
   vi.useRealTimers();
   vi.doUnmock('electron');
   vi.doUnmock('electron-updater');
@@ -51,6 +58,7 @@ it('loads only on first check, installs hooks once and preserves explicit downlo
   expect(client.listenerCount('update-available')).toBe(1);
   expect(client.checkForUpdates).toHaveBeenCalledTimes(1);
   expect(client.autoDownload).toBe(false);
+  expect(client).toMatchObject({requestHeaders:{'x-user-staging-id':''}});
   expect(client.autoInstallOnAppQuit).toBe(false);
   expect(api.getStatus()).toMatchObject({ state: 'available', available: { version: '2.0' } });
   expect(client.downloadUpdate).not.toHaveBeenCalled();
@@ -81,6 +89,27 @@ it('checks preview releases after the first frame and periodically, stopping on 
   app.emit('before-quit');
   await vi.advanceTimersByTimeAsync(6 * 3600_000);
   expect(client.checkForUpdates).toHaveBeenCalledTimes(2);
+});
+
+it('respects the installer opt-out and runtime changes while keeping manual checks available', async () => {
+  vi.useFakeTimers();
+  const {api, client, load, app, profile} = await setup();
+  writeFileSync(join(profile, 'updates-disabled'), '');
+  client.checkForUpdates.mockImplementation(() => client.emit('update-not-available'));
+  api.scheduleUpdateChecks();
+  await vi.advanceTimersByTimeAsync(6 * 3600_000);
+  expect(api.getStatus().automatic).toBe(false);
+  expect(load).not.toHaveBeenCalled();
+  await api.checkForUpdates();
+  expect(client.checkForUpdates).toHaveBeenCalledTimes(1);
+  expect(api.setAutomaticUpdates(true).automatic).toBe(true);
+  await vi.advanceTimersByTimeAsync(6 * 3600_000);
+  expect(client.checkForUpdates).toHaveBeenCalledTimes(2);
+  expect(api.setAutomaticUpdates(false).automatic).toBe(false);
+  await vi.advanceTimersByTimeAsync(6 * 3600_000);
+  expect(client.checkForUpdates).toHaveBeenCalledTimes(2);
+  expect(() => api.setAutomaticUpdates('true' as unknown as boolean)).toThrow();
+  app.emit('before-quit');
 });
 
 it('recovers from errors without disclosing the remote response or interrupting an active download', async () => {

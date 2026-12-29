@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  app-builder-lib@26.15.3: 4f7d33f10bdf36306d38d73c10a6f6e8fb87dd4ba7d5e3e6cd0e4f7cf37cf94e
+
 importers:
 
   .:
@@ -46,7 +49,7 @@ importers:
         specifier: ^33.2.0
         version: 33.4.11
       electron-builder:
-        specifier: ^26.0.0
+        specifier: 26.15.3
         version: 26.15.3(electron-builder-squirrel-windows@26.15.3)
       electron-vite:
         specifier: ^2.3.0
@@ -71,9 +74,6 @@ importers:
 
   apps/main:
     dependencies:
-      7z-wasm:
-        specifier: 1.2.0
-        version: 1.2.0
       '@iarna/rtf-to-html':
         specifier: ^1.1.0
         version: 1.1.0
@@ -162,11 +162,6 @@ importers:
   packages/ui: {}
 
 packages:
-
-  7z-wasm@1.2.0:
-    resolution: {integrity: sha512-AZjtWXFleAe5nQ27JYISs70cICjO0zZr4LU45I9pXKcrhG0qiEWgq3Vjwr9JHHihFLuqgc7uSHYVn/z3vXCjdw==}
-    engines: {node: '>=8.0.0'}
-    hasBin: true
 
   '@ampproject/remapping@2.3.0':
     resolution: {integrity: sha512-30iZtAPgz+LTIYoeivqYo853f02jBYSd5uGnGpkFV0M3xOt9aN73erkgYAmZU43x4VfqcnLxW9Kpg3R5LC4YYw==}
@@ -1973,10 +1968,6 @@ packages:
   readable-stream@2.3.8:
     resolution: {integrity: sha512-8p0AUk4XODgIewSi0l8Epjs+EVnWiK7NoDIEGU0HhE7+ZyY8D1IMY7odu5lRrFXGg71L15KG8QrPmum45RTtdA==}
 
-  readline-sync@1.4.10:
-    resolution: {integrity: sha512-gNva8/6UAe8QYepIQH/jQ2qn91Qj0B9sYjMBBs3QOB8F2CXcKgLxQaJRP76sWVRQt+QU+8fAkCbCvjjMFu7Ycw==}
-    engines: {node: '>= 0.8.0'}
-
   require-directory@2.1.1:
     resolution: {integrity: sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==}
     engines: {node: '>=0.10.0'}
@@ -2461,10 +2452,6 @@ ignoredOptionalDependencies:
   - canvas
 
 snapshots:
-
-  7z-wasm@1.2.0:
-    dependencies:
-      readline-sync: 1.4.10
 
   '@ampproject/remapping@2.3.0':
     dependencies:
@@ -3164,7 +3151,7 @@ snapshots:
 
   ansi-styles@6.2.3: {}
 
-  app-builder-lib@26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3):
+  app-builder-lib@26.15.3(patch_hash=4f7d33f10bdf36306d38d73c10a6f6e8fb87dd4ba7d5e3e6cd0e4f7cf37cf94e)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3):
     dependencies:
       '@electron/asar': 3.4.1
       '@electron/fuses': 1.8.0
@@ -3491,7 +3478,7 @@ snapshots:
 
   dmg-builder@26.15.3(electron-builder-squirrel-windows@26.15.3):
     dependencies:
-      app-builder-lib: 26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
+      app-builder-lib: 26.15.3(patch_hash=4f7d33f10bdf36306d38d73c10a6f6e8fb87dd4ba7d5e3e6cd0e4f7cf37cf94e)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
       builder-util: 26.15.3
       fs-extra: 10.1.0
       js-yaml: 4.2.0
@@ -3531,7 +3518,7 @@ snapshots:
 
   electron-builder-squirrel-windows@26.15.3(dmg-builder@26.15.3):
     dependencies:
-      app-builder-lib: 26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
+      app-builder-lib: 26.15.3(patch_hash=4f7d33f10bdf36306d38d73c10a6f6e8fb87dd4ba7d5e3e6cd0e4f7cf37cf94e)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
       builder-util: 26.15.3
       electron-winstaller: 5.4.0
     transitivePeerDependencies:
@@ -3540,7 +3527,7 @@ snapshots:
 
   electron-builder@26.15.3(electron-builder-squirrel-windows@26.15.3):
     dependencies:
-      app-builder-lib: 26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
+      app-builder-lib: 26.15.3(patch_hash=4f7d33f10bdf36306d38d73c10a6f6e8fb87dd4ba7d5e3e6cd0e4f7cf37cf94e)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
       builder-util: 26.15.3
       builder-util-runtime: 9.7.0
       chalk: 4.1.2
@@ -4385,8 +4372,6 @@ snapshots:
       safe-buffer: 5.1.2
       string_decoder: 1.1.1
       util-deprecate: 1.0.2
-
-  readline-sync@1.4.10: {}
 
   require-directory@2.1.1: {}
 

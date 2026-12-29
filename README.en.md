@@ -14,7 +14,9 @@ Tabula is a desktop file manager built primarily for Windows. Browse folders sid
 
 **Upgrading the first preview** — Install the new build manually once if you have `v0.1.0-preview.1`. Its internal version is `0.1.0`, so it cannot discover previews.
 
-**From source** — If there is no installer yet, use Git, Node.js 22 (22.13 or newer in the 22.x series), and pnpm 11 to start the desktop app.
+You can disable automatic checks during setup or later in Settings → About. Manual checks remain available. See the [Privacy policy](docs/PRIVACY.md#english) and [Code signing policy](docs/CODE_SIGNING.md#english).
+
+**From source** — Install Git, Node.js 22 (22.13 or newer in the 22.x series), pnpm 11 and Go 1.26 or newer. Builds and tests compile the archive decoder with Go. The packaged app runs without a Go installation.
 
 ```sh
 git clone https://github.com/sundywangyang/tabula.git
@@ -60,7 +62,7 @@ The screenshots show the Chinese interface. The menu names below include Chinese
 | --- | --- |
 | ZIP, TAR, TGZ (including `.tar.gz`) | Create, browse and extract with progress and cancellation |
 | 7z | Browse and extract selected entries, including password-protected archives. Both archive size and selected output are limited to 256 MiB per operation |
-| RAR | Browse and extract selected entries on Windows using `tar.exe`. If it fails on Unicode names, Tabula retries with the bundled 7-Zip engine. This fallback limits the archive and the selected output to 256 MiB each. Encrypted archives require a separate tool |
+| RAR | Browse and extract selected entries on Windows using `tar.exe`. If it fails on Unicode names, Tabula retries with the bundled rardecode decoder. This fallback limits the archive and the selected output to 256 MiB each. Encrypted archives require a separate tool |
 
 ## System integration
 

@@ -2,7 +2,6 @@
 import { promises as fs } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import SevenZip from '7z-wasm';
 import { FileOperations } from '../../fs/operations';
 import { UndoManager } from '../../undo/undo-manager';
 import { getArchiveProvider } from '../../providers/archive';
@@ -98,15 +97,15 @@ describe('14 · directory comparison',()=>{
 
 describe('15 · native 7z workflow',()=>{
   const provider=getArchiveProvider();
-  async function pack(encrypted=false) {
-    const engine=await SevenZip({ print:()=>{}, printErr:()=>{} });
-    engine.FS.mkdir('中文 目录');
-    engine.FS.writeFile('中文 目录/第一项.txt','内容');
-    engine.FS.writeFile('中文 目录/第二项.txt','second');
-    engine.FS.writeFile('other.txt','other');
+  // Independent 7-Zip 24.09 fixtures. Same tree in each, -ptest-pass with/without -mhe=on.
+  async function pack(type: 'plain' | 'encrypted' | 'dataEncrypted' = 'plain') {
+    const samples = {
+      plain: 'N3q8ryccAASDIz3PnQAAAAAAAAAiAAAAAAAAAGnvK8ABABBvdGhlcuWGheWuuXNlY29uZAAAAIEzB64Pz0tvjAfIQ39Bsfr95GF56XUf+IdIAHOig9JH5y4Sl5ZRdLkeFLoUi7Y8K9Bz4HYj2G9QBlFkDd8dhDeFoOBJzPUE76aNA4YM1klRpwK4UmqpC0nDUvfMd+O3adc24WouLbNrW9TlJ8xKYXgSgilHK7VWnt/2GhQ6q4FFACZwBwAAFwYVAQmAiAAHCwEAASMDAQEFXQAQAAAMgNYKAWff/28AAA==',
+      encrypted: 'N3q8ryccAASj/tgpwAAAAAAAAAA+AAAAAAAAAPBCCDclwDCivVA5fxE3xuSZwARutQPiYSR11Y2NF46gKmDs2vEjKDPAmDGg7lVAxYEQK+M0FLTvS4XW82yrozj5Y/Sy4He3bXGgXrEzQHKcz4JQyllAUKsQAtrdshC1wK9LkoAdU9oE9UPnnqkzfy01KNtBMeFGdQstdbxL95hreUcucOqMha+oDfwbBX1nTQ42YvWrmsXDmnIBCQMlUf3DEEwjop5m9sTAhVTOFHgv4NWJ8Lr43K7ruRU9vghB61Tn1y8XBiABCYCgAAcLAQACJAbxBwESUw9tv8YRIcJYNHwH4JH7oi1YIwMBAQVdABAAAAEADICfgOYKAemyIgcAAA==',
+      dataEncrypted: 'N3q8ryccAASBPwZ3vwAAAAAAAAAiAAAAAAAAAKFB4SNJWxeAGczuoK6vGrhUO0SLZTvV71yZFuAzniRFJxOQBAAAgTMHrg/QDrA8nzkQnJ+m1TPasi6w6XRpRgvJKwp2DDt+uS8iPdEW2kV6xiY3cwwC17q9wGYfhX02S/bw4sVNMPVv4cr5kxwPC55SycHAlUBcHIZvZ7WjK39lhNk3u2MIlKXz0iXWy4onKlL5xb77KDBh1YU3ohSPnQeLBkzV90YP7KdxvGfMFv2cNFi75CFTT79rmmxrPGpiEZEAABcGIAEJgJ8ABwsBAAEjAwEBBV0AEAAADIDmCgHaqJcxAAA=',
+    };
     const archive=join(left,'压缩 包.7z');
-    expect(engine.callMain(['a','-mx=1',...(encrypted?['-ptest-pass','-mhe=on']:[]),'test.7z','中文 目录','other.txt'])).toBe(0);
-    await fs.writeFile(archive,engine.FS.readFile('test.7z'));
+    await fs.writeFile(archive, Buffer.from(samples[type], 'base64'));
     return archive;
   }
   async function extract(archive:string,selectedEntries:string[],cancel=false,password?:string) {
@@ -123,7 +122,7 @@ describe('15 · native 7z workflow',()=>{
     return final!;
   }
   it('asks for the header password and extracts only the exact Unicode file',async()=>{
-    const archive=await pack(true);
+    const archive=await pack('encrypted');
     expect(await provider.list(archive,'bad')).toMatchObject({ok:false,error:{code:'ARCHIVE_ENCRYPTED'}});
     expect(await provider.list(archive,'test-pass')).toMatchObject({ok:true,data:{format:'7z',totalEntries:4}});
     const chosen='中文 目录/第一项.txt';
@@ -131,6 +130,26 @@ describe('15 · native 7z workflow',()=>{
     expect(await fs.readFile(join(right,chosen),'utf8')).toBe('内容');
     expect(await fs.readdir(join(right,'中文 目录'))).toEqual(['第一项.txt']);
     expect(await fs.readdir(right)).toEqual(['中文 目录']);
+  });
+  it('requires the password for encrypted data even when the listing is public',async()=>{
+    const archive=await pack('dataEncrypted');
+    expect(await provider.list(archive)).toMatchObject({ok:true,data:{totalEntries:4}});
+    for(const password of [undefined,'bad']) {
+      expect(await extract(archive,[],false,password)).toMatchObject({phase:'error',error:{code:'ARCHIVE_ENCRYPTED'}});
+      expect(await fs.readdir(right)).toEqual([]);
+    }
+    expect(await extract(archive,[],false,'test-pass')).toMatchObject({phase:'done'});
+    expect(await fs.readFile(join(right,'中文 目录/第二项.txt'),'utf8')).toBe('second');
+  });
+  it('discards the entire 7z job if a member fails its checksum',async()=>{
+    const archive=await pack();
+    const bytes=await fs.readFile(archive);
+    const offset=bytes.indexOf(Buffer.from('内容'));
+    expect(offset).toBeGreaterThan(0);
+    bytes[offset]^=1;
+    await fs.writeFile(archive,bytes);
+    expect(await extract(archive,[])).toMatchObject({phase:'error',error:{code:'ARCHIVE_INVALID'}});
+    expect(await fs.readdir(right)).toEqual([]);
   });
   it('cancels in-flight decode, rejects missing members and preflights all conflicts',async()=>{
     const archive=await pack();

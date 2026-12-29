@@ -31,7 +31,7 @@ function describe(status: UpdateStatus) {
     case 'downloaded': return 'v' + version + ' 已下载，重启后完成安装';
     case 'installing': return '正在重启安装…';
     case 'error': return status.error;
-    default: return '启动后自动检查，下载和安装前会询问你';
+    default: return status.automatic === false ? '仅在你点击「立即检查」时查询新版本' : '启动后自动检查，下载和安装前会询问你';
   }
 }
 
@@ -51,17 +51,42 @@ function UpdateAction({ status, className }: { status: UpdateStatus; className: 
 
 export function UpdateSettings() {
   const status = useUpdateStatus();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   if (!status) return null;
+  async function changeAutomatic(enabled: boolean) {
+    setSaving(true);
+    setFailed(false);
+    try { await window.tabula.update.setAutomatic(enabled); }
+    catch { setFailed(true); }
+    finally { setSaving(false); }
+  }
   return (
-    <div className="settings-row">
-      <div className="settings-row-label">
-        <div className="settings-row-title">检查更新 · {status.channel === 'preview' ? '预览版' : '正式版'}</div>
-        <div className="settings-row-desc" role="status">
-          {describe(status)}{status.state === 'downloading' && ' · ' + Math.round(status.progress ?? 0) + '%'}
+    <>
+      <div className="settings-row">
+        <div className="settings-row-label">
+          <div className="settings-row-title">检查更新 · {status.channel === 'preview' ? '预览版' : '正式版'}</div>
+          <div className="settings-row-desc" role="status">
+            {describe(status)}{status.state === 'downloading' && ' · ' + Math.round(status.progress ?? 0) + '%'}
+          </div>
         </div>
+        <div className="settings-row-value"><UpdateAction status={status} className="settings-link-button" /></div>
       </div>
-      <div className="settings-row-value"><UpdateAction status={status} className="settings-link-button" /></div>
-    </div>
+      {status.supported && (
+        <div className="settings-toggle-row">
+          <div className="settings-toggle-text">
+            <div className="settings-toggle-label">自动检查更新</div>
+            <div className="settings-toggle-desc">启动后及每 6 小时连接 GitHub 检查版本。关闭后仍可手动检查。</div>
+            {failed && <div role="alert">未能保存设置，请检查配置目录的写入权限。</div>}
+          </div>
+          <button type="button" className={'settings-toggle ' + (status.automatic ? 'on' : 'off')}
+            role="switch" aria-label="自动检查更新" aria-checked={!!status.automatic}
+            disabled={saving} onClick={() => void changeAutomatic(!status.automatic)}>
+            <span className="settings-toggle-thumb" />
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 

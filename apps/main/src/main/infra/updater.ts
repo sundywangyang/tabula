@@ -1,4 +1,6 @@
 import { app, BrowserWindow } from 'electron';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ProgressInfo, UpdateInfo as BuilderUpdateInfo } from 'electron-updater';
 import { IpcChannels } from '@tabula/bridge';
 import type { UpdateStatus, UpdateInfo } from '@tabula/bridge';
@@ -14,7 +16,26 @@ let status: UpdateStatus = {
   supported: app.isPackaged && process.platform === 'win32',
 };
 
+// The per-user NSIS page and Settings share this opt-out across application upgrades.
+const optOutFile = () => join(app.getPath('userData'), 'updates-disabled');
+function automaticChecks() {
+  return status.automatic ??= status.supported && !existsSync(optOutFile());
+}
+
+export function setAutomaticUpdates(enabled: boolean): UpdateStatus {
+  if (typeof enabled !== 'boolean' || !status.supported) throw new Error('无效的自动更新设置');
+  if (enabled) rmSync(optOutFile(), { force: true });
+  else {
+    mkdirSync(app.getPath('userData'), { recursive: true });
+    writeFileSync(optOutFile(), '', { flag: 'a' });
+  }
+  status.automatic = enabled;
+  broadcast(IpcChannels.UPDATE_GET_STATUS, getStatus());
+  return getStatus();
+}
+
 export function getStatus(): UpdateStatus {
+  automaticChecks();
   return { ...status };
 }
 
@@ -71,6 +92,8 @@ export async function initUpdater(): Promise<void> {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.disableWebInstaller = true;
+  // electron-updater creates a local rollout UUID. Do not disclose it to the update provider.
+  autoUpdater.requestHeaders = { ...autoUpdater.requestHeaders, 'x-user-staging-id': '' };
 
   autoUpdater.on('update-available', info => {
     const available = describeUpdate(info);
@@ -136,7 +159,7 @@ export function installUpdate(): void {
 export function scheduleUpdateChecks() {
   if (!status.supported) return;
   const check = () => {
-    if (['idle', 'not-available', 'error'].includes(status.state)) void checkForUpdates();
+    if (automaticChecks() && ['idle', 'not-available', 'error'].includes(status.state)) void checkForUpdates();
   };
   const first = setTimeout(check, 5_000);
   const periodic = setInterval(check, 6 * 60 * 60 * 1000);

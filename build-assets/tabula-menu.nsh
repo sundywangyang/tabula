@@ -1,3 +1,5 @@
+!include "${PROJECT_DIR}\build-assets\tabula-privacy.nsh"
+
 ; Keep in sync with DefaultFolder.cs. The backup lives in the private verb,
 ; independent of app preferences and the optional Explorer context menu.
 !define TABULA_DIRECTORY "Software\Classes\Directory\shell"

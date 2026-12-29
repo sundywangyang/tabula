@@ -29,9 +29,11 @@ console.log('Installed baseline', plan.previous, source);
 
 // A branch rehearsal only changes the disposable baseline's feed. Tag builds use GitHub unmodified.
 let server;
+let disclosedUpdaterId = false;
 if (!live) {
   const files = new Map(artifacts(plan,'release').map(file => ['/' + file.split(/[\\/]/).pop(), file]));
   server = createServer((req, res) => {
+    if (req.headers['x-user-staging-id']) disclosedUpdaterId = true;
     const path = new URL(req.url, 'http://localhost').pathname;
     const file = files.get(path);
     if (!file) { res.writeHead(404); res.end(); return; }
@@ -110,6 +112,7 @@ try {
   assert.equal(await evaluate(button + '.textContent'), '立即下载');
   await evaluate(button + '.click()');
   await waitFor('downloaded');
+  assert.equal(disclosedUpdaterId, false, 'Update requests disclosed the local rollout identifier');
   const pending = join(process.env.LOCALAPPDATA, 'tabula-updater', 'pending', plan.installer);
   assert.equal(digest(pending), digest(join('release',plan.installer)));
   console.log('Downloaded and verified', plan.installer, digest(pending));

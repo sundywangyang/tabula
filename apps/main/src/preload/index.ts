@@ -88,6 +88,7 @@ const api: TabulaAPI = {
 
   // P7 自动更新
   update: {
+    setAutomatic: enabled => ipcRenderer.invoke(IpcChannels.UPDATE_SET_AUTOMATIC, enabled),
     check: () => ipcRenderer.invoke(IpcChannels.UPDATE_CHECK),
     download: () => ipcRenderer.invoke(IpcChannels.UPDATE_DOWNLOAD),
     install: () => ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL),

@@ -19,6 +19,7 @@ const rendererRequire = createRequire(new URL('./apps/renderer/package.json', im
 export default defineConfig({
  plugins: [react()],
  test: {
+ globalSetup: ['./scripts/build-archive.cjs'],
  environment: 'jsdom',
  globals: false,
  include: [

@@ -37,6 +37,11 @@ jobs:
           version: 11.0.9
           run_install: false
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: build-assets/archive/go.sum
+
       - run: pnpm install --frozen-lockfile
 
       - name: Check release version and master ancestry
@@ -56,12 +61,16 @@ jobs:
         run: |
           pnpm exec electron-builder --win nsis --x64 --publish never
           if ($LASTEXITCODE) { throw 'Packaging failed' }
+          ./scripts/verify-windows-package.ps1
           node scripts/windows-release.mjs generate
 
       - name: Build a lower version for the upgrade test only
         env:
           PREVIOUS: ${{ steps.version.outputs.previous }}
-        run: pnpm exec electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=$env:PREVIOUS" "-c.directories.output=baseline"
+        run: |
+          pnpm exec electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=$env:PREVIOUS" "-c.directories.output=baseline"
+          if ($LASTEXITCODE) { throw 'Baseline packaging failed' }
+          ./scripts/verify-windows-package.ps1 -Directory baseline -Version $env:PREVIOUS
 
       - name: Rehearse installation and upgrade without publishing
         if: github.event_name == 'workflow_dispatch'

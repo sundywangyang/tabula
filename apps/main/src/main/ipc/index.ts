@@ -50,6 +50,7 @@ import { extensionHost } from '../ext-host/extension-host';
 import { getLogPaths, readTail, installLogSink } from '../infra/logger';
 import {
   checkForUpdates,
+  setAutomaticUpdates,
   downloadUpdate,
   installUpdate,
   getStatus as getUpdaterStatus,
@@ -564,6 +565,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   });
 
   // =================== P7 Update ===================
+  ipcMain.handle(IpcChannels.UPDATE_SET_AUTOMATIC, (_event, enabled: boolean) => setAutomaticUpdates(enabled));
   ipcMain.handle(IpcChannels.UPDATE_CHECK, async (): Promise<UpdateStatus> => {
     return checkForUpdates();
   });

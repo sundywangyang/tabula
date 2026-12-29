@@ -6,12 +6,12 @@ import type { ArchiveJobInternal } from './types';
 
 type ReadResult = Result<{ info: ArchiveInfo; data?: [string, Uint8Array][] }, ArchiveError>;
 
-/** Keep credentials out of shell arguments and jobs. Each decode gets its own virtual filesystem. */
+/** Each decoder runs in a disposable worker with no host filesystem mounted in WASM. */
 export function readSeven(archive: string, password?: string, selected?: string[], job?: ArchiveJobInternal): Promise<ReadResult> {
   const resources = join(process.resourcesPath || '', 'seven');
   const packaged = existsSync(join(resources, 'seven-worker.cjs'));
   const script = packaged ? join(resources, 'seven-worker.cjs') : resolve('build-assets/seven-worker.cjs');
-  const engine = packaged ? join(resources, '7zz.umd.js') : resolve('apps/main/node_modules/7z-wasm/7zz.umd.js');
+  const engine = packaged ? resources : resolve('out/seven');
   return new Promise(resolveResult => {
     const worker = new Worker(script, { workerData: { engine, archive, password, selected } });
     let ended = false;

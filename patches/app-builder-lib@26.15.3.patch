@@ -1,0 +1,11 @@
+diff --git a/out/util/resEdit.js b/out/util/resEdit.js
+--- a/out/util/resEdit.js
++++ b/out/util/resEdit.js
+@@ -17,5 +17,5 @@ async function editWindowsResources(opts) {
+     vi.setStringValues(lang, opts.versionStrings);
+-    vi.setFileVersion(opts.fileVersion);
++    vi.setFileVersion(opts.productVersion);
+     vi.setProductVersion(opts.productVersion);
+     // resedit normalizes the string to 4-part numeric; restore the original (e.g. "1.1.0" or "3.0.0-beta.2")
+-    vi.setStringValues(lang, { FileVersion: opts.fileVersion });
++    vi.setStringValues(lang, { FileVersion: opts.fileVersion, ProductVersion: opts.fileVersion });

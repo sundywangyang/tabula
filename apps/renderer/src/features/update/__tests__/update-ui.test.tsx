@@ -62,6 +62,7 @@ it('keeps settings usable after dismissal and announces a finished background do
     getStatus: async () => ({ ...status }),
     onStatus: (fn:(value:UpdateStatus) => void) => { subscribers.add(fn); return () => subscribers.delete(fn); },
     check: vi.fn(), download:vi.fn(), install:vi.fn(),
+    setAutomatic: vi.fn(async (automatic: boolean) => send({automatic})),
   };
   const previous = window.tabula;
   window.tabula = { update } as unknown as typeof window.tabula;
@@ -71,6 +72,11 @@ it('keeps settings usable after dismissal and announces a finished background do
   try {
     await act(async () => root.render(<><UpdateSettings /><UpdateNotification /></>));
     expect(element.textContent).toContain('预览版');
+    await act(() => send({automatic:true}));
+    await act(async () => element.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+    expect(update.setAutomatic).toHaveBeenCalledWith(false);
+    expect(element.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    expect(element.textContent).toContain('仅在你点击');
     await click('.settings-link-button');
     expect(update.check).toHaveBeenCalledOnce();
     await act(() => send({state:'error', error:'检查失败'}));

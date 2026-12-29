@@ -49,6 +49,13 @@ function generate(plan, dir, notes) {
   console.log('Verified installer and manifest', plan.channel, plan.version, bytes.length, hash(bytes));
 }
 
+export function releaseBody(plan, repo, notes) {
+  const base = 'https://github.com/' + repo + '/blob/' + plan.tag;
+  return notes + '\n\nWindows x64 · [安装与更新](' + base + '/README.md) · [English](' + base +
+    '/README.en.md) · [Code signing policy](' + base + '/docs/CODE_SIGNING.md) · [隐私政策 / Privacy policy](' +
+    base + '/docs/PRIVACY.md)';
+}
+
 function publish(plan, dir, notes) {
   const { GITHUB_REPOSITORY: repo, GITHUB_REF, GITHUB_SHA } = process.env;
   assert.equal(GITHUB_REF, 'refs/tags/' + plan.tag);
@@ -56,8 +63,7 @@ function publish(plan, dir, notes) {
   const gh = (...args) => execFileSync('gh', args, { encoding:'utf8' });
   const files = artifacts(plan, dir);
   const title = 'Tabula ' + plan.version + ' · Windows x64';
-  const body = notes + '\n\nWindows x64 · [安装与更新](https://github.com/' + repo + '/blob/' + plan.tag +
-    '/README.md) · [English](https://github.com/' + repo + '/blob/' + plan.tag + '/README.en.md)';
+  const body = releaseBody(plan, repo, notes);
   const base = 'repos/' + repo + '/releases';
   // Only publish complete releases. An interrupted upload stays private for inspection.
   gh('release', 'create', plan.tag, ...files, '--repo', repo, '--verify-tag', '--draft',
