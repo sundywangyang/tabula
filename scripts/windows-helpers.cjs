@@ -7,6 +7,7 @@ const helpers = {
   TabulaClipboard: ['fs/WindowsFileClipboard.cs'],
   TabulaAttributes: ['fs/WindowsDirectoryFlags.cs'],
   TabulaFolders: ['window/DefaultFolder.cs'],
+  TabulaArchiveCommands: ['services/ArchiveCommands.cs'],
 };
 
 function compileHelpers(version, numericVersion, required) {
@@ -29,6 +30,7 @@ function compileHelpers(version, numericVersion, required) {
       const result = spawnSync(csc, [
         '/nologo', '/optimize+', '/platform:x64', '/codepage:65001',
         ...(name === 'TabulaTrash' ? [] : ['/target:winexe']),
+        ...(name === 'TabulaArchiveCommands' ? ['/win32manifest:' + resolve(root, 'build-assets/ArchiveCommands.manifest')] : []),
         '/out:' + resolve(root, 'out/main/' + name + '.exe'), metadata,
         ...sources.map(source => resolve(root, 'apps/main/src/main', source)),
       ], { cwd: root, stdio: 'inherit', windowsHide: true });

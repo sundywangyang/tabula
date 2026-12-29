@@ -2,9 +2,13 @@ import { ipcMain } from 'electron';
 import { IpcChannels } from '@tabula/bridge';
 import type { CompressRequest, ExtractRequest } from '@tabula/bridge';
 import { archiveManager } from '../archive/archive-manager';
+import { getExtractCommands, invokeExtractCommand } from '../services/archive-commands';
 
 export function registerArchiveHandlers() {
   // =================== Archive (压缩 / 解压) ===================
+  ipcMain.handle(IpcChannels.ARCHIVE_EXTRACT_COMMANDS, (_e, path: string) => getExtractCommands(path));
+  ipcMain.handle(IpcChannels.ARCHIVE_INVOKE_EXTRACT_COMMAND, (_e, path: string, id: string) =>
+    invokeExtractCommand(path, id));
   ipcMain.handle(IpcChannels.ARCHIVE_LIST, async (_e, archivePath: string, password?: string) => {
     return archiveManager.list(archivePath, password);
   });

@@ -1,5 +1,8 @@
 import type { FileTypeCategory } from '../../../apps/bridge/src/tools';
 
+/** Shell extensions can extract additional formats outside the built-in codecs. */
+export const isArchiveFile = (path: string) => /\.(?:zipx?|rar|7z|tar|tgz|gz|bz2|xz|zst)$/i.test(path);
+
 const categories: Record<string, string[]> = {
   image: ['jpg','jpeg','png','gif','webp','svg','bmp','ico','avif','tif','tiff','heic','psd'],
   document: ['txt','md','markdown','pdf','doc','docx','xls','xlsx','ppt','pptx','rtf','csv','ods','odt'],

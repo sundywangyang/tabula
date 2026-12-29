@@ -64,6 +64,10 @@ The screenshots show the Chinese interface. The menu names below include Chinese
 | 7z | Browse and extract selected entries, including password-protected archives. Both archive size and selected output are limited to 256 MiB per operation |
 | RAR | Browse and extract selected entries on Windows using `tar.exe`. If it fails on Unicode names, Tabula retries with the bundled rardecode decoder. This fallback limits the archive and the selected output to 256 MiB each. Encrypted archives require a separate tool |
 
+**ZIP file names.** Preview and extraction honor the UTF-8 flag and validated Unicode Path fields. For unmarked names, Tabula tries UTF-8 followed by GB18030 (including GBK).
+
+**Quick extraction.** On Windows, right-click a single archive and choose 快速解压到 to use commands from tools such as NanaZip and WPS. Available actions depend on the Chinese or English context submenus registered with Explorer. The selected application handles passwords, progress and conflicts. Built-in extraction remains available under 压缩/解压.
+
 ## System integration
 
 - **Default folder handler.** The installed Windows app asks once on the first normal launch. Choose Set as default (设为默认) to open ordinary folders in a new Tabula tab on double-click. Choose Keep current (保持现状) or press `Esc` to leave the current handler in place. Enable or restore it later under Settings → Operations → Default folder handler (设置 → 操作 → 默认文件夹打开方式).
@@ -102,7 +106,7 @@ Run these commands from the repository root after [installing dependencies](#ins
 | `pnpm package:dir` | Generate an unpacked application under `release/` |
 | `pnpm package` | Build an installer for the host platform. Windows uses NSIS x64 |
 
-The [Windows build](electron.vite.config.ts) uses the .NET Framework compiler `csc.exe` to build helpers for the Recycle Bin, file clipboard, directory attributes and folder associations. Some operations have fallbacks. Verified Recycle Bin restoration requires `TabulaTrash.exe`. Setting the default folder handler requires `TabulaFolders.exe`.
+The [Windows build](electron.vite.config.ts) uses the .NET Framework compiler `csc.exe` to build helpers for the Recycle Bin, file clipboard, directory attributes, folder associations and archive menus. Some operations have fallbacks. Verified Recycle Bin restoration requires `TabulaTrash.exe`. Setting the default folder handler requires `TabulaFolders.exe`. Third-party extraction commands require `TabulaArchiveCommands.exe`.
 
 Windows x64 is the primary development and test platform. The [packaging configuration](electron-builder.yml) also includes macOS and Linux targets. Installation, OS integration and shortcuts still need testing on those systems.
 

@@ -841,6 +841,8 @@ export interface UndoStackSnapshot {
 /** 已检测到、可打开指定压缩文件的本机应用。 */
 export interface ArchiveApplication { id: string; name: string }
 export type ArchiveApplicationOpenResult = { method: 'application' | 'system-chooser' };
+/** An enabled extraction action in an installed Windows shell extension. */
+export interface ArchiveExtractCommand { id: string; tool: string; label: string }
 
 /** 当前支持的归档格式 (v1: 仅 zip) */
 export type ArchiveFormat = 'zip' | 'tar' | 'tgz' | '7z' | 'rar';

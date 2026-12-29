@@ -1,17 +1,32 @@
 import { useEffect, useState } from 'react';
-import type { ArchiveApplication } from '@tabula/bridge';
+import type { ArchiveExtractCommand } from '@tabula/bridge';
+import { isArchiveFile } from '@tabula/core/file-rules';
+import { getCachedPlatform } from '../../platform-cache';
 
-export const isArchiveFile = (path: string) => /\.(?:zipx?|rar|7z|tar|tgz|gz|bz2|xz|zst)$/i.test(path);
-export function useArchiveApplications(path: string | null) {
-  const [result, setResult] = useState<{ path: string; apps: ArchiveApplication[]; loading: boolean; error?: boolean } | null>(null);
+export { isArchiveFile };
+
+function useArchiveMenuQuery<T>(path: string | null, query?: (path: string) => Promise<T[]>) {
+  const [result, setResult] = useState<{ path: string; items: T[]; loading: boolean; error?: boolean } | null>(null);
   useEffect(() => {
-    if (!path || !isArchiveFile(path) || typeof window.tabula.fs.getArchiveApplications !== 'function') { setResult(null); return; }
+    if (!path || !isArchiveFile(path) || !query) { setResult(null); return; }
     let active = true;
-    setResult({ path, apps: [], loading: true });
-    void window.tabula.fs.getArchiveApplications(path)
-      .then(apps => { if (active) setResult({ path, apps, loading: false }); })
-      .catch(() => { if (active) setResult({ path, apps: [], loading: false, error: true }); });
+    setResult({ path, items: [], loading: true });
+    void query(path)
+      .then(items => { if (active) setResult({ path, items, loading: false }); })
+      .catch(() => { if (active) setResult({ path, items: [], loading: false, error: true }); });
     return () => { active = false; };
-  }, [path]);
-  return result?.path === path ? result : null;
+  }, [path, query]);
+  if (!path || !isArchiveFile(path) || !query) return null;
+  return result?.path === path ? result : { path, items: [] as T[], loading: true };
+}
+
+export function useArchiveApplications(path: string | null) {
+  const result = useArchiveMenuQuery(path, window.tabula.fs.getArchiveApplications);
+  return result && { ...result, apps: result.items };
+}
+
+export function useExtractCommands(path: string | null) {
+  return useArchiveMenuQuery<ArchiveExtractCommand>(
+    path, getCachedPlatform() === 'windows' ? window.tabula.archive?.getExtractCommands : undefined,
+  );
 }

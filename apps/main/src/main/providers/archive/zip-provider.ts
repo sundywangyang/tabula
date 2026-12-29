@@ -8,7 +8,7 @@ import { checkParents, readSeven } from './seven';
  * - 取消通过 fflate 返回的 terminator + 内部 cancelled flag 双保险
  * - 路径安全: 解压时校验 entry 路径不脱出 destination(Zip Slip)
  * - 跨平台: 压缩前 `split(sep).join('/')` 把 Win 路径转 POSIX
- * - 中文文件名: fflate 默认开 UTF-8 flag,无需手动处理
+ * - 读档时与预览共用 ZIP 文件名解码，写档仍由 fflate 标记 UTF-8
  *
  * 内存压力: 单文件全量加载 Uint8Array → 适合 GB 级以下;
  *           TB 级暂未支持(留给 v2 流式 streaming)。
@@ -16,7 +16,8 @@ import { checkParents, readSeven } from './seven';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { zip, unzip, Unzip, type Unzipped, type FlateError } from 'fflate';
+import { zip, unzip, unzipSync, type Unzipped, type FlateError } from 'fflate';
+import { createZipNameReader } from '@tabula/core/zip-names';
 import { containsPath, pathKey, samePath } from '../../fs/path-safety';
 import type {
   ArchiveError,
@@ -175,34 +176,17 @@ export class ZipArchiveProvider implements ArchiveProvider {
     let totalSize = 0;
     let totalCompressedSize = 0;
 
-    // 使用 streaming Unzip 来获取每个 entry 的 compressedSize
-    const uz = new Unzip((file) => {
-      const isDir = file.name.endsWith('/');
-      entries.push({
-        path: file.name,
-        // fflate 在 Unzip 回调中 size/originalSize 是 optional(目录条目可能没有)
-        size: file.originalSize ?? 0,
-        compressedSize: file.size ?? 0,
-        isDirectory: isDir,
-      });
-      totalSize += file.originalSize ?? 0;
-      totalCompressedSize += file.size ?? 0;
-      // 必须挂 ondata 即使不写数据(否则 stream 不会推进)
-      file.ondata = () => {
-        // 丢弃数据,只采集元信息
-      };
-    });
-
+    // Read the same central directory as extraction, without inflating data.
+    // Local headers can omit the Unicode name and the final sizes.
     try {
-      // 分块推送避免大文件一次性 push 全部
-      const CHUNK = 256 * 1024;
-      let offset = 0;
-      while (offset < buffer.length) {
-        const end = Math.min(offset + CHUNK, buffer.length);
-        const isLast = end === buffer.length;
-        uz.push(buffer.subarray(offset, end), isLast);
-        offset = end;
-      }
+      const readName = createZipNameReader(buffer);
+      unzipSync(buffer, { filter(file) {
+        const path = readName(file.name);
+        entries.push({ path, size: file.originalSize, compressedSize: file.size, isDirectory: path.endsWith('/') });
+        totalSize += file.originalSize;
+        totalCompressedSize += file.size;
+        return false;
+      } });
     } catch (e) {
       return { ok: false, error: mapFlateError(e) };
     }
@@ -501,14 +485,8 @@ export class ZipArchiveProvider implements ArchiveProvider {
       const entries = decoded.data.info.entries.map(e => ({
         name: e.path, target: resolve(dest, e.path), isDirectory: e.isDirectory,
       }));
-      const checked = new Set<string>();
       for (const entry of entries) {
         if (!containsPath(dest, entry.target)) return this.broadcastError(job, err('ARCHIVE_INVALID', '无效的解压路径'));
-        if (!checked.has(dirname(entry.target))) {
-          try { await checkParents(entry.target); }
-          catch (e) { return this.broadcastError(job, mapIoError(e, entry.target)); }
-          checked.add(dirname(entry.target));
-        }
       }
       return this.writeExtracted(job, { ...req, overwrite: false }, entries, Object.fromEntries(decoded.data.data ?? []));
     }
@@ -523,32 +501,38 @@ export class ZipArchiveProvider implements ArchiveProvider {
     this.broadcast(job, 'reading');
     const dest = resolve(req.destination);
     const selected = new Set(req.selectedEntries);
-    const entries: Array<{ name: string; target: string; isDirectory: boolean }> = [];
+    const entries: Array<{ name: string; key: string; target: string; isDirectory: boolean }> = [];
     const targets = new Set<string>();
+    const keys = new Set<string>();
     let invalid: ArchiveError | undefined;
 
     // unzip 的返回值按文件名合并。filter 会先逐一访问原始目录项，能发现完全同名的条目。
-    const filter = ({ name }: { name: string }): boolean => {
+    let readName: ReturnType<typeof createZipNameReader>;
+    const filter = ({ name: key }: { name: string }): boolean => {
       if (invalid) return false;
+      const name = readName(key);
       const target = resolve(dest, name);
       const isDirectory = name.endsWith('/');
-      if (!containsPath(dest, target) && !(isDirectory && samePath(dest, target))) {
+      if (/^[\\/]|[\x00:]/.test(name) || name.split(/[\\/]/).includes('..') ||
+          (!containsPath(dest, target) && !(isDirectory && samePath(dest, target)))) {
         invalid = err('ARCHIVE_INVALID', `归档路径超出目标目录。${name}`, name);
         return false;
       }
       if (selected.size && !selected.has(name)) return false;
-      const key = pathKey(target);
-      if (targets.has(key)) {
+      const targetKey = pathKey(target);
+      if (targets.has(targetKey) || keys.has(key)) {
         invalid = duplicate(name);
         return false;
       }
-      targets.add(key);
-      entries.push({ name, target, isDirectory });
+      targets.add(targetKey);
+      keys.add(key);
+      entries.push({ name, key, target, isDirectory });
       return true;
     };
 
     let unzipped: Unzipped | null;
     try {
+      readName = createZipNameReader(buffer);
       unzipped = await runCodec<Unzipped>(job, cb => unzip(buffer, { filter }, cb));
     } catch (e) {
       return this.broadcastError(job, mapFlateError(e));
@@ -559,14 +543,21 @@ export class ZipArchiveProvider implements ArchiveProvider {
   }
 
   private async writeExtracted(job: ArchiveJobInternal, req: ExtractRequest,
-    entries: Array<{ name: string; target: string; isDirectory: boolean }>, unzipped: Record<string, Uint8Array>) {
+    entries: Array<{ name: string; key?: string; target: string; isDirectory: boolean }>, unzipped: Record<string, Uint8Array>) {
     const dest = resolve(req.destination);
     job.total = entries.length;
     this.broadcast(job, 'extracting');
     const overwrite = req.overwrite ?? false;
     // 预检避免已知冲突留下半批输出。预检通过后仍要独占创建。
+    const checked = new Set<string>();
     for (const { target, isDirectory } of entries) {
       if (job.cancelled) return this.broadcast(job, 'cancelled');
+      const parent = dirname(target);
+      if (!checked.has(parent)) {
+        try { await checkParents(target); }
+        catch (e) { return this.broadcastError(job, mapIoError(e, target)); }
+        checked.add(parent);
+      }
       try {
         const existing = await fs.lstat(target);
         const allowed = isDirectory ? existing.isDirectory() : overwrite && existing.isFile();
@@ -585,7 +576,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
       return this.broadcastError(job, mapIoError(e, dest));
     }
 
-    for (const { name, target, isDirectory } of entries) {
+    for (const { name, key, target, isDirectory } of entries) {
       if (job.cancelled) return this.broadcast(job, 'cancelled');
       job.currentEntry = name;
       try {
@@ -595,7 +586,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
         } else {
           await fs.mkdir(dirname(target), { recursive: true });
           if (job.cancelled) return this.broadcast(job, 'cancelled');
-          await writeOutput(job, target, unzipped[name], overwrite);
+          await writeOutput(job, target, unzipped[key ?? name], overwrite);
         }
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { decodeTar } from '@tabula/core/tar';
+import { createZipNameReader } from '@tabula/core/zip-names';
 import { File as FileIcon, Folder, TriangleAlert } from 'lucide-react';
 
 // =================== 压缩包列表 ===================
@@ -41,18 +42,23 @@ export async function parseArchive(ab: ArrayBuffer, ext: string): Promise<Archiv
     return decodeTar(bytes).map(file => ({ name: file.name, size: file.data.length, isDir: file.directory, preview: !file.directory && file.data.length < 8192 && TEXT_PREVIEW_EXTS.has('.' + file.name.split('.').pop()?.toLowerCase()) ? strFromU8(file.data) : null }));
   }
   const raw = new Uint8Array(ab);
+  const members: Array<{ key: string; name: string; size: number }> = [];
   let unzipped: Record<string, Uint8Array> = {};
   try {
-    unzipped = unzipSync(raw);
+    const readName = createZipNameReader(raw);
+    unzipped = unzipSync(raw, { filter(file) {
+      const name = readName(file.name);
+      members.push({ key: file.name, name, size: file.originalSize });
+      return !name.endsWith('/') && file.originalSize < 8 * 1024;
+    } });
   } catch (err) {
     throw new Error(`压缩包解析失败: ${(err as Error).message}`);
   }
 
   const entries: ArchiveEntry[] = [];
-  for (const [name, val] of Object.entries(unzipped)) {
+  for (const { key, name, size } of members) {
     const isDir = name.endsWith('/');
-    const data = val;
-    const size = data ? data.byteLength : 0;
+    const data = unzipped[key];
     let preview: string | null = null;
     if (data && !isDir && size < 8 * 1024) {
       // 文本类: 8KB 内解码作预览

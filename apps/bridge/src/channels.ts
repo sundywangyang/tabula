@@ -196,6 +196,8 @@ export const IpcChannels = {
 
   // 归档 (压缩 / 解压)
   ARCHIVE_LIST: 'archive:list',              // 列归档内 entry → ArchiveInfo
+  ARCHIVE_EXTRACT_COMMANDS: 'archive:extract-commands',
+  ARCHIVE_INVOKE_EXTRACT_COMMAND: 'archive:invoke-extract-command',
   ARCHIVE_COMPRESS: 'archive:compress',      // 启动压缩任务 → { jobId }
   ARCHIVE_EXTRACT: 'archive:extract',        // 启动解压任务 → { jobId }
   ARCHIVE_GET_JOB: 'archive:get-job',        // 拉取任务当前状态

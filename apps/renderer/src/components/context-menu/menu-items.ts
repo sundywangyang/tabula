@@ -22,7 +22,7 @@ import { isReadOnly } from '../../utils/permissions';
 import { getCachedReadonly, resolveLockMenuLabel, setCachedReadonly } from '../readonly-cache';
 import { getCachedTags, addTagForPath, removeTagForPath } from './tags';
 import { hideGlobalMenu } from './state';
-import { isArchiveFile } from './use-archive-applications';
+import { isArchiveFile, type useExtractCommands } from './use-archive-applications';
 
 function menuIcon(Icon: LucideIcon) {
   return createElement(Icon, { size: 15, strokeWidth: 1.75, 'aria-hidden': true });
@@ -49,6 +49,7 @@ export function buildMenuItems(args: {
   archiveApplications?: ArchiveApplication[];
   archiveApplicationsLoading?: boolean;
   archiveApplicationsError?: boolean;
+  extractCommands?: ReturnType<typeof useExtractCommands>;
 }): MenuItem[] {
   const { paneId, targetEntry, isEmptySpace, selectedPaths, currentPath, clipboard, actions, archiveApplications, archiveApplicationsLoading, archiveApplicationsError } = args;
   const items: MenuItem[] = [];
@@ -440,6 +441,32 @@ export function buildMenuItems(args: {
         icon: menuIcon(Archive),
         submenu: archiveSubmenu,
       });
+      const commands = args.extractCommands;
+      if (commands && targetEntry && !targetEntry.isDirectory && commands.path === targetEntry.path) {
+        const submenu: MenuItem[] = [];
+        if (commands.loading) submenu.push({ label: '正在读取系统解压菜单…', disabled: true });
+        else if (commands.error) submenu.push({ label: '无法读取系统解压菜单，请重试', disabled: true });
+        else if (!commands.items.length) submenu.push({ label: '未找到可用的系统解压命令', disabled: true });
+        let lastTool: string | undefined;
+        for (const { id, tool, label } of commands.items) {
+          if (lastTool && lastTool !== tool) submenu.push({ label: '', divider: true });
+          lastTool = tool;
+          submenu.push({
+            label, title: tool + ' · ' + label, shortcut: tool, icon: menuIcon(PackageOpen),
+            action: async () => {
+              hideGlobalMenu();
+              try {
+                await window.tabula.archive.invokeExtractCommand(targetEntry.path, id);
+                actions.showToast('已交给 ' + tool + ' 解压', 'info', 2500);
+                actions.requestRefresh(paneId);
+              } catch (error) {
+                actions.showToast(error instanceof Error ? error.message : String(error), 'error', 4500);
+              }
+            },
+          });
+        }
+        items.push({ label: '快速解压到', icon: menuIcon(PackageOpen), submenu });
+      }
     }
 
     // 7. 计算 (二级: 文件夹大小 / SHA-256)

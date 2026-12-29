@@ -27,7 +27,7 @@ import {
 } from './context-menu/state';
 import { subscribeTagsCache, addTagForPath, removeTagForPath, loadTagsForPath } from './context-menu/tags';
 import { buildMenuItems } from './context-menu/menu-items';
-import { useArchiveApplications } from './context-menu/use-archive-applications';
+import { useArchiveApplications, useExtractCommands } from './context-menu/use-archive-applications';
 export { buildMenuItems } from './context-menu/menu-items';
 export { getCachedTags, setCachedTags, subscribeTagsCache, loadTagsForPath } from './context-menu/tags';
 
@@ -63,7 +63,9 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
   const [openSubmenu, setOpenSubmenu] = useState<number | null>(null);
   // 二级菜单位置(portal 模式)— 从父 item 的 getBoundingClientRect 派生
   const [submenuPos, setSubmenuPos] = useState<{ top: number; left: number; } | null>(null);
-  const applications = useArchiveApplications(globalState.visible && globalState.entry && !globalState.entry.isDirectory ? globalState.entry.path : null);
+  const archivePath = globalState.visible && globalState.entry && !globalState.entry.isDirectory ? globalState.entry.path : null;
+  const applications = useArchiveApplications(archivePath);
+  const extractCommands = useExtractCommands(archivePath);
   // 父 item refs 字典,onMouseEnter 时读 rect
   const itemRefs = useRef(new Map<number, HTMLDivElement>());
 
@@ -219,7 +221,7 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
     const anchor = itemRefs.current.get(openSubmenu)?.getBoundingClientRect();
     if (rect.right > window.innerWidth - 6) panel.style.left = `${Math.max(6, (anchor?.left ?? submenuPos.left) - rect.width)}px`;
     if (rect.bottom > window.innerHeight - 6) panel.style.top = `${Math.max(6, window.innerHeight - rect.height - 6)}px`;
-  }, [openSubmenu, submenuPos, globalState.visible, applications]);
+  }, [openSubmenu, submenuPos, globalState.visible, applications?.apps, extractCommands]);
 
   // early return 必须放在所有 hooks 之后,否则 hooks 顺序会被破坏
   // G008 fix: 菜单关闭但 dialog 已开,仍要渲染 InputDialog,否则 hideGlobalMenu 后
@@ -263,6 +265,7 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
       archiveApplications: applications?.apps,
       archiveApplicationsLoading: applications?.loading,
       archiveApplicationsError: applications?.error,
+      extractCommands,
     })
     : [];
 
@@ -411,6 +414,7 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
                   return (
                     <button
                       key={si}
+                      title={sub.title}
                       className={`context-menu-item ${sub.disabled ? 'disabled' : ''} ${sub.danger ? 'danger' : ''}`}
                       onClick={() => { if (!sub.disabled && sub.action) sub.action(); setOpenSubmenu(null); }}
                       disabled={sub.disabled}

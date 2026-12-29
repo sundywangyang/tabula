@@ -9,6 +9,7 @@ import type {
   ArchiveApplication,
   ArchiveApplicationOpenResult,
   ArchiveError,
+  ArchiveExtractCommand,
   ArchiveInfo,
   ArchiveProgress,
   CommandSpec,
@@ -402,6 +403,9 @@ export interface TabulaAPI {
 
   // 归档 (压缩 / 解压)
   archive: {
+    getExtractCommands(path: string): Promise<ArchiveExtractCommand[]>;
+    /** Resolves on native dispatch. The shell extension owns progress and conflict dialogs. */
+    invokeExtractCommand(path: string, id: string): Promise<void>;
     /**
      * 列出归档内全部 entry(同步,无副作用)。
      * 7z 可按需传入密码，错误通过 Result 返回。

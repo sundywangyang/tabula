@@ -360,6 +360,8 @@ const api: TabulaAPI = {
 
   // 归档 (压缩 / 解压)
   archive: {
+    getExtractCommands: path => ipcRenderer.invoke(IpcChannels.ARCHIVE_EXTRACT_COMMANDS, path),
+    invokeExtractCommand: (path, id) => ipcRenderer.invoke(IpcChannels.ARCHIVE_INVOKE_EXTRACT_COMMAND, path, id),
     list: (archivePath: string, password?: string) =>
       ipcRenderer.invoke(IpcChannels.ARCHIVE_LIST, archivePath, password),
     compress: (req: CompressRequest) =>

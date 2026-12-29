@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 export interface MenuItem {
   label: string;
+  title?: string;
   icon?: ReactNode;
   shortcut?: string;
   disabled?: boolean;

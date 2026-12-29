@@ -62,6 +62,10 @@ pnpm dev
 | 7z | 浏览目录、选择成员解压，支持输入密码。压缩包和单次解压数据各限 256 MiB |
 | RAR | 在 Windows 上通过系统 `tar.exe` 浏览和选择解压。系统工具无法处理中文等文件名时，会尝试内置的 rardecode 解码器，压缩包及单次解压内容各限 256 MiB。加密包需使用其他解压工具 |
 
+**中文 ZIP 文件名**　预览和解压都优先读取归档中标记的 UTF-8 名称或校验通过的 Unicode 路径。没有编码标记时，依次尝试 UTF-8 和 GB18030（兼容 GBK）。
+
+**快速解压到**　在 Windows 上右键单个压缩包，选择「快速解压到」，再选择 NanaZip、WPS 解压等工具提供的命令。可用项取决于工具注册的中文或英文右键子菜单。第三方工具负责密码、进度和重名提示。也可以在「压缩/解压」中使用内置解压。
+
 ## 系统集成
 
 - **默认打开文件夹**　Windows 安装版首次正常启动时会询问一次。选择「设为默认」后，双击普通文件夹会在 Tabula 新标签页中打开。选择「保持现状」或按 `Esc` 会保留原设置。也可在「设置 → 操作 → 默认文件夹打开方式」启用或恢复。
@@ -100,7 +104,7 @@ Windows 预设可用 `Alt+←`、`Alt+→`、`Alt+↑` 后退、前进或返回�
 | `pnpm package:dir` | 在 `release/` 下生成可直接运行的应用目录 |
 | `pnpm package` | 构建当前平台的安装包，Windows 目标为 x64 NSIS |
 
-[构建配置](electron.vite.config.ts)在 Windows 上调用 .NET Framework 的 `csc.exe` 编译回收站、剪贴板、目录属性和文件夹关联辅助程序。缺少编译器时部分功能会回退，完整的回收站还原校验依赖 `TabulaTrash.exe`，默认文件夹打开方式依赖 `TabulaFolders.exe`。
+[构建配置](electron.vite.config.ts)在 Windows 上调用 .NET Framework 的 `csc.exe` 编译回收站、剪贴板、目录属性、文件夹关联和解压菜单辅助程序。缺少编译器时部分功能会回退。完整的回收站还原校验依赖 `TabulaTrash.exe`，默认文件夹打开方式依赖 `TabulaFolders.exe`，第三方解压命令依赖 `TabulaArchiveCommands.exe`。
 
 主要开发和验证平台为 Windows x64。[打包配置](electron-builder.yml)也包含 macOS 和 Linux 目标，这两个平台的安装、系统集成和快捷键仍需实机验证。
 
