@@ -51,9 +51,8 @@ export function GlobalSearch() {
   const setPage = useFileStore((s) => s.setGlobalSearchPage);
   const cancelSearch = useFileStore(s => s.cancelGlobalSearch);
   const runSearch = useFileStore((s) => s.runGlobalSearch);
-  const loadDir = useFileStore((s) => s.loadDir);
+  const openEntry = useFileStore((s) => s.openEntry);
   const showToast = useFileStore((s) => s.showToast);
-  const replaceTabPath = useLayoutStore((s) => s.pane.replaceTabPath);
   const activePaneId = useLayoutStore((s) => s.activePaneId);
   const inputRef = useRef<HTMLInputElement>(null);
   const keyboardSelection = useRef(false);
@@ -122,21 +121,9 @@ export function GlobalSearch() {
     if (actualIdx < 0 || actualIdx >= gs.results.length) return;
     const hit = gs.results[actualIdx];
     if (!hit) return;
-    if (hit.isDirectory) {
-      // 目录:跳到 active pane
-      void loadDir(activePaneId, hit.path);
-      // 同步 tab path(如果有 active tab)
-      const layout = useLayoutStore.getState().rootLayout;
-      const paneNode = findPane(layout, activePaneId);
-      if (paneNode?.type === 'pane' && paneNode.activeTabId) {
-        replaceTabPath(activePaneId, paneNode.activeTabId, hit.path);
-      }
-      showToast(`已切换到: ${hit.name}`, 'info', 1500);
-    } else {
-      // 文件:尝试用系统打开(走 fs.openPath 调 shell)
-      void window.tabula.fs.openPath(hit.path);
-      showToast(`已打开: ${hit.name}`, 'info', 1500);
-    }
+    void openEntry(activePaneId, hit).then(kind => {
+      if (kind) showToast(`${kind === 'directory' ? '已切换到' : '已打开'}: ${hit.name}`, 'info', 1500);
+    });
     close();
   };
 
@@ -411,18 +398,4 @@ function HighlightMatch({ name, query }: { name: string; query: string }) {
       {name.slice(idx + query.length)}
     </>
   );
-}
-
-// =================== 工具 ===================
-
-function findPane(
-  node: import('@tabula/bridge').LayoutNode,
-  paneId: string,
-): import('@tabula/bridge').LayoutNode | null {
-  if (node.type === 'pane') return node.id === paneId ? node : null;
-  for (const c of node.children) {
-    const r = findPane(c, paneId);
-    if (r) return r;
-  }
-  return null;
 }

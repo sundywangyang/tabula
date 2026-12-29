@@ -23,7 +23,7 @@ beforeEach(async () => {
       get: async (key: keyof AppConfig) => config[key],
       set: async (key: keyof AppConfig, value: unknown) => { config = { ...config, [key]: value }; },
     },
-    fs: { pickDirectory: vi.fn(async () => null), openPath: vi.fn(async () => '') },
+    fs: { pickDirectory: vi.fn(async () => null), openPath: vi.fn(async () => ({ ok: true, data: { kind: 'file' } })) },
   } as unknown as TabulaAPI;
   const tab = makeFolderTab(HOME, '首页');
   const pane: Extract<LayoutNode, { type: 'pane' }> = {

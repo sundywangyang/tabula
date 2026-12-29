@@ -18,7 +18,8 @@ import { useModal } from '../../components/use-modal';
 import { ACCENT_PRESETS, useThemeStore, type ThemeMode } from '../../stores/theme-store';
 import { useSettingsStore, type SortField, type SortDir, type Language } from '../../stores/settings-store';
 import { getCachedPlatform } from '../../platform-cache';
-import { useFileStore } from '../../stores/file-store';
+import { makeFolderTab, useFileStore } from '../../stores/file-store';
+import { useLayoutStore } from '../../stores/layout-store';
 import { Shortcuts } from './Shortcuts';
 import { FolderDefault } from './FolderDefault';
 import { UpdateSettings } from '../update/UpdateNotification';
@@ -137,6 +138,17 @@ interface SettingsProps {
 }
 
 export function Settings({ onClose }: SettingsProps) {
+  async function openLogs() {
+    try {
+      const { dir } = await window.tabula.log.getPaths();
+      const { pane, activePaneId } = useLayoutStore.getState();
+      pane.openTab(activePaneId, makeFolderTab(dir));
+      onClose();
+    } catch (error) {
+      useFileStore.getState().showToast(`无法打开日志目录：${String(error)}`, 'error');
+    }
+  }
+
   const panelRef = useRef<HTMLDivElement>(null);
   useModal(panelRef, onClose);
   const thumbnailSize = useFileStore(s => s.thumbnailSize);
@@ -399,9 +411,7 @@ export function Settings({ onClose }: SettingsProps) {
                   <div className="settings-row-value">
                     <button
                       className="settings-link-button"
-                      onClick={() => {
-                        void window.tabula.log.openDir();
-                      }}
+                      onClick={() => void openLogs()}
                     >
                       打开日志目录
                     </button>

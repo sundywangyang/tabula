@@ -34,6 +34,7 @@ import type {
   ListDirResult,
   LogEntry,
   LogLevel,
+  OpenPathResult,
   LogPaths,
   MemorySample,
   MoveOrCopyRequest,
@@ -151,8 +152,6 @@ export interface TabulaAPI {
   log: {
     /** 取日志文件路径(main.log / renderer.log / 目录) */
     getPaths(): Promise<LogPaths>;
-    /** 在系统文件管理器中打开日志目录 */
-    openDir(): Promise<void>;
     /** 读最近 N 行(默认 200) */
     getLines(opts?: { source?: 'main' | 'renderer'; limit?: number }): Promise<string[]>;
     /** 渲染端写一条日志(走 electron-log, 写 renderer.log) */
@@ -164,7 +163,8 @@ export interface TabulaAPI {
   // 文件系统
   fs: {
     cancelList?(request: number): Promise<void>;
-    checkDirectory(path: string): Promise<Result<void>>;
+    /** Returns the browsable path, including a resolved folder shortcut. */
+    checkDirectory(path: string): Promise<Result<string>>;
     listDir(path: string, request?: number, scope?: 'folders'): Promise<Result<ListDirResult>>;
     listPaneDirectory?(path: string, request: number): Promise<Result<DirectoryTransfer>>;
     readFileClipboard(): Promise<Result<NativeFileClipboard>>;
@@ -193,7 +193,7 @@ export interface TabulaAPI {
     pickDirectory(): Promise<string | null>;
     pickFile(opts?: { multi?: boolean; filters?: Electron.FileFilter[] }): Promise<string | string[] | null>;
     showInFolder(path: string): Promise<void>;
-    openPath(path: string): Promise<string | void>;
+    openPath(path: string): Promise<Result<OpenPathResult>>;
     ejectDrive(mount: string): Promise<Result<void>>;
     onDriveEjected(listener: (mount: string) => void): () => void;
     listDrives(): Promise<DriveInfo[]>;

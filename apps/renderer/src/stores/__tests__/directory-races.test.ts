@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLayoutStore } from '../layout-store';
-import { useFileStore } from '../file-store';
+import { makeFolderTab, useFileStore } from '../file-store';
 import { deferred, listing, seedFiles } from './file-fixtures';
 
 let mock: Awaited<ReturnType<typeof seedFiles>>;
@@ -10,6 +10,31 @@ beforeEach(async () => { vi.useFakeTimers(); mock = await seedFiles(); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('directory request ownership', () => {
+  it('routes a folder shortcut to its originating pane and stops multi-open at that folder', async () => {
+    mock.fs.listDir.mockResolvedValueOnce(listing('C:\\initial', ['first.lnk', 'other.txt']));
+    await store().loadDir('p', 'C:\\initial');
+    store().selectOne('p', 'C:\\initial\\first.lnk');
+    store().toggleSelect('p', 'C:\\initial\\other.txt');
+    mock.fs.openPath.mockResolvedValueOnce({ ok: true, data: { kind: 'directory', path: 'D:\\target' } });
+    await store().openSelected('p');
+    expect(mock.fs.openPath).toHaveBeenCalledOnce();
+    expect(store().panes.p.currentPath).toBe('D:\\target');
+    const pane = useLayoutStore.getState().getActivePane();
+    expect(pane).toMatchObject({ type: 'pane', tabs: [{ history: ['C:\\initial', 'D:\\target'] }] });
+  });
+
+  it('does not redirect a new active tab when shortcut resolution returns late', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof mock.fs.openPath>>>();
+    mock.fs.openPath.mockReturnValueOnce(pending.promise);
+    const request = store().openEntry('p', { path: 'C:\\folder.lnk' });
+    const next = makeFolderTab('C:\\next');
+    useLayoutStore.getState().pane.openTab('p', next);
+    pending.resolve({ ok: true, data: { kind: 'directory', path: 'D:\\target' } });
+    await request;
+    expect(useLayoutStore.getState().getActivePane()).toMatchObject({ type: 'pane', activeTabId: next.id, tabs: [{}, { path: next.path }] });
+    expect(mock.fs.listDir).not.toHaveBeenCalledWith('D:\\target');
+  });
+
   it('preserves surviving selection and clears removed cursor on automatic refresh', async () => {
     mock.fs.listDir.mockResolvedValueOnce(listing('C:\\initial', ['a.txt', 'b.txt']));
     await store().loadDir('p', 'C:\\initial');

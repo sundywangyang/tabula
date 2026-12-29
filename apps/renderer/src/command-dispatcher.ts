@@ -155,7 +155,7 @@ export function runCommandById(commandId: string): boolean {
     }
     case 'file.open-extra':
     case 'file.open': {
-      // 命令面板触发的「打开选中项」:取 cursor 路径,目录 → navigate,文件 → fs.openPath
+      // 命令面板与列表共用文件和目录的打开逻辑。
       // (FileList 组件级 keydown 也处理 Enter,这里只覆盖 focus 不在 file list 的场景)
       const data = file.panes[activePaneId];
       if ((data?.selectedPaths.size ?? 0) > 1) { void file.openSelected(activePaneId); return true; }
@@ -165,11 +165,7 @@ export function runCommandById(commandId: string): boolean {
         return false;
       }
       const entry = data?.entries.find((e) => e.path === cursor);
-      if (entry?.isDirectory) {
-        useLayoutStore.getState().pane.navigate(activePaneId, cursor);
-      } else {
-        void window.tabula.fs.openPath(cursor);
-      }
+      void file.openEntry(activePaneId, entry ?? { path: cursor });
       return true;
     }
     case 'file.trash-alternate':

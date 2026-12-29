@@ -57,7 +57,7 @@ export function NewTabDialog() {
       }
       // 先建立空标签再导航，允许同一目录在新标签中再次打开。
       layout.pane.openTab(paneId, makeFolderTab('', '新标签'));
-      void useLayoutStore.getState().pane.navigate(paneId, target);
+      void useLayoutStore.getState().pane.navigate(paneId, result.data);
       close();
     } catch (reason) {
       if (request === requestRef.current) setError(reason instanceof Error ? reason.message : '无法打开此目录');

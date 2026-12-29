@@ -5,6 +5,9 @@
 
 // =================== 文件系统 ===================
 
+/** Directories are returned to the originating pane. Only files are launched by the OS. */
+export type OpenPathResult = { kind: 'directory'; path: string } | { kind: 'file' };
+
 export interface ImagePreview {
   bytes: Uint8Array;
   width?: number;

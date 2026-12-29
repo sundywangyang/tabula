@@ -12,11 +12,6 @@ import { extOf } from '../preview/preview-formats';
 import { replaceResults, getResults, HOME, togglePin, useResultStats, type SavedResults } from './library';
 import './LibraryPage.css';
 
-async function openFile(path: string) {
-  const error = await window.tabula.fs.openPath(path);
-  if (error) useFileStore.getState().showToast(error, 'error');
-}
-
 function useLibraryStats(paneId: string, count: number, selected = 0) {
   useEffect(() => {
     useResultStats.setState({ [paneId]: { count, selected } });
@@ -38,7 +33,7 @@ function HomeFile({ paneId, path, pinned, onRemove }: {
   const pinLabel = pinned ? '取消固定' : '固定到首页';
   return (
     <li className="home-row">
-      <button className="home-file" title={path} onClick={() => void openFile(path)}>
+      <button className="home-file" title={path} onClick={() => void useFileStore.getState().openEntry(paneId, { path })}>
         <FileGlyph ext={extOf(name)} size={32} />
         <span className="home-file-info">
           <span>{name}</span>
@@ -169,8 +164,7 @@ function Results({ page, paneId, collection, rerun }: { rerun?: () => void; page
         <input className="library-result-check" type="checkbox" aria-label={'选择 ' + row.path} checked={selection.has(row.path)} onChange={e => {
           const next = new Set(selection); if (e.target.checked) next.add(row.path); else next.delete(row.path); select(next);
         }}/>
-        <button className="library-file" onClick={() => row.isDirectory
-          ? void useLayoutStore.getState().pane.navigate(paneId, row.path) : void openFile(row.path)}>{row.name}<small>{row.path}</small></button>
+        <button className="library-file" onClick={() => void files.openEntry(paneId, row)}>{row.name}<small>{row.path}</small></button>
         <button onClick={() => void files.revealInPane(paneId, row.path)}>定位</button>
       </div>)}
     </div>

@@ -190,7 +190,6 @@ export const IpcChannels = {
 
   // P7 错误日志
   LOG_GET_PATHS: 'log:get-paths',            // → { main, renderer, dir }
-  LOG_OPEN_DIR: 'log:open-dir',              // 在文件管理器中打开 logs 目录
   LOG_GET_LINES: 'log:get-lines',            // 读最近 N 行(渲染端做"近期错误"展示)
   // 事件: 主进程 → 渲染端
   LOG_ENTRY: 'log:entry',                    // 推: { level, message, source: 'main'|'renderer', timestamp }

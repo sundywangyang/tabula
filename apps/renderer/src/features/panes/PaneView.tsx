@@ -18,7 +18,7 @@ import { LibraryPage } from '../library/LibraryPage';
 import { HOME } from '../library/library';
 import { locationKey, virtualPage } from '../../stores/file/locations';
 import { FolderGlyph } from '../../components/FileGlyph';
-import type { FsEntry, LayoutNode, Tab } from '@tabula/bridge';
+import type { LayoutNode, Tab } from '@tabula/bridge';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { Toolbar } from '../../components/Toolbar';
 import { SelectionInfo } from './SelectionInfo';
@@ -297,14 +297,7 @@ export function PaneView({
           <>
             <FileList
               paneId={paneId}
-              onOpenEntry={(e: FsEntry) => {
-                if (e.isDirectory) {
-                  if (activeTab) replaceTabPath(paneId, activeTab.id, e.path);
-                  else void loadDir(paneId, e.path);
-                } else {
-                  void window.tabula.fs.openPath(e.path);
-                }
-              }}
+              onOpenEntry={entry => void useFileStore.getState().openEntry(paneId, entry)}
             />
             {info && <SelectionInfo paneId={paneId}/>}
             {preview && !info && <Suspense fallback={null}><DockedPreview paneId={paneId} /></Suspense>}

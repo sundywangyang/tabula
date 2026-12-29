@@ -4,7 +4,7 @@
  * 组合各领域的 IPC 注册，保持主进程 API 的统一入口。
  */
 import { ipcMain, dialog, shell, app, clipboard, BrowserWindow, nativeImage } from 'electron';
-import { chmod, stat } from 'node:fs/promises';
+import { chmod } from 'node:fs/promises';
 import { openWindowsApplicationChooser } from '../services/open-with';
 import { getArchiveApplications, openWithArchiveApplication } from '../services/archive-applications';
 import { rmdir } from 'node:fs/promises';
@@ -32,6 +32,7 @@ import { openInbox, explorerMenu } from '../window/explorer';
 import { registerFolderDefault } from './folder-default';
 import { previewMerge } from '../fs/folder-merge';
 import * as fsService from '../fs/filesystem';
+import { openPath } from '../fs/open-path';
 import { FileOperations } from '../fs/operations';
 import { ejectDrive } from '../providers/drive/eject';
 import { DirectoryWatchManager } from '../fs/directory-watch';
@@ -163,7 +164,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   // =================== FS ===================
   const listings = new WeakMap<Electron.WebContents, Map<number,AbortController>>();
   ipcMain.handle(IpcChannels.FS_CANCEL_LIST, ({ sender }, id: number) => { listings.get(sender)?.get(id)?.abort(); });
-  ipcMain.handle(IpcChannels.FS_CHECK_DIRECTORY, (_event, path: string) => fsService.checkDirectory(path));
+  ipcMain.handle(IpcChannels.FS_CHECK_DIRECTORY, (_event, path: string) => fsService.checkDirectory(path, shell));
   ipcMain.handle(IpcChannels.FS_LIST_DIR, async ({ sender }, p: string, id?: number, scope?: 'folders', compact?: boolean) => {
     const pending = listings.get(sender) ?? new Map<number,AbortController>();
     const controller = new AbortController();
@@ -225,14 +226,12 @@ export function registerIpcHandlers(ctx: IpcContext) {
   });
   ipcMain.handle(IpcChannels.FS_SHOW_IN_FOLDER, (_e, p: string) => shell.showItemInFolder(p));
   ipcMain.handle(IpcChannels.FS_OPEN_PATH, async (_e, p: string) => {
-    const error = await shell.openPath(p);
-    if (!error && getConfig('recordRecent') !== false && (await stat(p).catch(() => null))?.isFile()) {
+    const result = await openPath(p, shell);
+    if (result.ok && result.data.kind === 'file' && getConfig('recordRecent') !== false) {
       const key = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path;
-      if (getConfig('recordRecent') !== false) {
-        setConfig('recentFiles', [p, ...(getConfig('recentFiles') ?? []).filter(item => key(item) !== key(p))].slice(0, 50));
-      }
+      setConfig('recentFiles', [p, ...(getConfig('recentFiles') ?? []).filter(item => key(item) !== key(p))].slice(0, 50));
     }
-    return error;
+    return result;
   });
   ipcMain.handle(IpcChannels.FS_EJECT_DRIVE, async (event, mount: string) => {
     const result = await ejectDrive(mount, () => directoryWatch.suspendDrive(mount));
@@ -584,11 +583,6 @@ export function registerIpcHandlers(ctx: IpcContext) {
   installLogSink();
 
   ipcMain.handle(IpcChannels.LOG_GET_PATHS, () => getLogPaths());
-  ipcMain.handle(IpcChannels.LOG_OPEN_DIR, async () => {
-    const dir = getLogPaths().dir;
-    // shell.openPath 在文件不存在时返回 error string,正常情况返回 ''
-    return shell.openPath(dir);
-  });
   ipcMain.handle(
     IpcChannels.LOG_GET_LINES,
     async (_e, opts?: { source?: 'main' | 'renderer'; limit?: number; }) => {

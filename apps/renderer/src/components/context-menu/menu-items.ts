@@ -108,13 +108,7 @@ export function buildMenuItems(args: {
       label: '打开', shortcut:keyFor('file.open'),
       icon: menuIcon(FolderOpen),
       action: () => {
-        if (targetEntry) {
-          if (targetEntry.isDirectory) {
-            void useLayoutStore.getState().pane.navigate(paneId, targetEntry.path);
-          } else {
-            void window.tabula.fs.openPath(targetEntry.path);
-          }
-        }
+        if (targetEntry) void useFileStore.getState().openEntry(paneId, targetEntry);
         hideGlobalMenu();
       },
     });

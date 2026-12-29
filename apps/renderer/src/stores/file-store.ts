@@ -826,7 +826,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }
       set({ pathBarOpen: false, pathBarValue: '', pathBarError: null, pathBarCompletions: [] });
       if (pathBarTargetPaneId) {
-        await useLayoutStore.getState().pane.navigate(pathBarTargetPaneId, target);
+        await useLayoutStore.getState().pane.navigate(pathBarTargetPaneId, res.data);
       }
     },
 
@@ -987,6 +987,30 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       return { ok: true, path: target };
     },
 
+    openEntry: async (paneId, entry) => {
+      let directory = entry.path;
+      if (!entry.isDirectory) {
+        const source = findPaneInLayout(useLayoutStore.getState().rootLayout, paneId);
+        try {
+          const result = await window.tabula.fs.openPath(entry.path);
+          if (!result.ok) {
+            get().showToast(result.error.message, 'error');
+            return;
+          }
+          if (result.data.kind === 'file') return 'file';
+          directory = result.data.path;
+        } catch (error) {
+          get().showToast(String(error), 'error');
+          return;
+        }
+        // A delayed shortcut lookup must not redirect a different tab.
+        const current = findPaneInLayout(useLayoutStore.getState().rootLayout, paneId);
+        if (source?.type !== 'pane' || current?.type !== 'pane' || source.activeTabId !== current.activeTabId) return;
+      }
+      await useLayoutStore.getState().pane.navigate(paneId, directory);
+      return 'directory';
+    },
+
     openSelected: async (paneId) => {
       const data = get().panes[paneId];
       if (!data || data.selectedPaths.size === 0) return;
@@ -994,13 +1018,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       for (const p of data.selectedPaths) {
         const e = entries.find((x) => x.path === p);
         if (!e) continue;
-        if (e.isDirectory) {
-          // 目录:在当前 pane 加载(P3 简化:不新开 tab;v2 可加 openInNewTab 选项)
-          await useLayoutStore.getState().pane.navigate(paneId, e.path);
-          break; // 一次只切一个(选中多目录只切第一个)
-        } else {
-          void window.tabula.fs.openPath(e.path);
-        }
+        // Stop at the first folder, including a shortcut to one.
+        if (await get().openEntry(paneId, e) === 'directory') break;
       }
     },
 

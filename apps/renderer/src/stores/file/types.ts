@@ -373,6 +373,7 @@ export interface FileStore {
   // ============ P3: 新建 / 批量打开 ============
   createFolder: (paneId: string, name: string) => Promise<{ ok: boolean; error?: string; path?: string; }>;
   createFile: (paneId: string, name: string) => Promise<{ ok: boolean; error?: string; path?: string; }>;
+  openEntry: (paneId: string, entry: { path: string; isDirectory?: boolean }) => Promise<'directory' | 'file' | undefined>;
   openSelected: (paneId: string) => Promise<void>;
 
   // ============ P3: Toast / Progress ============

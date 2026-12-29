@@ -44,7 +44,7 @@ function setInput(value: string) {
 beforeEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   listDir.mockReset().mockImplementation(async (path: string) => ({ ok: true, data: { path, entries: [], total: 0 } }));
-  checkDirectory.mockReset().mockResolvedValue({ ok: true });
+  checkDirectory.mockReset().mockImplementation(async (path: string) => ({ ok: true, data: path }));
   window.tabula = { fs: { listDir, checkDirectory }, config: { set: vi.fn(async () => {}) } } as unknown as TabulaAPI;
   const left = pane('left'); left.activeTabId = left.tabs[0].id;
   const right = pane('right'); right.activeTabId = right.tabs[0].id;
@@ -58,6 +58,14 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
 describe('new tab path dialog', () => {
+  it('opens the resolved directory in the new tab when given a shortcut', async () => {
+    checkDirectory.mockResolvedValueOnce({ ok: true, data: 'D:\\target' });
+    await act(async () => click('[data-tab-bar-pane-id="right"] .tab-add'));
+    await act(async () => setInput('C:\\folder.lnk'));
+    await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(currentPane('right').tabs[1].path).toBe('D:\\target');
+  });
+
   it('opens history from the clicked pane and creates a new tab even for the same path', async () => {
     await act(async () => click('[data-tab-bar-pane-id="right"] .tab-add'));
     expect(container.querySelectorAll('.new-tab-history-item')).toHaveLength(2);

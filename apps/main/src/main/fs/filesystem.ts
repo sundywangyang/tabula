@@ -12,6 +12,7 @@ import nodeFs, { promises as fs, statfsSync, type Stats } from 'node:fs';
 import { join, basename, extname, isAbsolute, sep } from 'node:path';
 import type { DriveInfo, FsEntry, ListDirResult, Result, SearchRequest, SearchResult, SearchHit, SearchCoverage, FileTypeFilter } from '@tabula/bridge';
 import { pathKey } from './path-safety';
+import { folderShortcut } from './open-path';
 import { directoryFlags, fileFlags, listingMetadata } from './attributes';
 import { isVisible } from '@tabula/core/visibility';
 import { getDriveProvider } from '../providers/drive';
@@ -38,11 +39,12 @@ function ok<T>(data: T): Result<T> {
 const DIRECTORY_STAT_CONCURRENCY = 32;
 
 /** Address dialogs only need to verify that the directory can be opened. */
-export async function checkDirectory(path: string): Promise<Result<void>> {
+export async function checkDirectory(path: string, shell?: Pick<Electron.Shell, 'readShortcutLink'>): Promise<Result<string>> {
   try {
-    const dir = await fs.opendir(path);
+    const target = (shell && await folderShortcut(path, shell)) ?? path;
+    const dir = await fs.opendir(target);
     await dir.close();
-    return ok(undefined);
+    return ok(target);
   } catch (err) {
     return mapError(err, path);
   }
@@ -396,16 +398,19 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
       }
       const matchResult = computeMatchScore(entry.name, needle);
       if (matchResult.score > 0 && matchesFileType(entry.name, fileType)) {
+        let isDirectory = entry.directory;
         let stats: { size: number; mtime: number; fileId: string } | null = null;
         try {
           const s = await fs.stat(fullPath);
+          // Show a matching junction as a folder without following it during traversal.
+          isDirectory = s.isDirectory();
           stats = { size: s.size, mtime: s.mtimeMs, fileId: `${s.dev}:${s.ino}:${s.ctimeMs}` };
         } catch {
           skip('unreadable', fullPath);
         }
 
         const sizeFilter = criteria.minSize !== undefined || criteria.maxSize !== undefined;
-        const matchesMetadata = (!sizeFilter || !entry.directory)
+        const matchesMetadata = (!sizeFilter || !isDirectory)
           && (stats !== null || (!sizeFilter && criteria.modifiedAfter === undefined && criteria.modifiedBefore === undefined))
           && (criteria.minSize === undefined || (stats !== null && stats.size >= criteria.minSize))
           && (criteria.maxSize === undefined || (stats !== null && stats.size <= criteria.maxSize))
@@ -414,7 +419,7 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
         if (matchesMetadata) results.push({
           name: entry.name,
           path: fullPath,
-          isDirectory: entry.directory,
+          isDirectory,
           size: stats?.size ?? 0,
           mtime: stats?.mtime ?? 0,
           fileId: stats?.fileId,

@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { FsEntry, TabulaAPI } from '@tabula/bridge';
+import type { FsEntry, OpenPathResult, Result, TabulaAPI } from '@tabula/bridge';
 import { useLayoutStore } from '../layout-store';
 import { makeFolderTab, useFileStore } from '../file-store';
 import { initPlatformCache } from '../../platform-cache';
@@ -25,7 +25,7 @@ export async function seedFiles() {
     config: { all: vi.fn(async () => ({})), set: vi.fn(async () => undefined) },
     platform: { get: vi.fn(async () => 'windows'), defaultRootPath: vi.fn(async () => 'C:\\') },
     fs: {
-      checkDirectory: vi.fn(async (_path: string) => ({ ok: true as const, data: undefined })),
+      checkDirectory: vi.fn(async (path: string) => ({ ok: true as const, data: path })),
       listDir: vi.fn(async (path: string) => listing(path)),
       exists: vi.fn(async (_path: string) => false),
       stat: vi.fn(async (_path: string): Promise<any> => ({ ok: false, error: { code: 'ENOENT', message: 'missing' } })),
@@ -33,7 +33,7 @@ export async function seedFiles() {
       move: vi.fn(async (_request: unknown) => ({ ok: true as const, data: undefined })),
       undo: vi.fn(async (): Promise<any> => ({ ok: true, data: null })),
       redo: vi.fn(async (): Promise<any> => ({ ok: true, data: null })),
-      openPath: vi.fn(async () => undefined),
+      openPath: vi.fn(async (_path: string): Promise<Result<OpenPathResult>> => ({ ok: true, data: { kind: 'file' } })),
     },
   };
   window.tabula = mock as unknown as TabulaAPI;

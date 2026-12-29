@@ -132,7 +132,6 @@ const api: TabulaAPI = {
   // P7 错误日志
   log: {
     getPaths: () => ipcRenderer.invoke(IpcChannels.LOG_GET_PATHS),
-    openDir: () => ipcRenderer.invoke(IpcChannels.LOG_OPEN_DIR),
     getLines: (opts) => ipcRenderer.invoke(IpcChannels.LOG_GET_LINES, opts),
     write: (level, message) => {
       // 走 IPC 推给主进程 log:entry 接收 → installLogSink() 写 renderer.log

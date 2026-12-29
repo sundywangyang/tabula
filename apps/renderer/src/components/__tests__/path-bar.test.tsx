@@ -22,7 +22,7 @@ function currentPath() {
 beforeEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   listDir.mockReset().mockImplementation(async (path: string) => ({ ok: true, data: { path, entries: [], total: 0 } }));
-  checkDirectory.mockReset().mockResolvedValue({ ok: true });
+  checkDirectory.mockReset().mockImplementation(async (path: string) => ({ ok: true, data: path }));
   window.tabula = { fs: { listDir, checkDirectory }, config: { set: vi.fn(async () => {}) } } as unknown as TabulaAPI;
   useLayoutStore.setState({ rootLayout: { type: 'pane', id: 'p', tabs: [tab], activeTabId: tab.id }, activePaneId: 'p' });
   useFileStore.setState({ panes: {}, pathBarOpen: false });
@@ -45,6 +45,13 @@ describe('go to path dialog', () => {
       expect(pane.tabs[0].path).toBe('D:\\work');
     }
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('uses the resolved target when a directory shortcut is pasted', async () => {
+    checkDirectory.mockResolvedValueOnce({ ok: true, data: 'D:\\target' });
+    await act(async () => useFileStore.getState().openPathBar('p', 'D:\\folder.lnk'));
+    await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(currentPath()).toBe('D:\\target');
   });
 
   it('shows validation errors and stays open', async () => {
