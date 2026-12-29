@@ -15,7 +15,7 @@ function paint(paneId: string, pending: PendingMove, now: number) {
     const prior = paintedAt.get(view);
     // Normal key repeat and the first frame stay immediate. Only a burst of
     // several steps per frame can merge with one more frame, never a third.
-    if (pending.steps >= 3 && prior !== undefined && now - prior < 25) {
+    if (pending.steps >= 3 && prior !== undefined && now - prior < 50) {
       paintedAt.delete(view);
       pending.frame = requestAnimationFrame(time => paint(paneId, pending, time));
       return;

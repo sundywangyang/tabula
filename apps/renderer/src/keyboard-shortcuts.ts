@@ -7,6 +7,7 @@ import { useKeymapStore } from './stores/keymap-store';
 import { useLayoutStore } from './stores/layout-store';
 import { inRecycleBin } from './stores/file/deletion';
 import { useUiDialogsStore } from './stores/ui-dialogs-store';
+import { usePerfStore } from './stores/perf-store';
 
 import { normalizeKey, shortcutKey, type ShortcutEvent } from './shortcut-label';
 
@@ -25,7 +26,7 @@ export function findShortcutCommand(event:ShortcutEvent, bindings: ReadonlyMap<s
 
 function isShortcutModalOpen(): boolean {
   // Local alerts, including the empty-trash prompt, own Escape and destructive shortcuts.
-  if (document.querySelector('[role="alertdialog"][aria-modal="true"]')) return true;
+  if (usePerfStore.getState().panelOpen || document.querySelector('[role="alertdialog"][aria-modal="true"]')) return true;
   const dialogs = useUiDialogsStore.getState();
   const file = useFileStore.getState();
   return Boolean(dialogs.newTabPaneId || dialogs.toolsDialog || dialogs.settingsOpen || dialogs.newFolderOpen || dialogs.newFileOpen || dialogs.confirmDeleteOpen

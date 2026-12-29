@@ -72,7 +72,7 @@ export class WindowManager {
         preload: this.resolvePreload(),
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: false,        // preload 需要 fs,先关掉;后续可收紧
+        sandbox: true,
         webSecurity: true,
         spellcheck: false,
       },
@@ -95,7 +95,7 @@ export class WindowManager {
     } else {
       const htmlPath = join(__dirname, '../renderer/index.html');
       // eslint-disable-next-line no-console
-      console.error('[wm] loading file:', htmlPath);
+      if (this.isDev) console.debug('[wm] loading file:', htmlPath);
       win.loadFile(htmlPath);
     }
 

@@ -46,7 +46,7 @@ export function PathBar() {
   };
 
   return (
-    <div className="ui-overlay new-tab-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="ui-overlay new-tab-overlay path-bar-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="ui-surface new-tab-dialog" role="dialog" aria-modal="true" aria-labelledby="path-bar-title"
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
         <div className="new-tab-heading">

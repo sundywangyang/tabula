@@ -19,11 +19,18 @@ export function packDirectory(list: ListDirResult): DirectoryTransfer {
   if (entries.length < 2 * pageSize) return list;
   const first = entries[0];
   const prefix = first.path.slice(0, first.path.length - first.name.length);
+  // Keep the fallback for paths that cannot share a single prefix.
+  for (const e of entries) {
+    if (e.path.length !== prefix.length + e.name.length || !e.path.startsWith(prefix) || !e.path.endsWith(e.name)) return list;
+  }
+  return { ...metadata, prefix, pages: packFilePages(entries) };
+}
+
+/** Consume entries a page at a time, including lazy listings of regular files. */
+export function packFilePages(entries: Iterable<FsEntry>): string[] {
   const pages: string[] = [];
   const rows: Row[] = [];
   for (const e of entries) {
-    // Use the exact prefix returned by the filesystem, including UNC and root separators.
-    if (e.path.length !== prefix.length + e.name.length || !e.path.startsWith(prefix) || !e.path.endsWith(e.name)) return list;
     rows.push([e.name, e.ext, e.isDirectory, e.isFile, e.isSymlink, e.size, e.mtime, e.atime,
       e.ctime, e.birthtime, e.mode, e.fileId ?? null, e.isHidden ?? null, e.isSystem ?? null,
       e.cloudState ?? null, e.customIcon ?? null]);
@@ -33,7 +40,7 @@ export function packDirectory(list: ListDirResult): DirectoryTransfer {
     }
   }
   if (rows.length) pages.push(JSON.stringify(rows));
-  return { ...metadata, prefix, pages };
+  return pages;
 }
 
 /** A refresh still receives all pages. Share unchanged rows with the current

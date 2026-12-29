@@ -1,5 +1,5 @@
-// One pass over a large Windows directory. Only entries with extra attributes
-// cross the pipe; ordinary files do not become Win32 metadata objects in V8.
+// Enumerate special flags and, when requested, collect regular file metadata
+// without dispatching thousands of asynchronous stat operations in Electron.
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -51,15 +51,98 @@ static class TabulaDirectoryFlags
         output.WriteLine(Convert.ToBase64String(Encoding.Unicode.GetBytes(data.Name)));
     }
 
+    // FILE_STAT_BASIC_INFORMATION. Use fresh by-name metadata for ordinary
+    // local files, not the potentially stale dates and sizes in directory entries.
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileStat
+    {
+        public ulong Id;
+        public long Created, Accessed, Modified, Changed, Allocated, Size;
+        public FileAttributes Attributes;
+        public uint Tag, Links, DeviceType, Characteristics, Reserved;
+        public ulong Volume, IdLow, IdHigh;
+    }
+
+    [DllImport("api-ms-win-core-file-l2-1-4.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern bool GetFileInformationByName(string path, int infoClass, out FileStat result, int size);
+
+    static readonly int StatSize = Marshal.SizeOf(typeof(FileStat));
+    const FileAttributes Ordinary = FileAttributes.Normal | FileAttributes.Archive | FileAttributes.ReadOnly;
+
+    static double Milliseconds(long ticks)
+    {
+        // Use the same split into whole seconds and subsecond nanoseconds as Node.
+        long epoch = ticks - 116444736000000000L;
+        return (epoch / 10000000) * 1000.0 + (epoch % 10000000) / 10000.0;
+    }
+
+    static void WriteStat(BinaryWriter output, string parent, string name)
+    {
+        const int FileStatBasicByNameInfo = 3;
+        const int Disk = 7;
+        FileStat file;
+        if (!GetFileInformationByName(parent + name, FileStatBasicByNameInfo, out file, StatSize)
+            || file.DeviceType != Disk || (file.Attributes & ~Ordinary) != 0
+            || file.Id == 0 || file.IdHigh != 0 || file.Id != file.IdLow
+            || file.Created <= 0 || file.Changed <= 0 || file.Modified <= 0 || file.Accessed <= 0)
+            return;
+        // UTF-16 name byte length and name, then a fixed 54-byte record.
+        byte[] bytes = Encoding.Unicode.GetBytes(name);
+        output.Write((ushort)bytes.Length);
+        output.Write(bytes);
+        output.Write((ushort)(((file.Attributes & FileAttributes.ReadOnly) != 0) ? 33060 : 33206));
+        output.Write((uint)file.Volume);
+        output.Write((double)file.Id);
+        output.Write((double)file.Size);
+        output.Write(Milliseconds(file.Created));
+        output.Write(Milliseconds(file.Accessed));
+        output.Write(Milliseconds(file.Modified));
+        output.Write(Milliseconds(file.Changed));
+    }
+
+    static bool IsLocalDrive(string parent)
+    {
+        // A namespaced UNC or device path must keep the original reader.
+        return parent.StartsWith(@"\\?\") && parent.Length >= 7 && parent[5] == ':' &&
+            new DriveInfo(parent.Substring(4, 3)).DriveType == DriveType.Fixed;
+    }
+
+    static int ReadListing(Stream stream, IntPtr search, ref FindData data, string parent)
+    {
+        using (var flags = new StringWriter(System.Globalization.CultureInfo.InvariantCulture))
+        using (var output = new BinaryWriter(stream))
+        {
+            bool query = IsLocalDrive(parent);
+            do
+            {
+                if (query && (data.Attributes & ~Ordinary) == 0)
+                {
+                    try { WriteStat(output, parent, data.Name); }
+                    catch (EntryPointNotFoundException) { query = false; }
+                    catch (DllNotFoundException) { query = false; }
+                }
+                else WriteFlags(flags, ref data);
+            } while (FindNextFile(search, out data));
+            if (Marshal.GetLastWin32Error() != 18) return 1;
+            output.Write((ushort)0);
+            flags.WriteLine(".");
+            output.Write(Encoding.ASCII.GetBytes(flags.ToString()));
+            return 0;
+        }
+    }
+
     static int Main(string[] args)
     {
-        if (args.Length != 1) return 1;
+        if (args.Length != 1 && (args.Length != 2 || args[1] != "--metadata")) return 1;
         FindData data;
         // FindExInfoBasic skips short names, FIND_FIRST_EX_LARGE_FETCH batches enumeration.
         IntPtr search = FindFirstFileEx(args[0], 1, out data, 0, IntPtr.Zero, 2);
         if (search == new IntPtr(-1)) return 1;
         try
         {
+            if (args.Length == 2)
+                return ReadListing(new BufferedStream(Console.OpenStandardOutput(), 65536), search,
+                    ref data, args[0].Substring(0, args[0].Length - 1));
             using (var output = new StreamWriter(Console.OpenStandardOutput(), Encoding.ASCII, 16384))
             {
                 do { WriteFlags(output, ref data); } while (FindNextFile(search, out data));

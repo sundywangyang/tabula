@@ -123,8 +123,10 @@ export const useFileStore = create<FileStore>((set, get, store) => {
   };
   const directoryRequests = new Map<string, number>();
   const refreshing = new Set<string>();
+  const manualRefresh = new Map<string, { start: number; last: number; repeated: boolean }>();
   const abortListing = (paneId: string) => {
     const request = directoryRequests.get(paneId);
+    manualRefresh.delete(paneId);
     const wasRefreshing = refreshing.delete(paneId);
     if (request !== undefined && (wasRefreshing || get().panes[paneId]?.loading)) void window.tabula.fs.cancelList?.(request).catch(() => {});
     directoryRequests.delete(paneId);
@@ -460,7 +462,22 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     // Repeated manual commands can share a scan. A watcher or completed mutation
     // must start a fresh scan even when the previous one has not returned yet.
     requestRefresh: (paneId) => {
-      if (!refreshing.has(paneId) && !get().panes[paneId]?.loading) void get().refresh(paneId);
+      const pane = get().panes[paneId];
+      if (!pane?.currentPath || pane.loading) return;
+      const now = performance.now();
+      const burst = manualRefresh.get(paneId);
+      // When several commands have already shared a scan, its final few
+      // keystrokes can arrive just after a fast listing completes. Only join
+      // an existing rapid burst, never a retry or a filesystem notification.
+      if (burst && !pane.error && now - burst.start < 200 && now - burst.last < 80 &&
+          (refreshing.has(paneId) || burst.repeated)) {
+        burst.last = now;
+        burst.repeated = true;
+        return;
+      }
+      if (refreshing.has(paneId)) return;
+      void get().refresh(paneId);
+      manualRefresh.set(paneId, { start: now, last: now, repeated: false });
     },
     refresh: async (paneId, preserveSelection = false) => {
       const data = get().panes[paneId];

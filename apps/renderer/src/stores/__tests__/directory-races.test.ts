@@ -40,6 +40,28 @@ describe('directory request ownership', () => {
     expect(mock.fs.listDir).toHaveBeenCalledTimes(3);
   });
 
+  it('joins the tail of a rapid manual burst, then permits normal requests and immediate retries', async () => {
+    const path = 'C:\\initial';
+    await store().loadDir('p', path);
+    const first = deferred<ReturnType<typeof listing>>();
+    mock.fs.listDir.mockClear().mockImplementationOnce(() => first.promise);
+    store().requestRefresh('p');
+    vi.advanceTimersByTime(35);
+    store().requestRefresh('p');
+    first.resolve(listing(path, ['new.txt']));
+    await vi.advanceTimersByTimeAsync(30);
+    expect(store().panes.p.entries[0].name).toBe('new.txt');
+    store().requestRefresh('p');
+    expect(mock.fs.listDir).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(210);
+    mock.fs.listDir.mockRejectedValueOnce(new Error('retry'));
+    store().requestRefresh('p');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store().panes.p.error).toContain('retry');
+    store().requestRefresh('p');
+    expect(mock.fs.listDir).toHaveBeenCalledTimes(3);
+  });
+
   it('uses the current sort, filter and visibility for selection without mutating the old list', async () => {
     mock.fs.listDir.mockResolvedValueOnce(listing('C:\\initial', ['b.txt', 'a.txt', '.dot']));
     await store().loadDir('p', 'C:\\initial');

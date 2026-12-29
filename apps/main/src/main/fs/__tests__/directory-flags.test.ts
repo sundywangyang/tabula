@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { decodeDirectoryFlags } from '../attributes';
+import { decodeDirectoryFlags, decodeListing } from '../attributes';
 
 const encoded = (name: string) => Buffer.from(name, 'utf16le').toString('base64');
 
@@ -27,6 +27,52 @@ describe('large directory attributes', () => {
     const item = '1:' + encoded('文');
     for (const bad of ['', item, item + '\n' + item + '\n.', '99:QQA=\n.', '4:abc:3:QQA=\n.', '4:QQA=\n.']) {
       expect(() => decodeDirectoryFlags(bad)).toThrow();
+    }
+  });
+});
+
+// WindowsDirectoryFlags uses UTF-16 names and little-endian binary statistics.
+function record(name: string, mode = 0o100666) {
+  const filename = Buffer.from(name, 'utf16le');
+  const out = Buffer.alloc(2 + filename.length + 54);
+  out.writeUInt16LE(filename.length);
+  filename.copy(out, 2);
+  const start = 2 + filename.length;
+  out.writeUInt16LE(mode, start);
+  out.writeUInt32LE(0xfffffff1, start + 2);
+  [123, 4294967311, 900.5, 1001.75, 2002.375, 2050.125].forEach((n, i) => out.writeDoubleLE(n, start + 6 + i * 8));
+  return out;
+}
+
+describe('large directory metadata', () => {
+  const name = '测试 🐣.TXT';
+  const hidden = 'other.txt';
+  const end = Buffer.from('\0\0' + '1:' + encoded(hidden) + '\r\n.\r\n', 'ascii');
+
+  it('matches the exact name independently of listing order, retaining file identity, timestamps and flags', () => {
+    const listing = decodeListing(Buffer.concat([record('b.txt'), record(name, 0o100444), end]));
+    expect(listing.localFile?.(name, 'D:/test/' + name)).toEqual({
+      name, path: 'D:/test/' + name, mode: 0o100444, ext: '.txt', size: 4294967311,
+      birthtime: 900.5, atime: 1001.75, mtime: 2002.375, ctime: 2050.125,
+      isDirectory: false, isFile: true, isSymlink: false, fileId: '4294967281:123:2050.125',
+    });
+    expect(listing.localFile?.('B.txt', 'B.txt')).toBeUndefined();
+    expect(listing.localFile?.(hidden, hidden)).toBeUndefined();
+    expect(listing.flags.get(hidden)).toEqual({ isHidden: true });
+    expect(listing.localFile?.('b.txt', 'b.txt')?.mode).toBe(0o100666);
+  });
+
+  it('falls back to normal stat on unsupported systems while preserving sparse online metadata', () => {
+    const listing = decodeListing(Buffer.from('\0\0' + '4:513:1234:' + encoded(name) + '\n.\n'));
+    expect(listing.localFile?.(name, name)).toBeUndefined();
+    expect(listing.flags.get(name)).toEqual({ cloudState: 'online', size: 513, mtime: 1234 });
+  });
+
+  it('rejects truncation, invalid modes, conflicting attributes, odd names and duplicates', () => {
+    const row = record(name);
+    for (const bad of [[row], [row.subarray(0, -6), end], [record(name, 0), end],
+      [record(hidden), end], [Buffer.from([1, 0, 4]), end], [row, row, end]]) {
+      expect(() => decodeListing(Buffer.concat(bad))).toThrow();
     }
   });
 });

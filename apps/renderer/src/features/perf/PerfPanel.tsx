@@ -28,8 +28,9 @@ export function PerfPanel() {
 
   const [refreshNonce, setRefreshNonce] = useState(0);
 
-  // FPS 采样启动
+  // No reader needs live FPS or heap polling when the panel is closed.
   useEffect(() => {
+    if (!open) return;
     const stop = startFpsSampling();
     const id = setInterval(() => {
       usePerfStore.getState().setFps(getFps());
@@ -38,14 +39,15 @@ export function PerfPanel() {
       stop();
       clearInterval(id);
     };
-  }, []);
+  }, [open]);
 
   // 客户端 heap 采样
   useEffect(() => {
+    if (!open) return;
     refreshRendererHeap();
     const id = setInterval(refreshRendererHeap, 2000);
     return () => clearInterval(id);
-  }, [refreshRendererHeap]);
+  }, [open, refreshRendererHeap]);
 
   // 拉取最新 report
   useEffect(() => {
@@ -86,7 +88,7 @@ export function PerfPanel() {
     : [];
 
   return (
-    <div className="perf-panel-overlay" role="dialog" aria-label="性能面板">
+    <div className="perf-panel-overlay" role="dialog" aria-modal="true" aria-label="性能面板">
       <div className="perf-panel">
         <div className="perf-panel-header">
           <h2>性能面板</h2>

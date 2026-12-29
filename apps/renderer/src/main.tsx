@@ -16,14 +16,6 @@ window.addEventListener('unhandledrejection', (e) => {
   console.error('[renderer] unhandled rejection:', e.reason?.stack ?? String(e.reason));
 });
 
-// 通过 IPC 强制写一条 log(绕过 console-message 可能的问题)
-if (typeof window !== 'undefined' && (window as any).tabula?.log?.write) {
-  (window as any).tabula.log.write('info', 'renderer script starting');
-}
-
-// eslint-disable-next-line no-console
-console.error('[renderer] script executing, root:', document.getElementById('root')?.tagName ?? 'MISSING');
-
 async function mount(): Promise<void> {
   // 在任何 React 内容显示前应用保存的主题和重点色。
   const [config] = await Promise.all([useThemeStore.getState().hydrate(), initPlatformCache()]);
@@ -35,11 +27,6 @@ async function mount(): Promise<void> {
       <App initialSidebarWidth={config?.sidebarWidth} />
     </React.StrictMode>,
   );
-  // eslint-disable-next-line no-console
-  console.error('[renderer] mounted OK');
-  if (typeof (window as any).tabula?.log?.write === 'function') {
-    (window as any).tabula.log.write('info', 'renderer mounted OK');
-  }
 }
 
 void mount().catch((err) => {

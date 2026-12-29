@@ -12,7 +12,15 @@
  *  - markReady 走 ipcRenderer.send(SPLASH_READY)
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { IpcChannels } from '@tabula/bridge';
+import type { IpcChannels as Channels } from '@tabula/bridge';
+
+// Keep both sandboxed preloads self-contained. A runtime import shared with
+// the main preload would emit a separate CommonJS chunk that neither can load.
+const IpcChannels = {
+  SPLASH_PROGRESS: 'splash:progress',
+  SPLASH_MESSAGE: 'splash:message',
+  SPLASH_READY: 'splash:ready',
+} satisfies Pick<typeof Channels, 'SPLASH_PROGRESS' | 'SPLASH_MESSAGE' | 'SPLASH_READY'>;
 
 contextBridge.exposeInMainWorld('tabulaSplash', {
   onProgress: (cb: (status: { progress: number | undefined; message: string }) => void) => {

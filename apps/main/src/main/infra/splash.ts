@@ -247,7 +247,7 @@ export function createSplash(): BrowserWindow {
       preload: resolveSplashPreloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       webSecurity: true,
     },
   });

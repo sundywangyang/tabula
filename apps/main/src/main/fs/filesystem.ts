@@ -12,7 +12,7 @@ import nodeFs, { promises as fs, statfsSync, type Stats } from 'node:fs';
 import { join, basename, extname, isAbsolute, sep } from 'node:path';
 import type { DriveInfo, FsEntry, ListDirResult, Result, SearchRequest, SearchResult, SearchHit, SearchCoverage, FileTypeFilter } from '@tabula/bridge';
 import { pathKey } from './path-safety';
-import { directoryFlags, fileFlags } from './attributes';
+import { directoryFlags, fileFlags, listingMetadata } from './attributes';
 import { isVisible } from '@tabula/core/visibility';
 import { getDriveProvider } from '../providers/drive';
 export { move } from './move';
@@ -48,7 +48,12 @@ export async function checkDirectory(path: string): Promise<Result<void>> {
   }
 }
 
-export async function listDir(path: string, signal?: AbortSignal, scope?: 'folders'): Promise<Result<ListDirResult>> {
+// Only IPC pane listings can consume a lazy sequence. Keep the array contract
+// for callers that sort, filter or otherwise retain the results.
+type LocalFiles = { path: string; prefix: string; total: number; entries: Iterable<FsEntry> };
+export function listDir(path: string, signal?: AbortSignal, scope?: 'folders'): Promise<Result<ListDirResult>>;
+export function listDir(path: string, signal: AbortSignal, scope: 'folders' | undefined, streamFiles: boolean): Promise<Result<ListDirResult | LocalFiles>>;
+export async function listDir(path: string, signal?: AbortSignal, scope?: 'folders', streamFiles = false): Promise<Result<ListDirResult | LocalFiles>> {
   try {
     signal?.throwIfAborted();
     const raw = await fs.readdir(path, { withFileTypes: true });
@@ -56,11 +61,24 @@ export async function listDir(path: string, signal?: AbortSignal, scope?: 'folde
     // Follow links only when needed to decide whether the target is a directory.
     const entries = scope === 'folders' ? raw.filter(item => item.isDirectory() || item.isSymbolicLink()) : raw;
     if (!entries.length) return ok({ path, entries: [], total: 0 });
-    const attributes = await directoryFlags(path, raw.length, signal);
+    const metadata = await listingMetadata(path, raw.length, signal, scope === 'folders');
+    const attributes = metadata.flags;
     signal?.throwIfAborted();
-    const items = new Array<FsEntry>(entries.length);
     // readdir supplies single names. Normalize the shared parent once.
     const prefix = isAbsolute(path) ? join(path, sep) : null;
+    // No folder-icon enrichment or link resolution is needed in this case.
+    // Avoid retaining an entire second array of metadata during IPC packing.
+    const { localFile, hasFile } = metadata;
+    if (streamFiles && prefix && localFile && hasFile &&
+        entries.every(item => item.isFile() && hasFile(item.name))) {
+      const files = {
+        *[Symbol.iterator]() {
+          for (const { name } of entries) yield localFile!(name, prefix + name)!;
+        },
+      };
+      return ok({ path, prefix, total: entries.length, entries: files });
+    }
+    const items = new Array<FsEntry>(entries.length);
     let next = 0;
     const save = (index: number, full: string, stats?: Stats) => {
       const dirent = entries[index];
@@ -99,6 +117,11 @@ export async function listDir(path: string, signal?: AbortSignal, scope?: 'folde
             index = next++;
             const name = entries[index].name;
             full = prefix === null ? join(path, name) : prefix + name;
+            const local = entries[index].isFile() && metadata.localFile?.(name, full);
+            if (local) {
+              items[index] = local;
+              continue;
+            }
             if (attributes.get(name)?.cloudState !== 'online') {
               nodeFs.stat(full, advance);
               return;

@@ -9,7 +9,7 @@ import { openWindowsApplicationChooser } from '../services/open-with';
 import { getArchiveApplications, openWithArchiveApplication } from '../services/archive-applications';
 import { rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { IpcChannels, packDirectory } from '@tabula/bridge';
+import { IpcChannels, packDirectory, packFilePages } from '@tabula/bridge';
 import type {
   AppConfig,
   FolderViewSettings,
@@ -170,11 +170,24 @@ export function registerIpcHandlers(ctx: IpcContext) {
       listings.set(sender, pending);
       pending.set(id, controller);
     }
-    const result = await fsService.listDir(p, controller.signal, scope).finally(() => {
+    const result = await fsService.listDir(p, controller.signal, scope, compact === true && scope !== 'folders').finally(() => {
       if (id !== undefined && pending.get(id) === controller) pending.delete(id);
     });
     if (!result.ok || scope === 'folders') return result;
-    const { entries } = result.data;
+    const listing = result.data;
+    let tagsByPath: Record<string, string[]> | undefined;
+    try {
+      tagsByPath = tagsStore.getDirectoryTags(listing.entries);
+    } catch (error) {
+      // A broken tag file must not block browsing or clear known tags.
+      console.warn('[ipc] Failed to read directory tags', error);
+    }
+    if ('prefix' in listing) {
+      const { entries, ...metadata } = listing;
+      return ok({ ...metadata, tagsByPath, pages: packFilePages(entries) });
+    }
+    if (tagsByPath) listing.tagsByPath = tagsByPath;
+    const { entries } = listing;
     const folders = entries.filter(entry => entry.isDirectory && entry.cloudState !== 'online');
     if (folders.length) {
       const icons = folderIcons(folders.map(entry => entry.path));
@@ -182,13 +195,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
         if (icons[folder.path]) folder.customIcon = icons[folder.path];
       }
     }
-    try {
-      result.data.tagsByPath = tagsStore.getDirectoryTags(entries);
-    } catch (error) {
-      // A broken tag file must not block browsing or clear known tags.
-      console.warn('[ipc] Failed to read directory tags', error);
-    }
-    return compact === true ? ok(packDirectory(result.data)) : result;
+    return compact === true ? ok(packDirectory(listing)) : result;
   });
   ipcMain.handle(IpcChannels.FS_READ_FILE, (_e, p: string, enc?: 'utf-8' | 'binary') =>
     fsService.readFile(p, enc),

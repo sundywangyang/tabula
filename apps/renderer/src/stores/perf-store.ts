@@ -44,7 +44,11 @@ export const usePerfStore = create<PerfStore>((set) => ({
   setFps: (fps) => set({ fps }),
   setMemory: (sample) => set({ lastMemory: sample }),
   setStartupTimings: (t) => set({ startupTimings: t }),
-  setReport: (r) => set({ lastReport: r }),
+  setReport: (r) => set((state) => ({
+    lastReport: r,
+    startupTimings: r.startup ?? state.startupTimings,
+    lastMemory: r.memory.at(-1) ?? state.lastMemory,
+  })),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   refreshRendererHeap: () => {

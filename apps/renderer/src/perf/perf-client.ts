@@ -146,17 +146,11 @@ export function startFpsSampling(): () => void {
   if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
     return () => undefined;
   }
-  let last = performance.now();
   const tick = (now: number) => {
-    frameTimes.push(now - last);
-    last = now;
-    // 保留 1s 内(60fps 期望 ~60 项)
-    const cutoff = now - 1000;
-    while (frameTimes.length > 0 && (now - frameTimes.reduce((a, b) => a + b, 0)) > 1000) {
-      frameTimes.shift();
-    }
-    void cutoff; // 简单保留近 120 帧即可
-    if (frameTimes.length > 120) frameTimes.shift();
+    frameTimes.push(now);
+    // Keep the latest second of timestamps. Durations cannot be compared
+    // against the page's absolute animation clock.
+    while (frameTimes.length > 1 && frameTimes[0] < now - 1000) frameTimes.shift();
     rafHandle = window.requestAnimationFrame(tick);
   };
   rafHandle = window.requestAnimationFrame(tick);
@@ -168,13 +162,13 @@ export function startFpsSampling(): () => void {
 }
 
 /**
- * 计算最近 1s 内的 FPS(0~60)。
+ * 计算最近 1s 内的 FPS。
  */
 export function getFps(): number {
   if (frameTimes.length < 2) return 60;
-  const total = frameTimes.reduce((a, b) => a + b, 0);
+  const total = frameTimes[frameTimes.length - 1] - frameTimes[0];
   if (total <= 0) return 60;
-  return Math.round((frameTimes.length * 1000) / total);
+  return Math.round(((frameTimes.length - 1) * 1000) / total);
 }
 
 // ============= 客户端内存采样(performance.memory 非标准,仅 Chromium) =============

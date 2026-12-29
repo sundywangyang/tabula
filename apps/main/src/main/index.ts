@@ -112,7 +112,7 @@ async function bootstrap() {
   const restoredSessions = config.windowSessionsV1 ?? [];
   const mainWindow = windowManager.createMainWindow({ initialPath: undefined, sessionId: restoredSessions[0]?.id, allowLegacy: restoredSessions.length === 0 });
   // eslint-disable-next-line no-console
-  console.error('[main] mainWindow created, webContents id:', mainWindow.webContents.id);
+  if (isDev) console.debug('[main] mainWindow created, webContents id:', mainWindow.webContents.id);
 
   // 注册所有 IPC
   splash.progress(80, '正在注册系统服务…');
@@ -152,22 +152,9 @@ async function bootstrap() {
   // P7 debug: 'crashed' 是 BrowserWindow 的事件,不是 webContents — 已通过 render-process-gone 覆盖。
   // (修复 P1 排查时误加的 invalid event listener)
 
-  // 监听页面加载事件
-  mainWindow.webContents.on('did-finish-load', () => {
-    // eslint-disable-next-line no-console
-    console.error('[main] did-finish-load fired');
-  });
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
     // eslint-disable-next-line no-console
     console.error('[main] did-fail-load:', errorCode, errorDescription);
-  });
-  mainWindow.webContents.on('did-frame-finish-load', (event, isMainFrame) => {
-    // eslint-disable-next-line no-console
-    console.error(`[main] did-frame-finish-load (mainFrame=${isMainFrame})`);
-  });
-  mainWindow.webContents.on('did-stop-loading', () => {
-    // eslint-disable-next-line no-console
-    console.error('[main] did-stop-loading');
   });
 
   // 开发环境: 默认不自动开 devtools (避免 DevTools 内部噪音刷屏
