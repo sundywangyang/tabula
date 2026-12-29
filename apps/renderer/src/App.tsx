@@ -223,6 +223,10 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
 
   // 启动:加载配置 + 布局
   useEffect(() => {
+    // React has committed the workspace. Hidden native windows can suspend rAF
+    // until shown, so the paint measurement below must not gate visibility.
+    void window.tabula.splash.ready();
+
     // P7 v1:订阅主进程推过来的内存采样;拉取启动计时
     const offMem = window.tabula.perf.onMemorySample((sample) => {
       usePerfStore.getState().setMemory(sample);

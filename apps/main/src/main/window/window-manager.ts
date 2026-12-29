@@ -15,12 +15,14 @@ import type { WindowBounds } from '@tabula/bridge';
 import { getWindowProvider } from '../providers/window';
 import { getConfig, setConfig } from '../store/config';
 import { getWindowAppearance } from '../providers/window/appearance';
+import { showOnFirstFrame } from './first-frame';
 
 export interface CreateWindowOptions {
   initialPath?: string;
   bounds?: WindowBounds;
   sessionId?: string;
   allowLegacy?: boolean;
+  onFirstShow?: () => void;
 }
 
 export class WindowManager {
@@ -78,9 +80,7 @@ export class WindowManager {
       },
     });
 
-    win.once('ready-to-show', () => {
-      win.show();
-    });
+    showOnFirstFrame(win, opts.onFirstShow);
 
     win.webContents.setWindowOpenHandler(({ url }) => {
       shell.openExternal(url);

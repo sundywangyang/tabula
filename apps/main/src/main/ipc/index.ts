@@ -47,7 +47,6 @@ import { getConfig, setConfig, getAllConfig, setFolderView } from '../store/conf
 import { registerLayout } from './layout';
 import { extensionHost } from '../ext-host/extension-host';
 import { getLogPaths, readTail, installLogSink } from '../infra/logger';
-import { markRendererReady } from '../infra/splash';
 import {
   checkForUpdates,
   downloadUpdate,
@@ -560,12 +559,6 @@ export function registerIpcHandlers(ctx: IpcContext) {
       (patch.columnWidths !== undefined && (!patch.columnWidths || Object.entries(patch.columnWidths).some(([key, value]) => !['size', 'mtime', 'type'].includes(key) || typeof value !== 'number' || !Number.isFinite(value) || value < 60 || value > 600))) ||
       (patch.visibleColumns !== undefined && (!patch.visibleColumns || Object.entries(patch.visibleColumns).some(([key, value]) => !['size', 'mtime', 'type'].includes(key) || typeof value !== 'boolean')))) throw new Error('目录视图设置无效');
     setFolderView(folderKey(path), patch, rememberDefault === true);
-  });
-
-  // =================== P7 Splash ===================
-  ipcMain.on(IpcChannels.SPLASH_READY, () => {
-    // 渲染端(splash 自身)首次渲染完成,标记 ready
-    markRendererReady();
   });
 
   // =================== P7 Update ===================

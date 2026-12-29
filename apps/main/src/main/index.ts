@@ -102,20 +102,27 @@ async function bootstrap() {
   const splash = scheduleSplash();
 
   // 初始化扩展宿主(后台进程)
-  splash.progress(35, '正在发现扩展…');
+  splash.progress(35, '正在加载扩展…');
   await initExtensionHost();
   markExtHostReady();
 
   // 创建窗口管理器
-  splash.progress(60, '正在构建主窗口…');
+  splash.progress(60, '正在准备窗口…');
   windowManager = new WindowManager({ isDev });
   const restoredSessions = config.windowSessionsV1 ?? [];
-  const mainWindow = windowManager.createMainWindow({ initialPath: undefined, sessionId: restoredSessions[0]?.id, allowLegacy: restoredSessions.length === 0 });
+  const mainWindow = windowManager.createMainWindow({
+    sessionId: restoredSessions[0]?.id,
+    allowLegacy: restoredSessions.length === 0,
+    onFirstShow() {
+      splash.finish();
+      markWindowReady();
+    },
+  });
   // eslint-disable-next-line no-console
   if (isDev) console.debug('[main] mainWindow created, webContents id:', mainWindow.webContents.id);
 
   // 注册所有 IPC
-  splash.progress(80, '正在注册系统服务…');
+  splash.progress(80, '正在打开工作区…');
   registerIpcHandlers({ windowManager });
   for (const session of restoredSessions.slice(1)) windowManager.createMainWindow({ sessionId: session.id });
   app.on('before-quit', () => windowManager?.prepareForQuit());
@@ -131,11 +138,7 @@ async function bootstrap() {
   updateApplicationMenu();
 
   mainWindow.once('closed', splash.finish);
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-    splash.finish();
-    markWindowReady();
-  });
+  mainWindow.webContents.once('did-finish-load', () => splash.progress(90, '正在加载标签页…'));
 
   // 捕获 renderer console 输出到 main stderr(打包后没有 DevTools,只能这样看)
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {

@@ -32,6 +32,7 @@ export default defineConfig({
  'apps/main/src/main/ipc/**/*.test.ts',
  'apps/main/src/main/ext-host/**/*.test.ts',
  'apps/main/src/main/infra/**/*.test.ts',
+ 'apps/main/src/main/window/**/*.test.ts',
  'apps/main/src/main/undo/**/*.test.ts',
  'apps/main/src/main/fs/**/*.test.ts',
  'apps/main/src/main/services/**/*.test.ts',
