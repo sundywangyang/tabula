@@ -2,7 +2,6 @@
 import { crc32 } from 'node:zlib';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RarArchiveProvider } from '../rar-provider';
 import type { ArchiveProgress } from '@tabula/bridge';
@@ -22,17 +21,17 @@ async function run(provider: RarArchiveProvider, archive: string, destination: s
 }
 describe.skipIf(!executable)('Windows RAR extraction', () => {
   it('extracts staged files, reports conflicts and leaves existing files untouched', async () => {
-    const source = join(root, 'source'); await fs.mkdir(source); await fs.writeFile(join(source, '中文.txt'), 'test');
     const archive = join(root, 'sample.rar');
-    // A TAR payload exercises the libarchive pipeline; the RAR fixture below checks the RAR decoder.
-    const created = spawnSync(executable, ['-cf', archive, '-C', source, '中文.txt']); expect(created.status).toBe(0);
+    // Avoid passing a Chinese source name to tar -c on Windows hosts with a different code page.
+    await fs.writeFile(archive, makeRar({ entries: [['中文.txt', 'test']] }));
     const provider = new RarArchiveProvider(executable); const dest = join(root, 'dest');
     expect(await provider.list(archive)).toMatchObject({ok:true,data:{entries:[{path:'中文.txt'}]}});
     expect((await run(provider, archive, dest)).phase).toBe('done');
     expect(await fs.readFile(join(dest, '中文.txt'), 'utf8')).toBe('test');
+    await fs.writeFile(join(dest, '中文.txt'), 'existing');
     const conflict = await run(provider, archive, dest);
     expect(conflict.phase).toBe('error'); expect(conflict.error?.code).toBe('DESTINATION_EXISTS');
-    expect(await fs.readFile(join(dest, '中文.txt'), 'utf8')).toBe('test');
+    expect(await fs.readFile(join(dest, '中文.txt'), 'utf8')).toBe('existing');
   });
   it('rejects traversal and wildcard entries', async () => {
     const provider = new RarArchiveProvider(executable); const archive = join(root, 'a.rar'); await fs.writeFile(archive, 'x');
@@ -55,8 +54,10 @@ describe.skipIf(!executable)('Windows RAR extraction', () => {
     expect((await fs.stat(join(dest, ...process.env.TABULA_RAR_ENTRY!.split('/')))).size).toBeGreaterThan(0);
   });
 });
-// Stored RAR 4.x with two same-named members. No external fixture needed.
-function makeRar(encrypted = false) {
+// Stored RAR 4.x. The default fixture has two same-named members in different folders.
+function makeRar({ encrypted = false, entries = [
+  ['one\\nested\\same.txt', 'one'], ['two\\same.txt', 'two'], ['one\\nested\\more data.txt', 'extra'],
+] }: { encrypted?: boolean; entries?: [string, string][] } = {}) {
   function header(type: number, flags: number, body: Buffer) {
     const out = Buffer.alloc(7 + body.length);
     out[2] = type;
@@ -67,7 +68,7 @@ function makeRar(encrypted = false) {
     return out;
   }
   const blocks = [Buffer.from('526172211a0700','hex'), header(0x73, encrypted ? 0x80 : 0, Buffer.alloc(6))];
-  for (const [path, text] of [['one\\nested\\same.txt','one'], ['two\\same.txt','two'], ['one\\nested\\more data.txt','extra']]) {
+  for (const [path, text] of entries) {
     const data = Buffer.from(text);
     const name = Buffer.from(path);
     const body = Buffer.alloc(25);
@@ -79,7 +80,9 @@ function makeRar(encrypted = false) {
     body[18] = 0x30;
     body.writeUInt16LE(name.length,19);
     body.writeUInt32LE(0x20,21);
-    blocks.push(header(0x74,0x8000,Buffer.concat([body,name])),data);
+    // With the Unicode flag and no NUL separator, RAR 4 stores the name as UTF-8.
+    const flags = name.length === path.length ? 0x8000 : 0x8000 | 0x0200;
+    blocks.push(header(0x74,flags,Buffer.concat([body,name])),data);
   }
   return Buffer.concat([...blocks,header(0x7b,0,Buffer.alloc(0))]);
 }
@@ -103,7 +106,7 @@ describe.skipIf(!executable)('RAR member browser', () => {
   });
   it('explains missing tool, encrypted headers and damage', async () => {
     const archive = join(root,'broken.rar');
-    await fs.writeFile(archive, makeRar(true));
+    await fs.writeFile(archive, makeRar({ encrypted: true }));
     const provider = new RarArchiveProvider(executable);
     expect(await new RarArchiveProvider(join(root,'none')).list(archive)).toMatchObject({ok:false,error:{code:'ARCHIVE_UNSUPPORTED'}});
     expect(await provider.list(archive)).toMatchObject({ok:false,error:{code:'ARCHIVE_ENCRYPTED',message:expect.stringContaining('密码')}});
