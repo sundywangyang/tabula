@@ -190,3 +190,24 @@ describe('17 · online files',()=>{
     expect(roots.map(r=>r.path)).toEqual([right,left,extra]);
   });
 });
+
+it('copies only reviewed items, creates needed parents, and rejects stale or ineligible selections', async () => {
+  await fs.mkdir(join(left,'sub'));
+  const file = join('sub','a');
+  await fs.writeFile(join(left,file),'yes');
+  await fs.writeFile(join(left,'skip'),'updated');
+  await fs.writeFile(join(right,'skip'),'original');
+  await fs.utimes(join(right,'skip'),100,100);
+  await fs.writeFile(join(right,'target'),'right');
+  const plan = await compareFolders(request);
+  expect(plan.items.find(r=>r.relative===file)?.bytes).toBe(3);
+  const args = {...request,version:plan.version,selected:[file]};
+  await expect(incrementalCopy({...args,selected:['target']},operations)).rejects.toThrow('单向复制计划');
+  expect(await incrementalCopy(args,operations)).toBe(1);
+  expect(await fs.readFile(join(right,file),'utf8')).toBe('yes');
+  expect(await fs.readFile(join(right,'skip'),'utf8')).toBe('original');
+  const later = await compareFolders(request);
+  await fs.writeFile(join(right,'skip'),'external');
+  await expect(incrementalCopy({...args,selected:['skip'],version:later.version},operations)).rejects.toThrow('重新比较');
+  expect(await fs.readFile(join(right,'skip'),'utf8')).toBe('external');
+});

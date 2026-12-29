@@ -6,7 +6,9 @@ export interface TransferControl {
   signal: AbortSignal;
   onFile(path: string): void;
   onBytes(bytes: number): void;
-  onItem(): void;
+  onItem(source: string): void | Promise<void>;
+  verify?(): Promise<void>;
+  onStage?(source:string, path:string, backup:string): void;
   checkpoint?(): Promise<void> | void;
 }
 

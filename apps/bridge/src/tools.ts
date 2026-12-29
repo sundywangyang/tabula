@@ -33,7 +33,7 @@ export interface ToolMethods {
   collection: { input: import('./types').SmartCollection; output: ScanResult<import('./types').SearchHit> };
   syncRoots: { input: undefined; output: SyncRoot[] };
   compare: { input: CompareRequest; output: Comparison };
-  incrementalCopy: { input: CompareRequest & { version: string }; output: number };
+  incrementalCopy: { input: CompareRequest & { version: string; selected?: string[] }; output: number };
   recycleDuplicates: { input: CleanupChoice[]; output: { removed: string[]; failure?: string } };
   contentSearch: { input: ScanRequest & { query: string; caseSensitive?: boolean }; output: ScanResult<ContentHit> };
   duplicates: { input: ScanRequest; output: ScanResult<DuplicateGroup> };

@@ -108,13 +108,24 @@ internal static partial class TrashReader
         return sink.Path;
     }
 
-    private static void Restore(string itemPath, string expected, TextWriter output)
+    internal static string KeepBoth(string directory, string original, bool isDirectory)
+    {
+        string name = Path.GetFileName(original);
+        string ext = isDirectory ? "" : Path.GetExtension(name);
+        string stem = name.Substring(0, name.Length - ext.Length);
+        string target = Path.Combine(directory, name);
+        for (int i = 2; File.Exists(target) || Directory.Exists(target); ++i)
+            target = Path.Combine(directory, stem + " (" + i + ")" + ext);
+        return target;
+    }
+
+    private static void Restore(string itemPath, string expected, TextWriter output, string directory)
     {
         try
         {
             IShellItem source = null;
             // Resolve the exact recycled PIDL and original name from the current
-            // user's Shell folder. The renderer may not supply a new destination.
+            // user's Shell folder. A chosen directory never supplies the file name.
             foreach (var entry in Enumerate(itemPath, (bin, child, item) => {
                 if (!String.Equals(item.originalPath, expected, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException();
@@ -122,7 +133,9 @@ internal static partial class TrashReader
                 SHCreateItemWithParent(IntPtr.Zero, bin, child, ref iid, out source);
             }))
             {
-                string path = Move(source, entry.originalPath);
+                string target = directory == null ? entry.originalPath :
+                    KeepBoth(directory, entry.originalPath, Directory.Exists(itemPath));
+                string path = Move(source, target);
                 var json = new StringBuilder("{\"restoredPath\":");
                 Quote(json, path);
                 output.WriteLine(json.Append('}'));

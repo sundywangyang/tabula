@@ -39,7 +39,7 @@ export function DeletionReport() {
         return;
       }
       if (!retry) { files.trashSelectOne(path); close(); return; }
-      if (mode === 'restore') { await files.restoreTrashItems([path]); return; }
+      if (mode === 'restore') { await files.restoreTrashItems([path], items.find(i => i.path === path)?.restoreDirectory); return; }
       if (mode === 'recycle' && confirming !== path) { confirm(path); return; }
       close();
       await files.permanentDeleteItems([path]);

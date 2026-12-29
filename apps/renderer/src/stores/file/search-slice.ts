@@ -123,8 +123,7 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
       },
     }));
 
-    let res;
-    try { res = await window.tabula.fs.search({
+    const request = {
       path: rootPath, roots, indexed, refreshIndex,
       query: query.trim(),
       maxResults: limit, allDepths,
@@ -132,7 +131,9 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
       fileType,
       maxDepth: 5,
       ...criteria,
-    }); } catch (error) { res = { ok: false as const, error: { message: String(error) } }; }
+    };
+    let res;
+    try { res = await window.tabula.fs.search(request); } catch (error) { res = { ok: false as const, error: { message: String(error) } }; }
     if (requestId !== searchSequence || !get().globalSearch.open) return;
 
     if (!res.ok) {
@@ -153,6 +154,7 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
       isDirectory: e.isDirectory,
       size: e.size,
       mtime: e.mtime,
+      fileId: e.fileId,
       driveRoot: e.root ?? rootPath,
       score: e.score,
       matchType: e.matchType,
@@ -166,7 +168,7 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
         results: entries,
         selectedIndex: 0,
         page: 0,
-        elapsedMs: res.data.elapsedMs,
+        elapsedMs: res.data.elapsedMs, request, queriedAt: Date.now(),
         truncated: res.data.truncated,
         coverage: res.data.coverage,
         cancelled: res.data.coverage?.cancelled,

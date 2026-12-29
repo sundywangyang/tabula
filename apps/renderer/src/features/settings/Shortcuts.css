@@ -250,3 +250,7 @@
   color: var(--fg-tertiary);
   font-weight: 400;
 }
+.shortcuts-preset { padding: 12px 16px; margin-block: 6px; font-size: 13px; line-height: 1.65; border-radius: 10px; background: var(--bg-elevated); overflow: auto; max-height: 62%; }
+.shortcuts-preset ul { padding: 6px 0; list-style: none; }
+.shortcuts-preset button { margin: 8px 8px 0 0; padding: 5px 12px; }
+.shortcuts-preset label { display: block; color: var(--fg-secondary); }

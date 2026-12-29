@@ -13,6 +13,7 @@ export interface ImagePreview {
 }
 
 export interface FsEntry {
+  fileId?: string;
   cloudState?: 'online' | 'local';
   isHidden?: boolean;
   isSystem?: boolean;
@@ -130,6 +131,7 @@ export interface FolderReview {
 }
 
 export interface MoveOrCopyRequest {
+  expectedSources?: SearchVersion[];
   folderReviews?: FolderReview[];
   sources: string[];
   destination: string;
@@ -160,7 +162,8 @@ export interface FileTransferJob {
   queuePosition?: number;
   failures?: { path: string; message: string }[];
   rollback?: 'none' | 'complete' | 'incomplete';
-  status: 'queued' | 'running' | 'pausing' | 'paused' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+  verified?: boolean;
+  status: 'interrupted' | 'resumed' | 'queued' | 'running' | 'pausing' | 'paused' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
   totalItems: number;
   completedItems: number;
   totalBytes: number | null;
@@ -201,6 +204,7 @@ export interface DeleteItem {
   /** Keep the recycle identifier for retry, and show the intended/verified paths separately. */
   originalPath?: string;
   restoredPath?: string;
+  restoreDirectory?: string;
 }
 export type DeleteResult = Result<void> & { items?: DeleteItem[] };
 
@@ -253,7 +257,9 @@ export interface SavedSearch {
 export type FileTypeFilter = 'all' | 'image' | 'document' | 'code' | 'archive';
 
 /** P4 v1: 搜索结果条目 */
+export type SearchVersion = Pick<SearchHit, 'path' | 'fileId' | 'size' | 'mtime' | 'isDirectory'>;
 export interface SearchHit {
+  fileId?: string;
   root?: string;
   name: string;
   path: string;
@@ -340,6 +346,7 @@ export interface DriveInfo {
 export type TabType = 'folder' | 'preview' | 'plugin-view';
 
 export interface Tab {
+  resultQuery?: { url: string; request: SearchRequest; queriedAt: number };
   id: string;
   type: TabType;
   path?: string;             // folder 类型
@@ -415,6 +422,7 @@ export interface OpenWithTabRequest {
 // =================== 扩展 ===================
 
 export interface ExtensionManifest {
+  permissions?: 'layout'[];
   id: string;
   name: string;
   displayName: string;
@@ -824,7 +832,7 @@ export interface ArchiveApplication { id: string; name: string }
 export type ArchiveApplicationOpenResult = { method: 'application' | 'system-chooser' };
 
 /** 当前支持的归档格式 (v1: 仅 zip) */
-export type ArchiveFormat = 'zip' | 'tar' | 'tgz' | '7z';
+export type ArchiveFormat = 'zip' | 'tar' | 'tgz' | '7z' | 'rar';
 
 /** 归档中的一个 entry */
 export interface ArchiveEntry {

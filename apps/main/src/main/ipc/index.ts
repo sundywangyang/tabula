@@ -32,6 +32,7 @@ import { openInbox, explorerMenu } from '../window/explorer';
 import { previewMerge } from '../fs/folder-merge';
 import * as fsService from '../fs/filesystem';
 import { FileOperations } from '../fs/operations';
+import { ejectDrive } from '../providers/drive/eject';
 import { DirectoryWatchManager } from '../fs/directory-watch';
 import { TransferJobs } from '../fs/transfer-jobs';
 import { readWindowsFileClipboard, writeWindowsFileClipboard, clearWindowsFileClipboard } from '../fs/windows-file-clipboard';
@@ -42,6 +43,7 @@ import * as trashService from '../fs/trash';
 import * as dirSizeService from '../fs/dir-size';
 import { getThumbnail } from '../fs/thumbnail';
 import { getConfig, setConfig, getAllConfig } from '../store/config';
+import { registerLayout } from './layout';
 import { extensionHost } from '../ext-host/extension-host';
 import { getLogPaths, readTail, installLogSink } from '../infra/logger';
 import { markRendererReady } from '../infra/splash';
@@ -98,21 +100,21 @@ export function registerIpcHandlers(ctx: IpcContext) {
     if (process.platform === 'win32' && mode === 'move' && request.clipboardSequence !== undefined) {
       await clearWindowsFileClipboard(request.clipboardSequence);
     }
-  });
+  }, join(app.getPath('userData'), 'transfers'));
   ipcMain.handle(IpcChannels.TRANSFER_START, (_event, mode, request) => {
     if (mode !== 'copy' && mode !== 'move') throw new Error('无效的文件任务类型');
     return transfers.start(mode, request).id;
   });
   ipcMain.handle(IpcChannels.TRANSFER_LIST, () => transfers.list());
   ipcMain.handle(IpcChannels.TRANSFER_CANCEL, (_event, id: string) => transfers.cancel(id));
-  ipcMain.handle(IpcChannels.TRANSFER_CONTROL, (_event, id, action) => transfers.control(id, action));
+  ipcMain.handle(IpcChannels.TRANSFER_CONTROL, (_event, id, action) => action === 'verify' ? transfers.verify(id) : transfers.control(id, action));
   ipcMain.handle(IpcChannels.TRANSFER_RETRY, (_event, id: string) => transfers.retry(id));
   registerFileToolsHandlers(ctx, fileOperations);
 
   // Finish queued mutations and remove history backups on normal exit. Failed recovery backups remain intact.
   app.once('will-quit', (event) => {
     event.preventDefault();
-    transfers.cancelAll();
+    transfers.cancelAll(true);
     void transfers.waitForIdle().then(() => fileOperations.history.disposeAll()).finally(async () => {
       await rmdir(historyDir).catch(() => undefined);
       app.quit();
@@ -213,12 +215,19 @@ export function registerIpcHandlers(ctx: IpcContext) {
     }
     return error;
   });
+  ipcMain.handle(IpcChannels.FS_EJECT_DRIVE, async (event, mount: string) => {
+    const result = await ejectDrive(mount, () => directoryWatch.suspendDrive(mount));
+    if (result.ok) for (const win of ctx.windowManager.getAllWindows()) {
+      if (!win.isDestroyed() && win.webContents.id !== event.sender.id) win.webContents.send(IpcChannels.FS_DRIVE_EJECTED, mount);
+    }
+    return result;
+  });
   ipcMain.handle(IpcChannels.FS_LIST_DRIVES, () => fsService.listDrives());
 
   // =================== Trash (P3 v1) ===================
   ipcMain.handle(IpcChannels.FS_TRASH_LIST, () => trashService.trashList());
-  ipcMain.handle(IpcChannels.FS_TRASH_RESTORE, (_e, itemPath: string, originalPath?: string) =>
-    trashService.trashRestore(itemPath, originalPath),
+  ipcMain.handle(IpcChannels.FS_TRASH_RESTORE, (_e, itemPath: string, originalPath?: string, directory?: string) =>
+    trashService.trashRestore(itemPath, originalPath, directory),
   );
   ipcMain.handle(IpcChannels.FS_TRASH_EMPTY, () => trashService.trashEmpty());
 
@@ -385,21 +394,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     if (!e.sender.isDestroyed()) e.reply(IpcChannels.FS_START_DRAG_RESULT, requestId, result);
   });
 
-  // =================== Tabs (P0 桩) ===================
-  ipcMain.handle(IpcChannels.TABS_OPEN, () => {
-    return null; // TODO: P2 实现
-  });
-  ipcMain.handle(IpcChannels.TABS_CLOSE, () => null);
-  ipcMain.handle(IpcChannels.TABS_ACTIVATE, () => null);
-  ipcMain.handle(IpcChannels.TABS_MOVE, () => null);
-  ipcMain.handle(IpcChannels.TABS_LIST, () => []);
-
-  // =================== Panes (P0 桩) ===================
-  ipcMain.handle(IpcChannels.PANES_SPLIT, () => null);
-  ipcMain.handle(IpcChannels.PANES_MERGE, () => null);
-  ipcMain.handle(IpcChannels.PANES_FOCUS, () => null);
-  ipcMain.handle(IpcChannels.PANES_LAYOUT_GET, () => null);
-  ipcMain.handle(IpcChannels.PANES_LAYOUT_SET, () => null);
+  registerLayout(extensionHost, () => BrowserWindow.getFocusedWindow() ?? ctx.windowManager.getMainWindow());
 
   // =================== Windows ===================
   ipcMain.handle(IpcChannels.WIN_EXTERNAL_TAKE, e =>

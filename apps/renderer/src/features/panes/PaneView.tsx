@@ -13,7 +13,7 @@
  *  - 下边缘(底部 80px 行)→ 底部「拖出新建窗口」虚线占位
  *  - drop → 调 window.tabula.windows.openWithTab + 从源 pane 移除 tab
  */
-import { useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { LibraryPage } from '../library/LibraryPage';
 import { HOME } from '../library/library';
 import { locationKey, virtualPage } from '../../stores/file/locations';
@@ -33,6 +33,8 @@ const TRASH_PATH = 'trash:///';
 const isTrashPane = (path?: string): boolean => path === TRASH_PATH;
 
 const EDGE_THRESHOLD = 80; // px
+
+const DockedPreview = lazy(() => import('../preview/PreviewPanel').then(m => ({ default: m.DockedPreview })));
 
 export function PaneView({
   paneId,
@@ -54,6 +56,7 @@ export function PaneView({
   const paneData = useFileStore((s) => s.panes[paneId]);
   const loadDir = useFileStore((s) => s.loadDir);
 
+  const preview = useFileStore(s => s.sidePreviewPane === paneId);
   const isFocused = activePaneId === paneId;
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -272,7 +275,7 @@ export function PaneView({
         <TabBar paneId={paneId} pane={pane} />
       </div>
 
-      <div className="pane-content">
+      <div className={'pane-content' + (preview && !isTrash && !library ? ' show-side' : '')}>
         {/* 空窗格(无 tabs):显示引导提示 */}
         {pane.activeTabId === null ? (
           <div className="pane-empty-state">
@@ -281,7 +284,7 @@ export function PaneView({
             <div className="pane-empty-hint">双击任意文件夹或在地址栏输入路径开始浏览</div>
           </div>
         ) : library ? (
-          <LibraryPage paneId={paneId} path={activeTabPath!} key={activeTabPath} />
+          <LibraryPage paneId={paneId} query={activeTab?.resultQuery} path={activeTabPath!} key={activeTabPath} />
         ) : isTrash ? (
           <TrashPane paneId={paneId} />
         ) : (
@@ -297,6 +300,7 @@ export function PaneView({
                 }
               }}
             />
+            {preview && <Suspense fallback={null}><DockedPreview paneId={paneId} /></Suspense>}
             {/* P3 右键菜单已上移至 App 顶层(全局单例) */}
           </>
         )}

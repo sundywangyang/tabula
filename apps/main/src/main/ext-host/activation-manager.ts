@@ -7,6 +7,7 @@
  * - 调用插件的 activate() 函数
  */
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { ExtensionManifest } from '@tabula/bridge';
 import type { JsonRpcChannel } from './json-rpc-channel';
 import { ExtHostMethods } from './json-rpc-types';
@@ -18,6 +19,11 @@ export interface ActivatedExtension {
 
 export class ActivationManager {
   /** 插件 ID → 激活状态 */
+  private layoutTokens = new Map<string,string>();
+  canAccessLayout(id: string, token: string) {
+    return Boolean(token && this.layoutTokens.get(id) === token);
+  }
+
   private activated = new Map<string, ActivatedExtension>();
 
   getActivated(id: string): ActivatedExtension | undefined {
@@ -40,11 +46,14 @@ export class ActivationManager {
     console.log(`[ext-host] activating extension: ${manifest.id} (${manifest.version})`);
 
     // 通过 JSON-RPC 告诉 ext-host 子进程加载并激活此插件
+    const layoutToken = manifest.permissions?.includes('layout') ? randomUUID() : undefined;
+    if (layoutToken) this.layoutTokens.set(manifest.id,layoutToken);
     await rpcChannel.request<void>('$activateExtension', {
+      layoutToken,
       id: manifest.id,
       mainPath: manifest.main,
       rootPath: manifest.path,
-    });
+    }).catch(error => { this.layoutTokens.delete(manifest.id); throw error; });
 
     // 注册命令（从 contributions 里提取，发给主进程）
     if (manifest.contributes?.commands) {
@@ -66,6 +75,7 @@ export class ActivationManager {
    * 停用插件（dispose subscriptions）
    */
   async deactivate(id: string, rpcChannel: JsonRpcChannel): Promise<void> {
+    this.layoutTokens.delete(id);
     if (!this.activated.has(id)) return;
 
     console.log(`[ext-host] deactivating extension: ${id}`);

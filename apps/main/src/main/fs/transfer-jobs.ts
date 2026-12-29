@@ -1,14 +1,16 @@
+import { TransferJournal, reviewTransfer, type Interrupted } from './transfer-journal';
 import { transferSnapshot } from './transfer-guard';
 import { randomUUID } from 'node:crypto';
 import type { FileTransferJob, MoveOrCopyRequest, Result } from '@tabula/bridge';
 import type { FileOperations } from './operations';
 import { checkCancelled, measureTransfer, type TransferControl } from './transfer-control';
 
-interface JobState {
+interface JobState extends Interrupted {
+  reviewed?: Awaited<ReturnType<typeof reviewTransfer>>;
+  verifying?: boolean;
+  recovering?: boolean;
   baseline?: string;
   resume?: () => void;
-  info: FileTransferJob;
-  request: MoveOrCopyRequest;
   controller: AbortController;
   resolve: (result: Result<void>) => void;
   result: Promise<Result<void>>;
@@ -18,15 +20,49 @@ export class TransferJobs {
   private jobs = new Map<string, JobState>();
   private queue: JobState[] = [];
   private running = false;
+  private readonly journal?: TransferJournal;
+  private quitting = false;
   constructor(private readonly operations: FileOperations, private readonly publish: (info: FileTransferJob) => void,
-    private readonly afterSuccess?: (mode: 'copy' | 'move', request: MoveOrCopyRequest) => Promise<void>) {}
+    private readonly afterSuccess?: (mode: 'copy' | 'move', request: MoveOrCopyRequest) => Promise<void>, directory?: string) {
+    if (!directory) return;
+    this.journal = new TransferJournal(directory);
+    for (const record of this.journal.load()) this.jobs.set(record.info.id, {
+      ...record, controller: new AbortController(), resolve: () => {}, result: Promise.resolve({ ok:true, data:undefined }),
+    });
+  }
 
-  start(mode: 'copy' | 'move', request: MoveOrCopyRequest, expected?: string): { id: string; result: Promise<Result<void>> } {
+  private forget(job: JobState) {
+    try { this.journal?.discard(job.info.id); }
+    catch (error) { job.info.warning = '清理任务记录失败 · ' + String(error); }
+  }
+
+  async verify(id: string): Promise<boolean> {
+    const job = this.jobs.get(id);
+    if (!job || job.info.status !== 'interrupted' || job.verifying) return false;
+    job.verifying = true;
+    job.info.verified = false;
+    job.reviewed = undefined;
+    try {
+      const reviewed = await reviewTransfer(job, job.controller.signal);
+      if (job.controller.signal.aborted) return false;
+      job.reviewed = reviewed;
+      job.info.completedItems = job.info.totalItems - reviewed.remaining.sources.length;
+      job.info.verified = true;
+      job.info.rollback = undefined;
+      job.info.error = null;
+      if (!reviewed.remaining.sources.length) { job.info.status = 'completed'; this.forget(job); }
+      return true;
+    } catch (error) { job.info.error = String(error); return false; }
+    finally { job.verifying = false; this.emit(job); }
+  }
+
+  start(mode: 'copy' | 'move', request: MoveOrCopyRequest, expected?: string, versions: string[] = []): { id: string; result: Promise<Result<void>> } {
     const id = randomUUID();
     let resolve!: (result: Result<void>) => void;
     const result = new Promise<Result<void>>((done) => { resolve = done; });
-    const job: JobState = { baseline: expected, request: structuredClone(request), controller: new AbortController(), resolve, result,
+    const job: JobState = { versions, done: {}, baseline: expected, request: structuredClone(request), controller: new AbortController(), resolve, result,
       info: { id, mode, source: request.sources[0], destination: request.destination, status: 'queued', totalItems: request.sources.length, completedItems: 0, totalBytes: null, completedBytes: 0, currentPath: null, bytesPerSecond: null, remainingSeconds: null, error: null, warning: null } };
+    this.journal?.save(job);
     this.jobs.set(id, job); this.queue.push(job); this.positions(); void this.pump();
     return { id, result };
   }
@@ -34,6 +70,15 @@ export class TransferJobs {
   list(): FileTransferJob[] { return [...this.jobs.values()].map((job) => ({ ...job.info })); }
   cancel(id: string): boolean {
     const job = this.jobs.get(id);
+    if (job?.info.status === 'interrupted') {
+      job.controller.abort();
+      this.forget(job);
+      job.info.status = 'cancelled';
+      job.info.warning = '已取消恢复，保留已完成的文件';
+      job.recovering = true;
+      this.emit(job);
+      return true;
+    }
     if (!job || !['queued', 'running', 'pausing', 'paused'].includes(job.info.status)) return false;
     job.controller.abort();
     if (this.queue.includes(job)) {
@@ -41,6 +86,7 @@ export class TransferJobs {
       job.info.status = 'cancelled';
       job.info.queuePosition = undefined;
       job.info.rollback = 'none';
+      if (!this.quitting) this.forget(job);
       job.resolve({ ok: false, error: { code: 'ABORT_ERR', message: '排队任务已取消' } });
       this.positions();
     } else {
@@ -52,8 +98,21 @@ export class TransferJobs {
   }
   retry(id: string): string | null {
     const job = this.jobs.get(id);
-    return job && ['failed', 'cancelled'].includes(job.info.status) && job.info.rollback !== 'incomplete'
-      ? this.start(job.info.mode, job.request, job.baseline).id : null;
+    if (!job || job.recovering || job.info.rollback === 'incomplete') return null;
+    if (job.info.status === 'interrupted') {
+      if (!job.info.verified || !job.reviewed || job.verifying) return null;
+      const next = this.start(job.info.mode, job.reviewed.remaining, job.reviewed.baseline, job.reviewed.versions);
+      job.recovering = true;
+      job.info.status = 'resumed';
+      job.info.warning = null;
+      this.forget(job);
+      this.emit(job);
+      return next.id;
+    }
+    if (!['failed','cancelled'].includes(job.info.status)) return null;
+    const next = this.start(job.info.mode, job.request, job.baseline, job.versions);
+    this.forget(job);
+    return next.id;
   }
   control(id: string, action: 'pause' | 'resume' | 'up' | 'down'): boolean {
     const job = this.jobs.get(id);
@@ -86,7 +145,10 @@ export class TransferJobs {
     });
   }
 
-  cancelAll(): void { for (const job of this.jobs.values()) this.cancel(job.info.id); }
+  cancelAll(quitting = false): void {
+    this.quitting = quitting;
+    for (const job of this.jobs.values()) if (job.info.status !== 'interrupted') this.cancel(job.info.id);
+  }
   async waitForIdle(): Promise<void> { await Promise.all([...this.jobs.values()].map((job) => job.result)); }
 
   private emit(job: JobState): void {
@@ -104,6 +166,7 @@ export class TransferJobs {
         let started = Date.now();
         const failures: NonNullable<FileTransferJob['failures']> = [];
         let began = false;
+        const expectedBeforeQueue = job.baseline;
         const checkpoint = async () => {
           if (job.info.status !== 'pausing') return;
           const pausedAt = Date.now();
@@ -134,16 +197,29 @@ export class TransferJobs {
         try {
           checkCancelled(job.controller.signal);
           job.info.status = 'running'; this.emit(job);
-          const snapshot = await transferSnapshot(job.request, job.controller.signal, failures, true);
+          const versions: string[] = [];
+          let snapshot: string;
+          try { snapshot = await transferSnapshot(job.request, job.controller.signal, failures, true, versions); }
+          finally { if (!job.baseline || !this.journal) job.versions = versions; }
           if (job.baseline && snapshot !== job.baseline) throw new Error('源或目标已变化，请从文件列表重新确认任务');
           job.baseline = snapshot;
+          job.versions = versions;
+          this.journal?.save(job);
           await checkpoint();
           job.info.totalBytes = await measureTransfer(job.request.sources, job.controller.signal); update(true);
           const control: TransferControl = {
             signal: job.controller.signal, checkpoint,
             onFile: (path) => { job.info.currentPath = path; update(true); lastUpdate = 0; },
             onBytes: (count) => { job.info.completedBytes += count; update(); },
-            onItem: () => { job.info.completedItems++; update(true); },
+            onStage: (source,path,backup) => this.journal?.stage(job,source,path,backup),
+            verify: async () => {
+              if (expectedBeforeQueue && await transferSnapshot(job.request, job.controller.signal, [], true) !== expectedBeforeQueue)
+                throw new Error('排队期间源或目标已变化，请重新确认');
+            },
+            onItem: async source => {
+              if (this.journal) await this.journal.commit(job, source);
+              job.info.completedItems++; update(true);
+            },
           };
           await checkpoint();
           began = true;
@@ -168,6 +244,12 @@ export class TransferJobs {
           job.info.failures = failures;
           if (!rollbackFailed) { job.info.completedItems = 0; job.info.completedBytes = 0; }
           job.info.error = job.info.status === 'failed' ? result.error.message : null;
+        }
+        if (result.ok || (job.info.status === 'cancelled' && !this.quitting)) this.forget(job);
+        else if (this.journal) {
+          if (job.info.rollback !== 'incomplete') { job.done = {}; job.stage = undefined; }
+          try { this.journal.save(job); }
+          catch (error) { job.info.warning = '保存中断任务失败 · ' + String(error); }
         }
         job.info.currentPath = null; job.info.remainingSeconds = null; update(true);
         job.resolve(result);

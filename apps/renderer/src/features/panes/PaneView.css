@@ -122,3 +122,10 @@
   text-align: center;
   max-width: 260px;
 }
+.pane-view .pane-content.show-side { flex-direction: row; }
+.pane-content.show-side > .file-list { min-width: 0; }
+.pane-side-preview { width: clamp(170px, 38%, 510px); max-width: 55%; flex: none; border-left: 1px solid var(--border); background: var(--bg-elevated); overflow: hidden; }
+.pane-side-preview .preview-panel { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; box-shadow: none; border: 0; }
+.pane-side-preview .preview-meta { display: none; }
+.preview-placeholder { padding: 16px; font-size: 13px; overflow-wrap: anywhere; color: var(--fg-secondary); }
+.preview-placeholder button { display: block; margin-bottom: 15px; padding: 4px 10px; }

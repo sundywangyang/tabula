@@ -17,7 +17,10 @@ export async function readWindowsVolumes(api: WindowsVolumes = require('fswin'))
     const label = letter.toUpperCase() + ':';
     const mount = label + '\\';
     const space = await api.getVolumeSpaceAsync(mount).catch(() => null);
-    return { mount, label, totalBytes: space?.TOTAL ?? 0, freeBytes: space?.FREE ?? 0, type: 'fixed' as const };
+    const kind = volumes[letter];
+    const type: DriveInfo['type'] = kind === 'REMOVABLE' ? 'removable' : kind === 'REMOTE' ? 'network' :
+      kind === 'CDROM' ? 'cdrom' : kind === 'FIXED' ? 'fixed' : 'unknown';
+    return { mount, label, totalBytes: space?.TOTAL ?? 0, freeBytes: space?.FREE ?? 0, type };
   }));
 }
 
@@ -50,7 +53,7 @@ export class WindowsDriveProvider implements DriveProvider {
       const { stdout } = await runFile('powershell.exe', [
         '-NoProfile', '-NonInteractive', '-Command',
         '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ' +
-        'Get-PSDrive -PSProvider FileSystem | Select-Object Name,VolumeLabel,Used,Free,Root | ConvertTo-Json -Compress',
+        'Get-PSDrive -PSProvider FileSystem | Select-Object Name,VolumeLabel,Used,Free,Root,@{n="Kind";e={([IO.DriveInfo]::new($_.Root)).DriveType.ToString()}} | ConvertTo-Json -Compress',
       ], { encoding: 'utf8', timeout: 5000, windowsHide: true });
       const ps = stdout.trim();
       if (!ps) return this.fallback();
@@ -67,7 +70,7 @@ export class WindowsDriveProvider implements DriveProvider {
             label: d.VolumeLabel && String(d.VolumeLabel).trim() ? String(d.VolumeLabel) : mount.replace(/\\$/, ''),
             totalBytes: total,
             freeBytes: free,
-            type: 'fixed' as const,
+            type: (d.Kind === 'Removable' ? 'removable' : d.Kind === 'Network' ? 'network' : d.Kind === 'CDRom' ? 'cdrom' : 'fixed') as DriveInfo['type'],
           };
         });
       return drives.length === 0 ? this.fallback() : drives;

@@ -25,6 +25,12 @@ internal static class TrashFixture
         try
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            if (args.Length == 4 && args[0] == "restore-to")
+            {
+                var target = TrashReader.KeepBoth(args[3], args[2], Directory.Exists(args[1]));
+                Console.WriteLine(TrashReader.MoveFixture(args[1], target));
+                return 0;
+            }
             if (args.Length == 3 && args[0] == "move-fixture")
             {
                 Console.WriteLine(TrashReader.MoveFixture(args[1], args[2]));
@@ -43,7 +49,9 @@ internal static partial class TrashReader
 {
     internal static string MoveFixture(string source, string target)
     {
-        if (Path.GetDirectoryName(source) != Path.GetDirectoryName(target) ||
+        var parent = Path.GetDirectoryName(Path.GetFullPath(source));
+        var folder = Path.GetDirectoryName(Path.GetFullPath(target));
+        if ((folder != parent && folder != Path.Combine(parent, "新位置")) ||
             !Path.GetFileName(source).StartsWith("$R")) throw new InvalidDataException();
         return Move(ResolveItem(source), target);
     }

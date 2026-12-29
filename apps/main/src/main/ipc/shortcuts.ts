@@ -7,7 +7,7 @@
  * - shortcuts:set-binding   → SetBindingResult(Result<T> 风格,但用 ShortcutError 而非 FsError)
  * - shortcuts:reset-all     → void
  */
-import { ipcMain } from 'electron';
+import { ipcMain, BrowserWindow } from 'electron';
 import { IpcChannels } from '@tabula/bridge';
 import type { KeyCombo } from '@tabula/bridge';
 import { getKeymapManager } from '../keymap/keymap-manager';
@@ -28,6 +28,15 @@ export function registerShortcutsHandlers(): void {
       return result;
     },
   );
+
+  ipcMain.handle(IpcChannels.SHORTCUTS_WINDOWS, (_event, trash: boolean, confirmed?: string[]) => {
+    const changes = km.windowsPreset(trash === true, confirmed);
+    if (confirmed) {
+      updateApplicationMenu();
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IpcChannels.SHORTCUTS_CHANGED);
+    }
+    return changes;
+  });
 
   ipcMain.handle(IpcChannels.SHORTCUTS_RESET_ALL, () => {
     km.resetAll();

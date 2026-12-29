@@ -1,7 +1,7 @@
 import { watch, type FSWatcher } from 'node:fs';
 
 export interface DirectoryWatchEvent { paneId: string; path: string; token: string; error?: string }
-type WatchEntry = { token: string; watcher: FSWatcher; timer?: ReturnType<typeof setTimeout> };
+type WatchEntry = { owner: number; paneId: string; path: string; token: string; watcher: FSWatcher; timer?: ReturnType<typeof setTimeout> };
 
 /** One watcher per window and pane. Tokens prevent stale cleanup removing a newer watcher. */
 export class DirectoryWatchManager {
@@ -21,12 +21,24 @@ export class DirectoryWatchManager {
         if (this.entries.get(key)?.token === token) this.notify(owner, event);
       }, 200);
     });
-    this.entries.set(key, { token, watcher });
+    this.entries.set(key, { owner, paneId, path, token, watcher });
     watcher.on('error', (error) => {
       if (this.entries.get(key)?.token !== token) return;
       this.close(key);
       this.notify(owner, { ...event, error: error.message });
     });
+  }
+
+  suspendDrive(mount: string) {
+    const stopped = [...this.entries].filter(([, entry]) => entry.path.toLowerCase().startsWith(mount.toLowerCase()));
+    for (const [key] of stopped) this.close(key);
+    return () => {
+      for (const [key, { owner, paneId, path, token }] of stopped) {
+        if (this.entries.has(key)) continue;
+        try { this.start(owner, paneId, path, token); }
+        catch (error) { this.notify(owner, { paneId, path, token, error: String(error) }); }
+      }
+    };
   }
 
   stop(owner: number, paneId: string, token: string): void {

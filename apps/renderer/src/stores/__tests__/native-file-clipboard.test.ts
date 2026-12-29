@@ -38,3 +38,26 @@ describe('Windows file clipboard integration', () => {
     expect(useFileStore.getState().clipboard).toBeNull();
   });
 });
+
+it('03 · carries search versions through clipboard sync, protects later changes and numbers same names',async()=>{
+  const rows = ['A','B','C'].map(folder=>({
+    path:'C:\\'+folder+'\\same.txt', name:'same.txt', isDirectory:false, size:3, mtime:100,
+    fileId:folder, driveRoot:'C:\\',
+  }));
+  const clipboard = { paths:rows.map(r=>r.path),mode:'cut',sequence:29 };
+  Object.assign(mock.fs,{
+    writeFileClipboard:vi.fn(async()=>({ok:true,data:clipboard})),
+    readFileClipboard:vi.fn(async()=>({ok:true,data:clipboard})),
+    clearFileClipboard:vi.fn(async()=>({ok:true,data:true})),
+    stat:vi.fn(async (path:string)=>({ok:true,data:{...rows.find(r=>r.path===path),...(path===rows[2].path?{fileId:'replaced'}:{})}})),
+    exists:vi.fn(async (path:string)=>path==='C:\\initial\\same.txt'),
+  });
+  const files = useFileStore.getState();
+  files.cutResults('p',rows);
+  await files.pasteToPane('p');
+  expect(mock.fs.move).toHaveBeenCalledWith({
+    sources:clipboard.paths.slice(0,2), expectedSources:rows.slice(0,2), destination:'C:\\initial',
+    destinations:['C:\\initial\\same (2).txt','C:\\initial\\same (3).txt'],
+  });
+  expect(useFileStore.getState().clipboard).toBeNull();
+});

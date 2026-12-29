@@ -77,7 +77,7 @@ export interface TabulaAPI {
     list(): Promise<FileTransferJob[]>;
     cancel(id: string): Promise<boolean>;
     retry(id: string): Promise<string | null>;
-    control(id: string, action: 'pause' | 'resume' | 'up' | 'down'): Promise<boolean>;
+    control(id: string, action: 'verify' | 'pause' | 'resume' | 'up' | 'down'): Promise<boolean>;
     onUpdate(listener: (job: FileTransferJob) => void): () => void;
   };
   tools: import('./tools').FileToolsApi;
@@ -171,7 +171,7 @@ export interface TabulaAPI {
     createFile(path: string): Promise<Result<void>>;
     /** Write content, explicitly permitting replacement of an existing file. */
     writeFile(path: string, data: string | ArrayBuffer): Promise<Result<void>>;
-    delete(paths: string[], useTrash?: boolean): Promise<import('./types').DeleteResult>;
+    delete(paths: string[], useTrash?: boolean, expected?: import('./types').SearchVersion[]): Promise<import('./types').DeleteResult>;
     rename(oldPath: string, newPath: string): Promise<Result<void>>;
     batchRename(items: Array<{ oldPath: string; newPath: string }>): Promise<Result<void>>;
     getPathForFile(file: File): string;
@@ -184,11 +184,13 @@ export interface TabulaAPI {
     pickFile(opts?: { multi?: boolean; filters?: Electron.FileFilter[] }): Promise<string | string[] | null>;
     showInFolder(path: string): Promise<void>;
     openPath(path: string): Promise<string | void>;
+    ejectDrive(mount: string): Promise<Result<void>>;
+    onDriveEjected(listener: (mount: string) => void): () => void;
     listDrives(): Promise<DriveInfo[]>;
     /** P3 v1: 列出回收站内容 */
     trashList(): Promise<Result<TrashListResult>>;
     /** P3 v1: 从回收站恢复文件 */
-    trashRestore(itemPath: string, originalPath?: string): Promise<TrashRestoreResult>;
+    trashRestore(itemPath: string, originalPath?: string, directory?: string): Promise<TrashRestoreResult>;
     /** P3 v1: 清空回收站 */
     trashEmpty(): Promise<TrashEmptyResult>;
     /** P4 v1: 递归搜索文件(按文件名模糊匹配) */
@@ -277,6 +279,7 @@ export interface TabulaAPI {
   };
 
   // 标签
+  onLayoutRequest(listener: (method:string, args:unknown[]) => Promise<unknown>): () => void;
   tabs: {
     open(tab: Omit<Tab, 'id'>): Promise<Tab>;
     close(tabId: string): Promise<void>;
@@ -352,6 +355,8 @@ export interface TabulaAPI {
      */
     setBinding(commandId: string, combo: KeyCombo | null): Promise<SetBindingResult>;
     /** 重置所有用户自定义,恢复默认绑定 */
+    windowsPreset(trash: boolean, confirmed?: string[]): Promise<string[]>;
+    onChanged(listener: () => void): () => void;
     resetAll(): Promise<void>;
   };
 

@@ -80,14 +80,22 @@ export async function compareFolders(req: CompareRequest): Promise<Comparison> {
 }
 
 /** Never mirror deletions. Recreate the displayed plan from disk before accepting it. */
-export async function incrementalCopy(req: CompareRequest & { version: string }, operations: Pick<FileOperations, 'copy'>) {
+export async function incrementalCopy(req: CompareRequest & { version: string; selected?: string[] }, operations: Pick<FileOperations, 'copy'>) {
   const plan = await compareFolders(req);
   if (req.version !== plan.version) throw Error('目录在预演后发生变化，请重新比较');
   const [source, target] = req.direction === 'left-to-right' ? [req.left,req.right] : [req.right,req.left];
-  const add = plan.items.filter(row=>row.copy);
+  const selected = req.selected && new Set(req.selected);
+  const add = plan.items.filter(row => row.copy && (!selected || selected.has(row.relative)));
+  if (selected && selected.size !== add.length) throw Error('选中的路径不属于本次单向复制计划');
+  const parents = new Set<string>();
+  for (const row of add) {
+    for (let dir = dirname(row.relative); dir !== '.'; dir = dirname(dir)) parents.add(dir);
+  }
+  const directories = plan.items.filter(row => row.copy && row.directory &&
+    (!selected || selected.has(row.relative) || parents.has(row.relative)));
   const created: string[] = [];
   try {
-    for (const row of add.filter(r=>r.directory)) {
+    for (const row of directories) {
       const folder = join(target,row.relative);
       await fs.mkdir(folder);
       created.push(folder);

@@ -184,7 +184,8 @@ internal static partial class TrashReader
         {
             using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 16384))
             {
-                if (args.Length == 3 && args[0] == "--restore") Restore(args[1], args[2], output);
+                if ((args.Length == 3 || args.Length == 4) && args[0] == "--restore")
+                    Restore(args[1], args[2], output, args.Length == 4 ? args[3] : null);
                 else WriteBatches(args.Length == 1 && args[0] == "--shell" ? Enumerate() : LocalEntries(LocalBins()), output);
             }
             return 0;

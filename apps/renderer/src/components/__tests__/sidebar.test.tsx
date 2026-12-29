@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SidebarPreferences, TabulaAPI } from '@tabula/bridge';
 import { useFavoritesStore } from '../../stores/favorites-store';
+import { useLayoutStore } from '../../stores/layout-store';
+import { makeFolderTab, useFileStore } from '../../stores/file-store';
 import { Sidebar } from '../Sidebar';
 
 let container: HTMLDivElement;
@@ -143,4 +145,50 @@ it('distinguishes a full disk from unknown capacity and refreshes without openin
   await click('[aria-label="刷新驱动器列表"]');
   expect(window.tabula.fs.listDrives).toHaveBeenCalledTimes(2);
   expect(open).not.toHaveBeenCalled();
+});
+
+it('reorders shortcuts by drag or keyboard, rehydrates the order and never starts a file operation', async () => {
+  const second = { ...favorite, label: 'B', id: 'b', path: 'D:/B' };
+  const third = { ...favorite, label: 'C', id: 'c', path: 'C:/C' };
+  const saved = new Map<string, unknown>();
+  Object.assign(window.tabula.config, { get: vi.fn(async key => saved.get(key)), set: vi.fn(async (key, val) => { saved.set(key, val); }) });
+  const copy = vi.fn(), move = vi.fn();
+  Object.assign(window.tabula.fs, { copy, move });
+  useFavoritesStore.setState({ favorites: [favorite, second, third] });
+  await render();
+  const list = () => buttons('.sidebar-row-button');
+  const drag = (index: number, type: string) => act(async () => {
+    list()[index].dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }),
+      { dataTransfer: { setData: vi.fn() } }));
+  });
+  await drag(0, 'dragstart'); await drag(2, 'dragover'); await drag(2, 'drop');
+  expect(useFavoritesStore.getState().favorites).toEqual([second, third, favorite]);
+  const key = async (index: number, key: string) => act(async () => {
+    list()[index].dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, shiftKey: true, bubbles: true }));
+  });
+  await key(2, 'ArrowUp');
+  expect(useFavoritesStore.getState().favorites).toEqual([second, favorite, third]);
+  await key(1, 'ArrowDown');
+  expect(useFavoritesStore.getState().favorites).toEqual([second, third, favorite]);
+  await act(async () => { useFavoritesStore.setState({ favorites: [] }); await useFavoritesStore.getState().hydrate(); });
+  expect(useFavoritesStore.getState().favorites).toEqual([second, third, favorite]);
+  expect(saved.get('favorites')).toEqual([second, third, favorite]);
+  expect(copy).not.toHaveBeenCalled(); expect(move).not.toHaveBeenCalled(); expect(open).not.toHaveBeenCalled();
+});
+it('keeps a busy USB drive, only offers eject for USB, then refreshes and releases its tabs', async () => {
+  const tab = makeFolderTab('D:\\docs');
+  const fixed = makeFolderTab('C:\\data');
+  useLayoutStore.setState({rootLayout:{type:'pane',id:'drive',tabs:[tab, fixed],activeTabId:tab.id},activePaneId:'drive'});
+  window.tabula.fs.ejectDrive = vi.fn().mockResolvedValueOnce({ ok:false, error:{ message:'D: 设备正在使用' } }).mockResolvedValue({ok:true});
+  await render();
+  const selector = 'button[aria-label^="弹出 "]';
+  expect(buttons(selector)).toHaveLength(1);
+  await click(selector);
+  expect(buttons(selector)).toHaveLength(1);
+  expect(useFileStore.getState().toasts.at(-1)?.message).toContain('D: 设备正在使用');
+  vi.mocked(window.tabula.fs.listDrives).mockResolvedValueOnce([]);
+  await click(selector);
+  expect(buttons(selector)).toHaveLength(0);
+  expect(window.tabula.fs.listDrives).toHaveBeenCalledTimes(2);
+  expect(useLayoutStore.getState().rootLayout).toMatchObject({tabs:[{path:'tabula://home'},fixed]});
 });

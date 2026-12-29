@@ -80,6 +80,11 @@ export function isReservedCombo(combo: KeyCombo | null): boolean {
  * 至少 10 个;本清单 18 个。
  */
 export const COMMAND_CATALOG: CommandSpec[] = [
+  ...Object.entries({
+    'navigation.back': '后退', 'navigation.forward': '前进', 'window.new': '新建窗口',
+    'file.properties': '查看属性', 'file.redo-alternate': '重做（备用）',
+    'file.trash-alternate': '移到回收站（备用）', 'search.find': '定位搜索框', 'preview.side': '切换预览窗格',
+  }).map(([id, title]) => ({ id, title, category: 'Windows 导航', defaultCombo: null, reserved: false })),
   ...Object.entries({ content: '全文内容搜索', duplicates: '查找重复文件', history: '文件历史时间线', network: '连接服务器', links: '链接管理', icons: '文件夹图标', associations: '默认应用管理' }).map(([mode, title]) => ({ id: `tools.${mode}`, title, category: '文件工具', defaultCombo: null, reserved: false })),
   {
     id: 'command-palette.toggle', title: '命令面板', category: '视图',

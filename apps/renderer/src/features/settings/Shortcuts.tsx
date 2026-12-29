@@ -35,6 +35,22 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
   const resetAll = useKeymapStore((s) => s.resetAll);
   const hydrate = useKeymapStore((s) => s.hydrate);
 
+  const [preset, setPreset] = useState<{ trash: boolean; changes: string[] }>();
+  const [busy, setBusy] = useState(false);
+  async function windowsPreset(trash: boolean, confirmed?: string[]) {
+    setBusy(true);
+    try {
+      const changes = await window.tabula.shortcuts.windowsPreset(trash, confirmed);
+      if (!confirmed) setPreset({ trash, changes });
+      else {
+        await useKeymapStore.getState().refresh();
+        setPreset(undefined); onChanged?.();
+        setToast({ msg: 'Windows 快捷键已生效', kind: 'success' });
+      }
+    } catch (error) {
+      setPreset(undefined); setToast({ msg: String(error), kind: 'error' });
+    } finally { setBusy(false); }
+  }
   const [capturing, setCapturing] = useState<CaptureState | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: 'info' | 'warn' | 'error' | 'success' } | null>(null);
 
@@ -134,6 +150,7 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
         <div className="shortcuts-toolbar-hint">
           {commands.length} 个可自定义命令 · 修改后会立即生效
         </div>
+        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void windowsPreset(false)}>Windows 预设</button>
         <button
           className="shortcuts-reset-btn"
           onClick={() => {
@@ -146,6 +163,17 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
           ↺ 全部恢复默认
         </button>
       </div>
+
+      {preset && <section className="shortcuts-preset">
+        <strong>切换到 Windows 快捷键</strong>
+        <p>确认后替换下列绑定，其他自定义快捷键保持不变。</p>
+        {preset.changes.length ? <ul>{preset.changes.map(line => <li key={line}>{line}</li>)}</ul> : <p>这些快捷键已启用。</p>}
+        <label><input type="checkbox" checked={preset.trash} disabled={busy} onChange={e => void windowsPreset(e.target.checked)} />
+          将 Ctrl+D 改为移到回收站，仍需确认。此操作会替换原有的同目录复制快捷键。</label>
+        <div><button className="ui-control-button" disabled={busy} onClick={() => setPreset(undefined)}>取消</button>
+          <button className="ui-control-button" disabled={busy || !preset.changes.length}
+            onClick={() => void windowsPreset(preset.trash, preset.changes)}>确认应用</button></div>
+      </section>}
 
       {toast && (
         <div className={`shortcuts-toast shortcuts-toast-${toast.kind}`}>{toast.msg}</div>

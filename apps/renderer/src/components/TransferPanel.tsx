@@ -11,7 +11,7 @@ function formatBytes(bytes: number): string {
   return `${n.toFixed(unit ? 1 : 0)} ${units[unit]}`;
 }
 const statusText: Record<FileTransferJob['status'], string> = {
-  queued: '排队中', running: '进行中', pausing: '正在暂停', paused: '已暂停', cancelling: '正在取消并回滚', completed: '已完成', cancelled: '已取消', failed: '失败',
+  interrupted: '上次中断', resumed: '未完成项已重新排队', queued: '排队中', running: '进行中', pausing: '正在暂停', paused: '已暂停', cancelling: '正在取消并回滚', completed: '已完成', cancelled: '已取消', failed: '失败',
 };
 
 export function TransferPanel() {
@@ -26,7 +26,7 @@ export function TransferPanel() {
     }).catch(console.warn);
     return () => { active = false; off(); };
   }, []);
-  const activeCount = jobs.filter((job) => ['queued', 'running', 'pausing', 'paused', 'cancelling'].includes(job.status)).length;
+  const activeCount = jobs.filter((job) => ['interrupted', 'queued', 'running', 'pausing', 'paused', 'cancelling'].includes(job.status)).length;
   return <>
     <button className="transfer-toggle" type="button" onClick={() => setOpen((value) => !value)} title="文件任务" aria-label="文件任务">
       <ListChecks size={13} /> 文件任务{activeCount > 0 ? ` ${activeCount}` : ''}
@@ -43,22 +43,30 @@ export function TransferPanel() {
         const percent = job.totalBytes && job.totalBytes > 0 ? Math.min(100, Math.round(job.completedBytes * 100 / job.totalBytes)) : job.status === 'completed' ? 100 : null;
           return <article className="transfer-job" key={job.id}>
             <div className="transfer-job-heading"><strong>{job.mode === 'copy' ? '复制' : '移动'} · {statusText[job.status]}</strong><span>{job.completedItems}/{job.totalItems} 项</span></div>
-            <div className="transfer-path" title={from}>{job.queuePosition ? '队列 ' + job.queuePosition + ' · ' : ''}{basename(from) || from}{job.totalItems > 1 && ' 等 ' + job.totalItems + ' 项'}</div>
+            <div className="transfer-path" title={from}>{job.queuePosition ? '队列 ' + job.queuePosition + ' · ' : ''}{job.status === 'interrupted' ? from : basename(from) || from}{job.totalItems > 1 && ' 等 ' + job.totalItems + ' 项'}</div>
             {job.destination && <div className="transfer-path" title={job.destination}>至 {job.destination}</div>}
             {(job.status === 'running' || job.status === 'paused') && <><progress max={100} value={percent ?? undefined} /><div className="transfer-meta"><span>{percent === null ? '计算中' : `${percent}%`}</span><span>{job.bytesPerSecond ? `${formatBytes(job.bytesPerSecond)}/s` : '速度计算中'}</span><span>{job.remainingSeconds !== null ? `剩余约 ${Math.ceil(job.remainingSeconds)} 秒` : '剩余时间计算中'}</span></div></>}
+            {job.status === 'interrupted' && <div className="transfer-meta" role="status">
+              {job.verified ? `核对通过，将跳过 ${job.completedItems} 项，重试 ${job.totalItems - job.completedItems} 项` : '核对源和目标后可重试，取消恢复会保留已完成的文件。'}
+            </div>}
             {job.error && <div className="transfer-error">{job.error}</div>}
             {job.rollback && <div className="transfer-meta">{job.rollback === 'complete' ? '整批已回滚，需重新执行' : job.rollback === 'incomplete' ? '回滚未完成，请检查备份和目标' : '尚未写入，无需回滚'}</div>}
             {!!job.failures?.length && <details><summary>失败清单（{job.failures.length}）</summary>
               {job.failures.map((f,i) => <div style={{overflowWrap:'anywhere'}} key={i}>{f.path} · {f.message}</div>)}</details>}
             {job.warning && <div className="transfer-error">{job.warning}</div>}
             <div className="transfer-actions">
+              {job.status === 'interrupted' && <>
+                <button onClick={() => void window.tabula.transfers.control(job.id,'verify')}>核对源和目标</button>
+                <button disabled={!job.verified} onClick={() => void window.tabula.transfers.retry(job.id)}>跳过已完成，重试剩余项</button>
+                <button onClick={() => void window.tabula.transfers.cancel(job.id)}>取消恢复</button>
+              </>}
               {job.status === 'running' && <button onClick={() => void window.tabula.transfers.control(job.id,'pause')}>暂停</button>}
               {job.status === 'paused' && <button onClick={() => void window.tabula.transfers.control(job.id,'resume')}>校验并继续</button>}
               {job.status === 'queued' && <>
                 <button disabled={job.queuePosition === 1} onClick={() => void window.tabula.transfers.control(job.id,'up')}>上移</button>
                 <button disabled={job.queuePosition === jobs.filter(j => j.status === 'queued').length} onClick={() => void window.tabula.transfers.control(job.id,'down')}>下移</button></>}
               {['queued', 'running', 'pausing', 'paused'].includes(job.status) && <button onClick={() => void window.tabula.transfers.cancel(job.id)}>取消并回滚</button>}
-              {['failed', 'cancelled'].includes(job.status) && job.rollback !== 'incomplete' && <button onClick={() => void window.tabula.transfers.retry(job.id)}>重新执行整批</button>}
+              {!job.verified && !job.warning && ['failed', 'cancelled'].includes(job.status) && job.rollback !== 'incomplete' && <button onClick={() => void window.tabula.transfers.retry(job.id)}>重新执行整批</button>}
             </div>
           </article>;
         })}

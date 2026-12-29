@@ -196,6 +196,7 @@ export async function stat(path: string): Promise<Result<FsEntry>> {
       isSymlink: (await fs.lstat(path)).isSymbolicLink(),
       size: s.size,
       mtime: s.mtimeMs,
+      fileId: `${s.dev}:${s.ino}:${s.ctimeMs}`,
       atime: s.atimeMs,
       ctime: s.ctimeMs,
       birthtime: s.birthtimeMs,
@@ -349,10 +350,10 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
       }
       const matchResult = computeMatchScore(entry.name, needle);
       if (matchResult.score > 0 && matchesFileType(entry.name, fileType)) {
-        let stats: { size: number; mtime: number } | null = null;
+        let stats: { size: number; mtime: number; fileId: string } | null = null;
         try {
           const s = await fs.stat(fullPath);
-          stats = { size: s.size, mtime: s.mtimeMs };
+          stats = { size: s.size, mtime: s.mtimeMs, fileId: `${s.dev}:${s.ino}:${s.ctimeMs}` };
         } catch {
           skip('unreadable', fullPath);
         }
@@ -370,6 +371,7 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
           isDirectory: entry.directory,
           size: stats?.size ?? 0,
           mtime: stats?.mtime ?? 0,
+          fileId: stats?.fileId,
           ...(roots.length > 1 && { root: currentRoot }),
           score: matchResult.score,
           matchType: matchResult.matchType,

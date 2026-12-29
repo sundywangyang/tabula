@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs, type BigIntStats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { DeleteItem, DeleteResult, MoveOrCopyRequest, Result } from '@tabula/bridge';
+import type { SearchVersion, DeleteItem, DeleteResult, MoveOrCopyRequest, Result } from '@tabula/bridge';
 import { UndoManager, undoManager } from '../undo/undo-manager';
 import { batchRename, type RenameItem } from './batch-rename';
 import { planMerge } from './folder-merge';
@@ -10,6 +10,15 @@ import { move } from './move';
 import { assertAbsent, containsPath, fileError, pathExists, pathKey, samePath } from './path-safety';
 import { mapError, ok } from './result';
 import { checkCancelled, copyControlled, type TransferControl } from './transfer-control';
+async function matchesSearch(path: string, versions: SearchVersion[]) {
+  const expected = versions.find(item => item.path === path);
+  if (!expected) return false;
+  const stat = await fs.lstat(path).catch(() => null);
+  return stat && !stat.isSymbolicLink() && stat.isDirectory() === expected.isDirectory &&
+    stat.size === expected.size && stat.mtimeMs === expected.mtime &&
+    (!expected.fileId || expected.fileId === `${stat.dev}:${stat.ino}:${stat.ctimeMs}`);
+}
+
 export interface OperationHooks {
   migrate?: (mappings: Array<{ source: string; destination: string }>, copy?: boolean) => void;
   record?: (event: { operation: string; phase: 'do' | 'undo' | 'redo'; paths: string[]; destinations?: string[] }) => void;
@@ -144,7 +153,9 @@ export class FileOperations {
 
     return this.execute(`${mode === 'copy' ? '复制' : '移动'} ${plans.length} 项`, async () => {
       const activeControl = firstExecution ? control : undefined;
+      const expected = firstExecution ? request.expectedSources : undefined;
       if (firstExecution) {
+        await activeControl?.verify?.();
         for (const review of reviews) {
           if (activeControl) checkCancelled(activeControl.signal);
           const plan = await planMerge(review.source, review.destination);
@@ -171,10 +182,12 @@ export class FileOperations {
           if (activeControl) checkCancelled(activeControl.signal);
           activeControl?.onFile(plan.source);
           await activeControl?.checkpoint?.();
+          if (expected && !await matchesSearch(plan.source, expected)) throw fileError('EBUSY', `搜索后已变化，已停止移动 ${plan.source}`);
           plan.copiedStage = false;
           plan.removalStarted = false;
           // Write to a private name first. A failed copy must not remove a racing destination.
           await assertAbsent(plan.staging);
+          activeControl?.onStage?.(plan.source, plan.staging, plan.backup);
           plan.stagingStarted = true;
           plan.staged = false;
           if (!activeControl) {
@@ -208,7 +221,7 @@ export class FileOperations {
           plan.done = true;
           plan.stagingStarted = false;
           plan.after = await fingerprint(plan.destination);
-          activeControl?.onItem();
+          await activeControl?.onItem(plan.source);
           await activeControl?.checkpoint?.();
         }
         if (activeControl) checkCancelled(activeControl.signal);
@@ -326,7 +339,7 @@ export class FileOperations {
     }, backup, [path]);
   }
 
-  async delete(paths: string[], useTrash = true): Promise<DeleteResult> {
+  async delete(paths: string[], useTrash = true, expected?: SearchVersion[]): Promise<DeleteResult> {
     const selected = new Set(paths.map(pathKey));
     const seen = new Set<string>();
     const items: DeleteItem[] = paths.map(path => {
@@ -338,6 +351,13 @@ export class FileOperations {
       }
       return { path, status: 'notRun' };
     });
+    const changed = async (item: DeleteItem) => {
+      if (!expected || await matchesSearch(item.path, expected)) return false;
+      item.status = 'skipped';
+      item.reason = '搜索后已变化或不可用';
+      return true;
+    };
+    if (expected && useTrash) for (const item of items) if (item.status === 'notRun') await changed(item);
     const pending = items.filter(item => item.status === 'notRun');
     const failed = (item: DeleteItem, error: unknown) => {
       item.status = 'failed';
@@ -351,6 +371,7 @@ export class FileOperations {
           try {
             for (const item of pending) {
               try {
+                if (expected && await changed(item)) continue;
                 await fs.rm(item.path, { recursive: true });
                 item.status = 'success';
                 removed.push(item.path);
@@ -382,6 +403,7 @@ export class FileOperations {
         active = plan.item;
         if (plan.signature !== undefined) await assertUnchanged(plan.path, plan.signature);
         else {
+          if (expected && !await matchesSearch(plan.path, expected)) throw fileError('EBUSY', `搜索后已变化 ${plan.path}`);
           await fs.lstat(plan.path);
           plan.signature = await fingerprint(plan.path);
         }

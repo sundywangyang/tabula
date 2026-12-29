@@ -98,6 +98,29 @@ describe.runIf(process.platform === 'win32' && existsSync(csc))('Windows recycle
     expect(readFileSync(folder ? join(target, 'child.txt') : target, 'utf8')).toBe('fixture');
   });
 
+  it.each([false,true])('07 · redirects a real Shell move and keeps both names (folder=%s)', async folder => {
+    const dir = fixture();
+    const destination = join(dir, '新位置');
+    mkdirSync(destination);
+    const source = join(dir,'$Ritem');
+    const name = folder ? '目录.a' : '同名.txt';
+    const original = join(dir, '已不存在', name);
+    const existing = join(destination, name);
+    const redirected = join(destination, folder ? '目录.a (2)' : '同名 (2).txt');
+    if (folder) mkdirSync(source);
+    writeFileSync(folder ? join(source,'a') : source,'restored');
+    writeFileSync(existing,'keep');
+    const result = await restoreWindowsItem(source,original,async (path,expected,to)=>{
+      const moved = run('restore-to', path, expected, to!);
+      expect(moved.code).toBe(0);
+      return moved.lines[0];
+    },destination);
+    expect(result).toEqual({ok:true,data:{restoredPath:redirected}});
+    expect(readFileSync(existing,'utf8')).toBe('keep');
+    expect(readFileSync(folder ? join(redirected,'a') : redirected,'utf8')).toBe('restored');
+    expect(existsSync(source)).toBe(false);
+  });
+
   it('completes empty, full and single-item tail batches', () => {
     const dir = fixture();
     expect(run(dir)).toEqual({ code: 0, lines: ['END'] });

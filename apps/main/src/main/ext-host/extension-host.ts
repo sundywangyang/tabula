@@ -27,6 +27,19 @@ interface ContributionRegistry {
 
 export class ExtensionHost {
   private rpcChannel: JsonRpcChannel;
+  layoutHandler?: (extension:ExtensionManifest, method:string, args:unknown[], active:()=>boolean) => Promise<unknown>;
+
+  private async requestLayout(input: unknown) {
+    const {id, token, requestId, method, args} = input as {id:string;token:string;requestId:number;method:string;args:unknown[]};
+    const ext = this.discovered.find(entry=>entry.id===id);
+    const active = () => !!ext?.enabled && this.activationManager.canAccessLayout(id,token);
+    try {
+      if (!ext || !active()) throw Error('PERMISSION_DENIED · 扩展未授权访问布局');
+      if (!this.layoutHandler) throw Error('UNSUPPORTED · 未提供布局接口');
+      const value = await this.layoutHandler(ext,method,args,active);
+      this.rpcChannel.notify('extHost.layoutResult',{requestId,value});
+    } catch (error) { this.rpcChannel.notify('extHost.layoutResult',{requestId,error:String(error)}); }
+  }
   private activationManager: ActivationManager;
   private registry: ContributionRegistry = {
     commands: new Map(),
@@ -111,8 +124,7 @@ export class ExtensionHost {
     const ext = this.discovered.find((e) => e.id === id);
     if (!ext) return { ok: false, error: { code: 'ENOENT', message: `Extension not found: ${id}` } };
     ext.enabled = true;
-    // 重新激活（如果之前已激活过）
-    if (this.activationManager.isActivated(id)) {
+    if (!this.activationManager.isActivated(id)) {
       await this.activationManager.activate(ext, this.rpcChannel);
     }
     return { ok: true, data: undefined };
@@ -175,6 +187,9 @@ export class ExtensionHost {
 
   private handleExtHostNotification(method: string, params?: unknown): void {
     switch (method) {
+      case 'mainHost.layout':
+        void this.requestLayout(params);
+        break;
       case MainHostMethods.REGISTER_COMMAND: {
         const p = params as { command: string; extensionId: string };
         // 命令由 ext-host 内部处理，主进程只记录元信息

@@ -130,6 +130,9 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
   const dragState = useFileStore(s => s.dragState);
   const favorites = useFavoritesStore(s => s.favorites);
   const history = useFavoritesStore(s => s.history);
+  const draggingFavorite = useRef<string | null>(null);
+  const [overFavorite, setOverFavorite] = useState<string | null>(null);
+  const [ejecting, setEjecting] = useState<string>();
   const [drives, setDrives] = useState<DriveInfo[]>();
   const [menu, setMenu] = useState<Menu | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -163,10 +166,40 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
         useFileStore.getState().showToast('无法读取驱动器列表', 'warn');
       }
     };
+    const off = window.tabula.fs.onDriveEjected?.(releaseDrive);
     void load();
     window.addEventListener('tabula:refresh-drives', load);
-    return () => { active = false; window.removeEventListener('tabula:refresh-drives', load); };
+    return () => { active = false; off?.(); window.removeEventListener('tabula:refresh-drives', load); };
   }, []);
+
+  function releaseDrive(mount: string) {
+    useLayoutStore.getState().pane.releaseDrive(mount);
+    setDrives(list => list?.filter(d => d.mount !== mount));
+    window.dispatchEvent(new Event('tabula:refresh-drives'));
+  }
+
+  async function eject(mount: string) {
+    if (ejecting) return;
+    setEjecting(mount);
+    try {
+      const result = await window.tabula.fs.ejectDrive(mount);
+      if (!result.ok) throw new Error(result.error.message);
+      releaseDrive(mount);
+      useFileStore.getState().showToast(mount + ' 已安全弹出', 'success');
+    } catch (error) {
+      useFileStore.getState().showToast((error as Error).message, 'error', 5500);
+    } finally { setEjecting(undefined); }
+  }
+
+  function reorder(id: string, to: number) {
+    const store = useFavoritesStore.getState();
+    const from = store.favorites.findIndex(item => item.id === id);
+    store.reorderFavorites(from, to);
+  }
+  function endReorder() {
+    draggingFavorite.current = null;
+    setOverFavorite(null);
+  }
 
   function update(patch: SidebarPreferences) {
     edited.current = true;
@@ -258,18 +291,43 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
             <span className="sidebar-name">收藏当前目录</span>
           </button>
         )}
-        {favorites.map(f => (
+        {favorites.map((f, index) => (
           <SidebarTree key={f.id} path={f.path} currentPath={currentPath} onOpenPath={onOpenPath}
             onDragOver={handleDragOver} onDrop={dropIntoDirectory} onDragLeave={leaveDirectory} dropTarget={dropTarget}
             renderRow={toggle => (
-              <div {...row(!!favorite && favorite.id === f.id, f.path)} {...target(f.path)} title={f.path}
+              <div {...row(!!favorite && favorite.id === f.id, f.path)} title={f.path} data-reorder={overFavorite === f.id || undefined}
+                onDragOver={e => {
+                  if (!draggingFavorite.current) return handleDragOver(e, f.path);
+                  e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setOverFavorite(f.id);
+                }}
+                onDragLeave={e => { if (draggingFavorite.current) setOverFavorite(null); else leaveDirectory(e); }}
+                onDrop={e => {
+                  if (!draggingFavorite.current) { void dropIntoDirectory(e, f.path); return; }
+                  e.preventDefault(); e.stopPropagation();
+                  reorder(draggingFavorite.current, index);
+                  endReorder();
+                }}
                 onContextMenu={e => context(e, 'favorite', f.path)}>
                 {toggle}
                 {renaming === f.path ? (
                   <FavoriteNameInput path={f.path} label={f.label} onFinish={() => setRenaming(null)} />
                 ) : <>
-                  <button className="sidebar-row-button" title={`${f.label} · ${f.path}`} onClick={() => onOpenPath(f.path)}
+                  <button className="sidebar-row-button" draggable title={`${f.label} · ${f.path} · 拖动排序或 Alt+Shift+↑/↓`}
+                    aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
+                    onDragStart={e => {
+                      e.stopPropagation();
+                      draggingFavorite.current = f.id;
+                      e.dataTransfer.setData('application/x-tabula-favorite', f.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragEnd={endReorder} onClick={() => onOpenPath(f.path)}
                     onKeyDown={e => {
+                      if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                        e.preventDefault(); e.stopPropagation();
+                        reorder(f.id, index + (e.key === 'ArrowUp' ? -1 : 1));
+                        const button = e.currentTarget;
+                        requestAnimationFrame(() => button.focus());
+                      }
                       if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); setRenaming(f.path); }
                     }}>
                     <span className="sidebar-icon"><Folder size={16} /></span>
@@ -292,10 +350,16 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
           const attrs = row(!isFavoriteActive && sameFilePath(currentPath, d.mount), d.mount);
           const capacity = d.totalBytes > 0 ? ` · ${formatBytes(d.freeBytes)} 可用，共 ${formatBytes(d.totalBytes)}` : '';
           const title = `${d.label && !sameFilePath(d.label, d.mount) ? d.label + ' ' : ''}${d.mount}${capacity}`;
-          return <button key={d.mount} {...attrs} className={attrs.className + ' sidebar-drive'} {...target(d.mount)}
+          const removable = d.type === 'removable' && /^[a-z]:[\\/]$/i.test(d.mount);
+          const button = <button key={d.mount} {...attrs} className={attrs.className + ' sidebar-drive'} {...target(d.mount)}
             title={title} aria-label={title} onClick={() => onOpenPath(d.mount)}>
             <DriveLabel drive={d} />
           </button>;
+          return removable ? <div className="sidebar-removable" key={d.mount}>
+            {button}
+            <button className="sidebar-header-btn" aria-label={'弹出 ' + d.mount} title={'安全弹出 ' + d.mount}
+              disabled={!!ejecting} onClick={() => void eject(d.mount)}><svg aria-hidden width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinejoin="round"><path d="M2 10h12L8 3zM2 13h12" /></svg></button>
+          </div> : button;
         })}
       </SidebarSection>
 

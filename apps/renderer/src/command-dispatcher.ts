@@ -120,6 +120,15 @@ export function runCommandById(commandId: string): boolean {
   const showToast = (msg: string, kind: 'info' | 'warn' | 'error' = 'warn', ms = 1500) =>
     file.showToast(msg, kind, ms);
 
+  const active = findActivePane();
+  const path = active?.type === 'pane' ? active.tabs.find(t => t.id === active.activeTabId)?.path : '';
+  if (path?.startsWith('tabula://results/') || path?.startsWith('tabula://collection/')) {
+    // Result pages own a separate selection. Never act on the last directory behind the tab.
+    if (commandId.startsWith('file.') && !['file.undo', 'file.redo', 'file.redo-alternate', 'file.path-bar'].includes(commandId)) {
+      window.dispatchEvent(new CustomEvent('tabula-result-action', { detail: { paneId: activePaneId, commandId } }));
+      return true;
+    }
+  }
   switch (commandId) {
     case 'tools.content': case 'tools.duplicates': case 'tools.history': case 'tools.network': case 'tools.links': case 'tools.icons': case 'tools.associations': {
       const data = file.panes[activePaneId];
@@ -132,6 +141,7 @@ export function runCommandById(commandId: string): boolean {
       return true;
     }
     case 'file.undo':
+    case 'file.redo-alternate':
     case 'file.redo': {
       void (async () => {
         try {
@@ -169,6 +179,9 @@ export function runCommandById(commandId: string): boolean {
       }
       return true;
     }
+    case 'file.trash-alternate':
+      if (inRecycleBin(activePaneId)) return false;
+      return requestDeletion(activePaneId, false);
     case 'file.delete':
     case 'file.delete-permanent':
       return requestDeletion(activePaneId, commandId === 'file.delete-permanent');
@@ -290,9 +303,27 @@ export function runCommandById(commandId: string): boolean {
     }
 
     // ============ 标签 ============
+    case 'navigation.back':
+      layout.pane.goBack(activePaneId); return true;
+    case 'navigation.forward':
+      layout.pane.goForward(activePaneId); return true;
+    case 'window.new':
+      void window.tabula.windows.open(); return true;
+    case 'file.properties': {
+      const data = file.panes[activePaneId];
+      if (!data || inRecycleBin(activePaneId) || data.currentPath.startsWith('tabula://')) return false;
+      const path = data.selectedPaths.size === 1 ? [...data.selectedPaths][0] : data.cursorPath;
+      const entry = data.entries.find(item => item.path === path);
+      if (!entry) return false;
+      dialogs.openPropertiesPanel(activePaneId, entry);
+      return true;
+    }
+    case 'preview.side':
+      useFileStore.setState({ sidePreviewPane: file.sidePreviewPane === activePaneId ? null : activePaneId });
+      return true;
     case 'navigation.parent': {
       const path = file.panes[activePaneId]?.currentPath;
-      if (path && !/^\\\\[^\\/]+[\\/][^\\/]+[\\/]?$/.test(path)) {
+      if (path && !path.startsWith('tabula://') && path !== 'trash:///' && !/^\\\\[^\\/]+[\\/][^\\/]+[\\/]?$/.test(path)) {
         const parent = parentPath(path);
         if (parent && parent !== path) void layout.pane.navigate(activePaneId, parent);
       }
@@ -403,8 +434,16 @@ export function runCommandById(commandId: string): boolean {
       void file.openGlobalSearch();
       return true;
     }
+    case 'search.find':
     case 'search.focus': {
+      if (inRecycleBin(activePaneId)) { file.openTrashFilter(); return true; }
+      const node = findPaneInLayout(layout.rootLayout, activePaneId);
+      if (node?.type === 'pane' && node.tabs.find(t => t.id === node.activeTabId)?.path?.startsWith('tabula://')) {
+        void file.openGlobalSearch(); return true;
+      }
       file.openSearch(activePaneId);
+      const input = document.querySelector<HTMLInputElement>('.pane-focused .search-bar-input');
+      input?.focus(); input?.select();
       return true;
     }
     case 'preview.toggle': {

@@ -18,6 +18,7 @@ export function CompareFolders() {
   const [preview,setPreview] = useState<Comparison>();
   const [status,setStatus] = useState('');
   const [busy,setBusy] = useState(false);
+  const [selected, setSelected] = useState(new Set<string>());
   const [all,setAll] = useState(true);
   function change(value: Partial<CompareRequest>) {
     setOptions(o=>({...o,...value}));
@@ -32,10 +33,11 @@ export function CompareFolders() {
         const result = await window.tabula.tools.run('compare',options);
         if (!result.ok) throw Error(result.error.message);
         setPreview(result.data);
+        setSelected(new Set(result.data.items.filter(row => row.copy).map(row => row.relative)));
         setStatus('预演完成，尚未写入');
         setAll(true);
       } else if (preview) {
-        const result = await window.tabula.tools.run('incrementalCopy',{...options,version:preview.version});
+        const result = await window.tabula.tools.run('incrementalCopy',{...options,version:preview.version,selected:[...selected]});
         if (!result.ok) throw Error(result.error.message);
         setPreview(undefined);
         setStatus('已复制 ' + result.data + ' 项，保留目标独有项');
@@ -47,6 +49,17 @@ export function CompareFolders() {
     finally { setBusy(false); }
   }
   const pending = preview?.items.filter(r=>r.copy) ?? [];
+  const bytes = pending.reduce((total,row) => total + (selected.has(row.relative) ? row.bytes : 0), 0);
+  function toggle(path: string, checked: boolean) {
+    const next = new Set(selected);
+    const parts = path.split(/[\\/]/);
+    for (const row of pending) {
+      const other = row.relative.split(/[\\/]/);
+      if (checked && other.every((part,i) => parts[i] === part)) next.add(row.relative);
+      if (!checked && parts.every((part,i) => other[i] === part)) next.delete(row.relative);
+    }
+    setSelected(next);
+  }
   return <>
     {(['left','right'] as const).map(side=><div className="daily-line" key={side}>
       <span>{side==='left'?'左侧':'右侧'}</span>
@@ -71,11 +84,14 @@ export function CompareFolders() {
           : (basename(options.right)||options.right)+' → '+(basename(options.left)||options.left)}
       </div>
       <div className="daily-scroll">{(all?preview.items:pending).map(row=><div key={row.relative} className="daily-row">
+        <input type="checkbox" aria-label={'复制 ' + row.relative} checked={selected.has(row.relative)}
+          disabled={busy || !row.copy} onChange={e=>toggle(row.relative,e.target.checked)}/>
         <span>{row.relative}{row.directory?'/':''}</span><small>{label[row.status]}</small>
-        <b className={row.copy?'will-copy':''}>{!row.copy?'跳过':row.status==='left'||row.status==='right'?'新增':'覆盖'}</b>
+        <b className={selected.has(row.relative)?'will-copy':''}>{!selected.has(row.relative)?'跳过':row.status==='left'||row.status==='right'?'新增':'覆盖'}</b>
       </div>)}</div>
-      <div className="daily-line"><span>相同 {preview.equal} · 排除 {preview.ignored} · 待复制 {pending.length} 项</span>
-        <button className="daily-go" disabled={busy || !pending.length} onClick={()=>void run(true)}>执行单向复制</button></div>
+      <div className="daily-line"><span>相同 {preview.equal} · 排除 {preview.ignored} · 待复制 {selected.size} 项 · 预计 {bytes.toLocaleString()} 字节</span>
+        <button disabled={busy || !pending.length} onClick={()=>setSelected(selected.size ? new Set() : new Set(pending.map(row=>row.relative)))}>{selected.size?'取消全选':'全选可复制项'}</button>
+        <button className="daily-go" disabled={busy || !selected.size} onClick={()=>void run(true)}>执行单向复制</button></div>
     </>}
   </>;
 }

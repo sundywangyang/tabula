@@ -66,12 +66,40 @@ const loadedPlugins = new Map<string, LoadedPlugin>();
 
 // ==================== ExtensionContext 实现 ====================
 
+let nextLayoutRequest = 0;
+const pendingLayout = new Map<number, (error?:string,value?:unknown)=>void>();
+
 class ExtensionContextImpl implements ExtensionContext {
+  readonly tabs;
+  readonly panes;
   subscriptions: Disposable[] = [];
   extensionId: string;
   rootPath: string;
 
-  constructor(extensionId: string, rootPath: string) {
+  constructor(extensionId: string, rootPath: string, token?:string) {
+    const call = (method:string,...args:unknown[]) => new Promise((resolve,reject)=>{
+      if (!token) { reject(Error('PERMISSION_DENIED · 扩展未声明 layout 权限')); return; }
+      const requestId = ++nextLayoutRequest;
+      const timer = setTimeout(()=>{
+        pendingLayout.delete(requestId);
+        reject(Error('布局请求超时'));
+      },28000);
+      pendingLayout.set(requestId,(error,value)=>{
+        clearTimeout(timer);
+        if (error) reject(Error(error)); else resolve(value);
+      });
+      sendNotification('mainHost.layout',{id:extensionId,token,requestId,method,args});
+    });
+    this.tabs = {
+      open:(path:string)=>call('tabs.open',path), list:()=>call('tabs.list'),
+      close:(id:string)=>call('tabs.close',id), activate:(id:string)=>call('tabs.activate',id),
+      move:(id:string,target:string,index:number)=>call('tabs.move',id,target,index),
+    };
+    this.panes = {
+      getLayout:()=>call('panes.getLayout'), setLayout:(layout:unknown)=>call('panes.setLayout',layout),
+      split:(id:string,dir:string)=>call('panes.split',id,dir), merge:(id:string)=>call('panes.merge',id),
+      focus:(id:string)=>call('panes.focus',id),
+    };
     this.extensionId = extensionId;
     this.rootPath = rootPath;
   }
@@ -197,6 +225,12 @@ async function handleMessage(msg: RpcMessage): Promise<void> {
 
 async function dispatch(msg: RpcMessage): Promise<unknown> {
   switch (msg.method) {
+    case 'extHost.layoutResult': {
+      const {requestId,error,value} = msg.params as {requestId:number;error?:string;value?:unknown};
+      pendingLayout.get(requestId)?.(error,value);
+      pendingLayout.delete(requestId);
+      return;
+    }
     case 'extHost.initialize': {
       // 主进程初始化 ext-host
       const params = msg.params as { extensions: ExtensionManifest[]; userExtensionsDir: string };
@@ -207,8 +241,8 @@ async function dispatch(msg: RpcMessage): Promise<unknown> {
 
     case '$activateExtension': {
       // 激活插件
-      const params = msg.params as { id: string; mainPath: string; rootPath: string };
-      await activateExtension(params.id, params.mainPath, params.rootPath);
+      const params = msg.params as { id: string; mainPath: string; rootPath: string; layoutToken?:string };
+      await activateExtension(params.id, params.mainPath, params.rootPath, params.layoutToken);
       sendNotification('mainHost.extensionActivated', { id: params.id });
       return { ok: true };
     }
@@ -240,6 +274,7 @@ async function activateExtension(
   id: string,
   mainPath: string,
   rootPath: string,
+  token?: string,
 ): Promise<void> {
   if (loadedPlugins.has(id)) return;
 
@@ -268,7 +303,7 @@ async function activateExtension(
     throw new Error(`Extension ${id} does not export an activate function`);
   }
 
-  const ctx = new ExtensionContextImpl(id, rootPath);
+  const ctx = new ExtensionContextImpl(id, rootPath, token);
 
   try {
     const result = activateFn(ctx);

@@ -9,6 +9,7 @@
  * - 系统保留组合(由 command-catalog.HARD_RESERVED 提供)不可被任何命令占用
  * - 预留:ext-host 后续注册的命令可与本表合并(本里程碑先只支持内置命令)
  */
+import { planWindowsPreset } from './windows-preset';
 import Store from 'electron-store';
 import type { CommandSpec, KeyCombo, SetBindingResult, ShortcutBinding, ShortcutErrorCode } from '@tabula/bridge';
 import { getAllCommands, isSameCombo, isReservedCombo, parseKeyCombo } from './command-catalog';
@@ -162,6 +163,20 @@ class KeymapManager {
     }
     this.applyAndPersist(commandId, combo);
     return { ok: true, data: { commandId, combo } };
+  }
+
+  windowsPreset(trash: boolean, confirmed?: string[]) {
+    const { next, changes } = planWindowsPreset(this.getAllCommands(), this.resolved, trash);
+    if (confirmed === undefined) return changes;
+    if (JSON.stringify(changes) !== JSON.stringify(confirmed)) throw new Error('快捷键已变化，请重新核对');
+    const overrides = { ...(this.memoryOverrides ?? this.store?.get(PERSIST_KEY) ?? {}) };
+    for (const [id, binding] of next) {
+      if (this.resolved.get(id) !== binding) overrides[id] = binding ? comboToString(binding) : null;
+    }
+    if (!this.store || this.memoryOverrides !== null) throw new Error('配置暂时不可写，未切换预设');
+    this.store.set(PERSIST_KEY, overrides);
+    this.rebuild(overrides);
+    return changes;
   }
 
   /** 重置所有用户覆盖 → 全部回到默认 */

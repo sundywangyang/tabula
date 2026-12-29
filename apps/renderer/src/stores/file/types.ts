@@ -27,6 +27,7 @@ export interface GroupSection {
 
 /** 全局剪贴板状态(copy / cut + 路径列表) */
 export interface ClipboardState {
+  results?: GlobalSearchHit[];
   mode: 'copy' | 'cut';
   paths: string[];
   /** cut 模式时,标出每个 source 来自哪个 pane(用于粘贴后高亮?目前 v1 不需要) */
@@ -152,6 +153,7 @@ export interface PreviewState {
 
 /** 全局搜索结果项(单条) */
 export interface GlobalSearchHit {
+  fileId?: string;
   name: string;
   path: string;
   isDirectory: boolean;
@@ -167,6 +169,8 @@ export interface GlobalSearchHit {
 
 /** 全局搜索状态(全局,单实例) */
 export interface GlobalSearchState {
+  queriedAt?: number;
+  request?: SearchRequest;
   roots?: string[];
   indexed?: boolean;
   refreshIndex?: boolean;
@@ -252,6 +256,7 @@ export interface FileStore {
   // ===== P4: 预览 / 全局搜索 =====
   /** 全局预览状态(单实例 overlay) */
   previewState: PreviewState | null;
+  sidePreviewPane: string | null;
   /** 全局搜索状态(单实例 overlay) */
   globalSearch: GlobalSearchState;
 
@@ -262,6 +267,9 @@ export interface FileStore {
   trashLoading: boolean;
   trashError: string | null;
   trashNotice: string | null;
+  trashFilter: { name: string; path: string; from: string; to: string; focus: number } | null;
+  openTrashFilter(): void;
+  filterTrash(filter: Partial<NonNullable<FileStore['trashFilter']>> | null): void;
   /** 回收站选中项(itemPath 集合) */
   trashSelectedPaths: Set<string>;
 
@@ -337,6 +345,7 @@ export interface FileStore {
   submitPathBar: () => Promise<void>;
 
   // ============ P3: 剪贴板(全局)============
+  cutResults: (paneId: string, results: GlobalSearchHit[]) => void;
   copyPaths: (paneId: string, paths: string[]) => void;
   copySelected: (paneId: string) => void;
   cutSelected: (paneId: string) => void;
@@ -384,7 +393,7 @@ export interface FileStore {
 
   // ============ P3: 回收站 ============
   loadTrash: () => Promise<void>;
-  restoreTrashItems: (itemPaths: string[]) => Promise<{ ok: boolean; error?: string; }>;
+  restoreTrashItems: (itemPaths: string[], directory?: string) => Promise<{ ok: boolean; error?: string; }>;
   permanentDeleteItems: (itemPaths: string[]) => Promise<{ ok: boolean; error?: string; }>;
   emptyTrash: () => Promise<{ ok: boolean; error?: string; }>;
   trashSelectOne: (itemPath: string) => void;

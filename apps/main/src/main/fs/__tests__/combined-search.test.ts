@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { FileOperations } from '../operations';
+import { UndoManager } from '../../undo/undo-manager';
+import { readFile, rename, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { search } from '../filesystem';
@@ -32,4 +34,32 @@ describe('combined filename search', () => {
     expect((await search({ path: root, query: '文件', maxResults: 10, minSize: 100, maxSize: 10 })).ok).toBe(false);
     expect((await search({ path: join(root, '不存在'), query: '文件', maxResults: 10 })).ok).toBe(false);
   });
+});
+
+it.each([true,false])('03 · only deletes unchanged matches with identical names across roots, trash = %s',async trash=>{
+  const one = join(root,'A'), two = join(root,'B');
+  await mkdir(one); await mkdir(two);
+  const files = [join(one,'same.txt'),join(two,'same.txt')];
+  for (const path of files) await writeFile(path,'old');
+  const found = await search({path:one,roots:[one,two],query:'same',fileType:'all',maxResults:10});
+  if (!found.ok) throw new Error(found.error.message);
+  expect(found.data.entries).toHaveLength(2);
+  const expected = found.data.entries;
+  // Replacement with the same path and size must also be protected.
+  await rename(files[1],join(two,'old'));
+  await writeFile(files[1],'new');
+  const calls:string[] = [];
+  const ops = new FileOperations(join(root,'undo'),async path=>{
+    calls.push(path);
+    await rename(path,join(root,'fixture-bin'));
+  },new UndoManager());
+  expect((await ops.delete(files,trash,expected)).items?.map(item=>item.status)).toEqual(['success','skipped']);
+  expect(calls).toEqual(trash ? [files[0]] : []);
+  await expect(readFile(files[0])).rejects.toMatchObject({code:'ENOENT'});
+  expect(await readFile(files[1],'utf8')).toBe('new');
+  const to = join(root,'out');
+  await mkdir(to);
+  const move = await ops.move({sources:[files[1]],expectedSources:expected,destination:to});
+  expect(move.ok).toBe(false);
+  expect(await readFile(files[1],'utf8')).toBe('new');
 });

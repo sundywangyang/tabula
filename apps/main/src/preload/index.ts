@@ -177,7 +177,7 @@ const api: TabulaAPI = {
     readRtf: (p) => ipcRenderer.invoke(IpcChannels.FS_READ_RTF, p),
     createFile: (p) => ipcRenderer.invoke(IpcChannels.FS_CREATE_FILE, p),
     writeFile: (p, data) => ipcRenderer.invoke(IpcChannels.FS_WRITE_FILE, p, data),
-    delete: (paths, useTrash) => ipcRenderer.invoke(IpcChannels.FS_DELETE, paths, useTrash),
+    delete: (paths, useTrash, expected) => ipcRenderer.invoke(IpcChannels.FS_DELETE, paths, useTrash, expected),
     rename: (oldPath, newPath) => ipcRenderer.invoke(IpcChannels.FS_RENAME, oldPath, newPath),
     batchRename: (items) => ipcRenderer.invoke(IpcChannels.FS_BATCH_RENAME, items),
     getPathForFile: (file) => webUtils.getPathForFile(file),
@@ -190,10 +190,16 @@ const api: TabulaAPI = {
     pickFile: (opts) => ipcRenderer.invoke(IpcChannels.FS_PICK_FILE, opts),
     showInFolder: (p) => ipcRenderer.invoke(IpcChannels.FS_SHOW_IN_FOLDER, p),
     openPath: (p) => ipcRenderer.invoke(IpcChannels.FS_OPEN_PATH, p),
+    ejectDrive: mount => ipcRenderer.invoke(IpcChannels.FS_EJECT_DRIVE, mount),
+    onDriveEjected: listener => {
+      const wrapped = (_event: IpcRendererEvent, mount: string) => listener(mount);
+      ipcRenderer.on(IpcChannels.FS_DRIVE_EJECTED, wrapped);
+      return () => ipcRenderer.removeListener(IpcChannels.FS_DRIVE_EJECTED, wrapped);
+    },
     listDrives: () => ipcRenderer.invoke(IpcChannels.FS_LIST_DRIVES),
     trashList: () => ipcRenderer.invoke(IpcChannels.FS_TRASH_LIST),
-    trashRestore: (itemPath, originalPath) =>
-      ipcRenderer.invoke(IpcChannels.FS_TRASH_RESTORE, itemPath, originalPath),
+    trashRestore: (itemPath, originalPath, directory) =>
+      ipcRenderer.invoke(IpcChannels.FS_TRASH_RESTORE, itemPath, originalPath, directory),
     trashEmpty: () => ipcRenderer.invoke(IpcChannels.FS_TRASH_EMPTY),
     previewImage: (path, original) => ipcRenderer.invoke(IpcChannels.FS_PREVIEW_IMAGE, path, original),
     cancelImage: () => ipcRenderer.invoke(IpcChannels.FS_CANCEL_IMAGE),
@@ -244,6 +250,14 @@ const api: TabulaAPI = {
     prepareDragIcon: (path: string) => ipcRenderer.send(IpcChannels.FS_PREPARE_DRAG_ICON, path),
   },
 
+  onLayoutRequest: listener => {
+    const run = async (_event: IpcRendererEvent, id:string, method:string, args:unknown[]) => {
+      try { ipcRenderer.send(IpcChannels.LAYOUT_RESPONSE, id, { value:await listener(method,args) }); }
+      catch (error) { ipcRenderer.send(IpcChannels.LAYOUT_RESPONSE, id, { error:String(error) }); }
+    };
+    ipcRenderer.on(IpcChannels.LAYOUT_REQUEST,run);
+    return () => ipcRenderer.removeListener(IpcChannels.LAYOUT_REQUEST,run);
+  },
   tabs: {
     open: (t) => ipcRenderer.invoke(IpcChannels.TABS_OPEN, t),
     close: (id) => ipcRenderer.invoke(IpcChannels.TABS_CLOSE, id),
@@ -312,6 +326,11 @@ const api: TabulaAPI = {
     getBindings: () => ipcRenderer.invoke(IpcChannels.SHORTCUTS_GET_BINDINGS),
     setBinding: (commandId, combo) =>
       ipcRenderer.invoke(IpcChannels.SHORTCUTS_SET_BINDING, commandId, combo),
+    windowsPreset: (trash, confirmed) => ipcRenderer.invoke(IpcChannels.SHORTCUTS_WINDOWS, trash, confirmed),
+    onChanged: listener => {
+      ipcRenderer.on(IpcChannels.SHORTCUTS_CHANGED, listener);
+      return () => ipcRenderer.removeListener(IpcChannels.SHORTCUTS_CHANGED, listener);
+    },
     resetAll: () => ipcRenderer.invoke(IpcChannels.SHORTCUTS_RESET_ALL),
   },
 

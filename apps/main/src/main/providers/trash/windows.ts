@@ -83,6 +83,10 @@ export class WindowsTrashProvider implements TrashProvider {
     return restoreWindowsItem(itemPath, originalPath);
   }
 
+  restoreTo(itemPath: string, originalPath: string | undefined, directory: string) {
+    return restoreWindowsItem(itemPath, originalPath, undefined, directory);
+  }
+
   async empty(): Promise<TrashEmptyResult> {
     // Only target volumes with enumerated entries, never every mapped PSDrive.
     const before = await this.list();

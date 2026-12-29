@@ -4,6 +4,7 @@ import { useLayoutStore } from '../layout-store';
 import { inRecycleBin } from './deletion';
 
 type Actions =
+  | 'openTrashFilter' | 'filterTrash'
   | 'loadTrash'
   | 'restoreTrashItems'
   | 'permanentDeleteItems'
@@ -14,6 +15,17 @@ type Actions =
   | 'trashClearSelection'
   | 'trashSelectAll'
   | 'getTrashCount';
+
+const blank = { name: '', path: '', from: '', to: '', focus: 0 };
+export function filterTrashEntries(entries: TrashEntry[], filter: FileStore['trashFilter']) {
+  if (!filter) return entries;
+  const name = filter.name.toLowerCase().trim(), path = filter.path.replaceAll('\\', '/').toLowerCase().trim();
+  const start = filter.from ? new Date(filter.from + 'T00:00:00').getTime() : -Infinity;
+  const end = filter.to ? new Date(filter.to + 'T23:59:59.999').getTime() : Infinity;
+  return entries.filter(item => item.name.toLowerCase().includes(name) &&
+    (!path || item.originalPath?.toLowerCase().replaceAll('\\', '/').includes(path)) &&
+    item.deletedTime >= start && item.deletedTime <= end);
+}
 
 // A refresh always asks Windows for a new snapshot. Reuse the sorted view and
 // scroll position only after all fields and the enumeration order match.
@@ -43,12 +55,18 @@ function snapshotState(previous: FileStore, result: Awaited<ReturnType<typeof re
   if (sameTrashSnapshot(trashItems, next)) return { trashLoading: false };
   const selected = new Set<string>();
   if (trashSelectedPaths.size) {
-    for (const item of next) if (trashSelectedPaths.has(item.itemPath)) selected.add(item.itemPath);
+    for (const item of filterTrashEntries(next, previous.trashFilter)) if (trashSelectedPaths.has(item.itemPath)) selected.add(item.itemPath);
   }
   return { trashItems: next, trashSelectedPaths: selected, trashLoading: false };
 }
 
 export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
+  openTrashFilter: () => set(state => ({ trashFilter: { ...(state.trashFilter ?? blank), focus: (state.trashFilter?.focus ?? 0) + 1 } })),
+  filterTrash: patch => set(state => {
+    const trashFilter = patch ? { ...(state.trashFilter ?? blank), ...patch } : null;
+    const keep = filterTrashEntries(state.trashItems, trashFilter).filter(item => state.trashSelectedPaths.has(item.itemPath));
+    return { trashFilter, trashSelectedPaths: new Set(keep.map(item => item.itemPath)) };
+  }),
   loadTrash: async () => {
     if (get().trashLoading) return;
     set({ trashLoading: true, trashError: null, trashNotice: null });
@@ -56,7 +74,7 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
     set(snapshotState(get(), result));
   },
 
-  restoreTrashItems: async (itemPaths) => {
+  restoreTrashItems: async (itemPaths, directory) => {
     if (!itemPaths.length) return { ok: true };
     const state = get();
     if (state.trashLoading || state.trashError) return { ok: false };
@@ -68,12 +86,13 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
       const originalPath = item?.originalPath ?? undefined;
       try {
         if (!item) throw new Error('回收站项目已变化，请刷新后重试');
-        const res = await window.tabula.fs.trashRestore(path, originalPath);
+        const res = directory ? await window.tabula.fs.trashRestore(path, originalPath, directory)
+          : await window.tabula.fs.trashRestore(path, originalPath);
         report.push(res.ok
-          ? { path, originalPath, status: 'success', restoredPath: res.data?.restoredPath ?? originalPath }
-          : { path, originalPath, status: 'failed', reason: res.error.message });
+          ? { path, originalPath, restoreDirectory: directory, status: 'success', restoredPath: res.data?.restoredPath ?? originalPath }
+          : { path, originalPath, restoreDirectory: directory, status: 'failed', reason: res.error.message });
       } catch (err) {
-        report.push({ path, originalPath, status: 'failed', reason: String(err) });
+        report.push({ path, originalPath, restoreDirectory: directory, status: 'failed', reason: String(err) });
       }
     }
     const snapshot = await readTrash();
@@ -184,7 +203,7 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
   },
 
   trashSelectAll: () => {
-    const all = get().trashItems.map((x) => x.itemPath);
+    const all = filterTrashEntries(get().trashItems, get().trashFilter).map((x) => x.itemPath);
     set({ trashSelectedPaths: new Set(all) });
   },
 

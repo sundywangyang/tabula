@@ -14,7 +14,7 @@
 import { create } from 'zustand';
 import type { AppConfig, FolderViewSettings } from '@tabula/bridge';
 import { useLayoutStore } from './layout-store';
-import type { FileStore, ViewMode, SortDir, SortField, ConflictItem } from './file/types';
+import type { FileStore, ClipboardState, ViewMode, SortDir, SortField, ConflictItem } from './file/types';
 import { emptyPaneData } from './file/pane-data';
 import { pathToBreadcrumb, joinPath, parentPath, basename, findPaneInLayout, sameFilePath } from './file/paths';
 import { displayEntries } from './file/view-selectors';
@@ -72,6 +72,8 @@ async function persistConfig<K extends keyof AppConfig>(key: K, value: AppConfig
 
 // =================== Store ===================
 
+import { moveResults } from './file/search-actions';
+
 export const useFileStore = create<FileStore>((set, get, store) => {
   let nextDirectoryRequest = 0;
   let pathBarGeneration = 0;
@@ -79,12 +81,12 @@ export const useFileStore = create<FileStore>((set, get, store) => {
   let pendingClipboardWrite: Promise<void> = Promise.resolve();
   let pendingClipboardRead: Promise<void> = Promise.resolve();
   const nativeClipboard = () => getCachedPlatform() === 'windows' && typeof window.tabula.fs.readFileClipboard === 'function';
-  const setFileClipboard = (paneId: string, mode: 'copy' | 'cut', explicit?: string[]) => {
+  const setFileClipboard = (paneId: string, mode: 'copy' | 'cut', explicit?: string[], results?: ClipboardState['results']) => {
     const data = get().panes[paneId];
     if (!(explicit?.length ?? data?.selectedPaths.size)) { get().showToast('未选中任何项', 'warn'); return; }
     const paths = explicit ?? Array.from(data.selectedPaths);
     const generation = ++clipboardGeneration;
-    set({ clipboard: { mode, paths, sourcePaneId: paneId } });
+    set({ clipboard: { mode, paths, sourcePaneId: paneId, results } });
     if (!nativeClipboard()) {
       void navigator.clipboard?.writeText(paths.join('\n')).catch(() => null);
       get().showToast(`已${mode === 'copy' ? '复制' : '剪切'} ${paths.length} 项`, 'info', 2000);
@@ -93,7 +95,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     pendingClipboardWrite = pendingClipboardWrite.then(async () => {
       const result = await window.tabula.fs.writeFileClipboard(paths, mode);
       if (!result.ok) throw new Error(result.error.message);
-      if (generation === clipboardGeneration) set({ clipboard: { ...result.data, sourcePaneId: paneId } });
+      if (generation === clipboardGeneration) set({ clipboard: { ...result.data, sourcePaneId: paneId, results } });
       get().showToast(`已${mode === 'copy' ? '复制' : '剪切'} ${paths.length} 项`, 'info', 2000);
     }).catch((error) => {
       if (generation === clipboardGeneration) set({ clipboard: null });
@@ -237,6 +239,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
 
     // P4
     previewState: null,
+    sidePreviewPane: null,
     globalSearch: {
       open: false,
       query: '',
@@ -259,6 +262,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     trashLoading: false,
     trashError: null,
     trashNotice: null,
+    trashFilter: null,
     trashSelectedPaths: new Set(),
 
     // Archive (压缩 / 解压)
@@ -768,6 +772,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     copyPaths: (paneId, paths) => setFileClipboard(paneId, 'copy', paths),
     copySelected: (paneId) => setFileClipboard(paneId, 'copy'),
 
+    cutResults: (paneId, results) => setFileClipboard(paneId, 'cut', results.map(row => row.path), results),
     cutSelected: (paneId) => setFileClipboard(paneId, 'cut'),
 
     syncFileClipboard: async () => {
@@ -779,6 +784,9 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           const result = await window.tabula.fs.readFileClipboard();
           if (generation !== clipboardGeneration) return;
           if (!result.ok) throw new Error(result.error.message);
+          const prior = get().clipboard;
+          if (prior?.results && prior.sequence === result.data.sequence && result.data.mode === 'cut' &&
+            prior.paths.length === result.data.paths.length && prior.paths.every((p,i) => sameFilePath(p, result.data.paths[i]))) return;
           set({ clipboard: result.data.paths.length ? { ...result.data, sourcePaneId: null } : null });
         } catch (error) {
           if (generation === clipboardGeneration) {
@@ -809,6 +817,15 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         return;
       }
       const mode: 'copy' | 'move' = cb.mode === 'cut' ? 'move' : 'copy';
+      if (cb.results && mode === 'move') {
+        try {
+          const { sources, skipped } = await moveResults(cb.results, destDir);
+          await completeCut(cb.paths);
+          if (sources.length) await refreshAffected(sources, destDir);
+          get().showToast(`已移动 ${sources.length} 项，跳过 ${skipped.length} 项`, skipped.length ? 'warn' : 'success');
+        } catch (error) { get().showToast(String(error), 'error'); }
+        return;
+      }
       await get().performBulk(cb.paths, destDir, mode, paneId);
     },
 

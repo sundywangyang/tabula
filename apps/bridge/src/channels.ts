@@ -46,6 +46,8 @@ export const IpcChannels = {
   FS_PICK_FILE: 'fs:pick-file',
   FS_SHOW_IN_FOLDER: 'fs:show-in-folder',
   FS_OPEN_PATH: 'fs:open-path',
+  FS_EJECT_DRIVE: 'fs:eject-drive',
+  FS_DRIVE_EJECTED: 'fs:drive-ejected',
   FS_LIST_DRIVES: 'fs:list-drives',
   FS_TRASH_LIST: 'fs:trash-list',
   FS_TRASH_RESTORE: 'fs:trash-restore',
@@ -79,6 +81,8 @@ export const IpcChannels = {
   FS_PREPARE_DRAG_ICON: 'fs:prepare-drag-icon',
 
   // 标签
+  LAYOUT_REQUEST: 'layout:request',
+  LAYOUT_RESPONSE: 'layout:response',
   TABS_OPEN: 'tabs:open',
   TABS_CLOSE: 'tabs:close',
   TABS_ACTIVATE: 'tabs:activate',
@@ -132,6 +136,8 @@ export const IpcChannels = {
   SHORTCUTS_GET_ALL: 'shortcuts:get-all',
   SHORTCUTS_GET_BINDINGS: 'shortcuts:get-bindings',
   SHORTCUTS_SET_BINDING: 'shortcuts:set-binding',
+  SHORTCUTS_WINDOWS: 'shortcuts:windows',
+  SHORTCUTS_CHANGED: 'shortcuts:changed',
   SHORTCUTS_RESET_ALL: 'shortcuts:reset-all',
 
   // 命令执行 (P7 v1 收口)

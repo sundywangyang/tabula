@@ -259,3 +259,8 @@
 .sidebar-popup-divider { height: 1px; flex: none; margin: 4px 6px; background: var(--border); }
 .sidebar-check { display: grid; place-items: center; width: 14px; color: var(--sidebar-accent); }
 .sidebar-popup button:is(:hover, :focus-visible) .sidebar-check { color: inherit; }
+.sidebar-item[data-reorder] { outline: 2px solid var(--sidebar-accent); outline-offset: -2px; }
+.sidebar-row-button[draggable] { cursor: grab; }
+.sidebar-removable { display: flex; align-items: center; gap: 4px; }
+.sidebar-removable > .sidebar-drive { flex: 1; }
+.sidebar-removable > .sidebar-header-btn { flex: none; }

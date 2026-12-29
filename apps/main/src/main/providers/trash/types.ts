@@ -13,6 +13,7 @@ export interface TrashProvider {
   list(): Promise<Result<TrashListResult>>;
   /** 把 itemPath 标识的回收站项目恢复到 originalPath(可选) */
   restore(itemPath: string, originalPath?: string): Promise<TrashRestoreResult>;
+  restoreTo?(itemPath: string, originalPath: string | undefined, directory: string): Promise<TrashRestoreResult>;
   /** 清空整个回收站 */
   empty(): Promise<TrashEmptyResult>;
 }

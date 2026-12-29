@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Clock3, FolderSearch, Star, X } from 'lucide-react';
-import type { AppConfig } from '@tabula/bridge';
+import { ResultActions } from './ResultActions';
+import type { AppConfig, Tab } from '@tabula/bridge';
 import { FileGlyph } from '../../components/FileGlyph';
 import { Tooltip } from '../../components/Tooltip';
 import { useFileStore } from '../../stores/file-store';
@@ -8,7 +9,7 @@ import { useLayoutStore } from '../../stores/layout-store';
 import { basename, parentPath, sameFilePath } from '../../stores/file/paths';
 import { setCachedTags, getCachedTags } from '../../stores/file/tag-cache';
 import { extOf } from '../preview/preview-formats';
-import { getResults, HOME, togglePin, useResultStats, type SavedResults } from './library';
+import { replaceResults, getResults, HOME, togglePin, useResultStats, type SavedResults } from './library';
 import './LibraryPage.css';
 
 async function openFile(path: string) {
@@ -114,7 +115,7 @@ function Home({ paneId }: { paneId: string }) {
   );
 }
 
-function Results({ page, paneId, collection }: { page: SavedResults; paneId: string; collection?: boolean }) {
+function Results({ page, paneId, collection, rerun }: { rerun?: () => void; page: SavedResults; paneId: string; collection?: boolean }) {
   const { search } = page;
   const files = useFileStore.getState();
   const ref = useRef<HTMLDivElement>(null);
@@ -124,12 +125,13 @@ function Results({ page, paneId, collection }: { page: SavedResults; paneId: str
   const [busy, setBusy] = useState(false);
   const rows = search.results.slice(search.page * search.pageSize, (search.page + 1) * search.pageSize);
   const fileType = { all: '全部类型', document: '文档', code: '代码', archive: '压缩包', image: '图片' }[search.fileType];
-  const [offset, setOffset] = useState(search.page);
+  const offset = search.page;
+  const [, setOffset] = useState(search.page);
   useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = page.top; }, [page, offset]);
   function turn(delta: number) {
     page.top = 0;
     page.search = { ...search, page: offset + delta };
-    setOffset(offset + delta);
+    setOffset(n => n + 1);
   }
   function select(next: Set<string>) { page.selected = next; setSelection(next); }
   const selected = [...selection];
@@ -158,12 +160,13 @@ function Results({ page, paneId, collection }: { page: SavedResults; paneId: str
       已选 {selected.length}
       <button disabled={!selected.length} onClick={() => void window.tabula.fs.writeClipboard(selected.join('\n')).then(() => files.showToast('已复制路径', 'success'))}>复制路径</button>
       <button disabled={!selected.length} onClick={() => files.copyPaths(paneId, selected)}>复制文件</button>
+      <ResultActions page={page} paneId={paneId} select={select} rerun={rerun}/>
       <input aria-label="批量标签" placeholder="输入标签" value={tag} maxLength={60} onChange={e => setTag(e.target.value)} />
       <button disabled={busy || !selected.length || !tag.trim()} onClick={() => void applyTag()}>批量打标签</button>
     </div>
     <div ref={ref} className="library-result-list" onScroll={e => { page.top = e.currentTarget.scrollTop; }}>
       {rows.map(row => <div className="library-row" key={row.path} title={row.path}>
-        <input type="checkbox" aria-label={'选择 ' + row.path} checked={selection.has(row.path)} onChange={e => {
+        <input className="library-result-check" type="checkbox" aria-label={'选择 ' + row.path} checked={selection.has(row.path)} onChange={e => {
           const next = new Set(selection); if (e.target.checked) next.add(row.path); else next.delete(row.path); select(next);
         }}/>
         <button className="library-file" onClick={() => row.isDirectory
@@ -214,7 +217,64 @@ function Collection({ paneId, id }: { paneId: string; id: string }) {
   </div>;
 }
 
-export function LibraryPage({ paneId, path }: { paneId: string; path: string }) {
+function SearchSession({ paneId, descriptor }: { paneId: string; descriptor: NonNullable<Tab['resultQuery']> }) {
+  const { request, queriedAt, url } = descriptor;
+  const roots = request.roots?.length ? request.roots : [request.path];
+  const [page, setPage] = useState(() => getResults(url));
+  const [status, setStatus] = useState('');
+  const [running, setRunning] = useState(false);
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  // While a saved query has no result set, clear any status left by the prior tab.
+  useEffect(() => {
+    if (!page || running) useResultStats.setState({[paneId]:{count:0,selected:0}});
+  }, [page, running, paneId]);
+  async function run() {
+    if (running) return;
+    setRunning(true);
+    setStatus('');
+    try {
+      const unavailable: string[] = [];
+      for (const path of roots) {
+        const stat = await window.tabula.fs.stat(path).catch(() => null);
+        if (!stat?.ok || !stat.data.isDirectory) unavailable.push(path);
+      }
+      if (!active.current) return;
+      if (unavailable.length) { setStatus('目录离线或不可用 · ' + unavailable.join(' · ')); return; }
+      const response = await window.tabula.fs.search({ ...request, refreshIndex: true });
+      if (!active.current) return;
+      if (!response.ok) { setStatus(response.error.message); return; }
+      const { entries, elapsedMs, coverage, truncated } = response.data;
+      const hits = entries.map(entry => ({ ...entry, driveRoot: entry.root ?? request.path }));
+      const { minSize, maxSize, modifiedAfter, modifiedBefore } = request;
+      const time = Date.now();
+      setPage(replaceResults(url, { ...useFileStore.getState().globalSearch, open: false,
+        rootPath: request.path, roots, query: request.query, indexed: request.indexed, request, queriedAt: time,
+        fileType: request.fileType ?? 'all', criteria: { minSize, maxSize, modifiedAfter, modifiedBefore },
+        allDepths: request.allDepths, entries: hits, results: hits, page: 0, elapsedMs, coverage, truncated }));
+      useLayoutStore.getState().pane.updateQuery(paneId, { ...descriptor, queriedAt: time });
+      if (coverage?.unreadable) setStatus('部分目录离线或无法读取 · ' + coverage.unreadable + ' 项');
+    } catch (error) { setStatus(String(error)); } finally { if (active.current) setRunning(false); }
+  }
+  return <div className="smart-results">
+    <div className="library-bar"><strong>上次查询 {new Date(queriedAt).toLocaleString()} · {page ? '结果快照' : '未重新查询'}</strong>
+      <button disabled={running} onClick={() => void run()}>{running ? '查询中…' : '重新搜索'}</button></div>
+    {status && <div className="library-bar" role="status">{status}</div>}
+    {page && !running ? <Results key={queriedAt} page={page} paneId={paneId} rerun={() => void run()}/> :
+      <div className="library-page library-results">
+        <strong>{request.query || '按条件搜索'} · {({all:'全部类型',document:'文档',code:'代码',archive:'压缩包',image:'图片'})[request.fileType ?? 'all']}</strong>
+        <div>{roots.join(' · ')}</div>
+        <small>{request.indexed ? '本地索引' : request.allDepths ? '所有子目录' : '深度 ' + request.maxDepth} · 最多 {request.maxResults} 项
+          {request.minSize != null && ' · 最小字节 ' + request.minSize}{request.maxSize != null && ' · 最大字节 ' + request.maxSize}
+          {request.modifiedAfter != null && ' · 修改自 ' + new Date(request.modifiedAfter).toLocaleString()}
+          {request.modifiedBefore != null && ' · 修改至 ' + new Date(request.modifiedBefore).toLocaleString()}</small>
+        <p>仅恢复搜索条件。重新搜索后显示当前结果。</p>
+      </div>}
+  </div>;
+}
+
+export function LibraryPage({ paneId, path, query }: { paneId: string; path: string; query?: Tab['resultQuery'] }) {
+  if (query?.url === path) return <SearchSession paneId={paneId} descriptor={query}/>;
   if (path.startsWith('tabula://collection/')) return <Collection paneId={paneId} id={path.slice('tabula://collection/'.length)} />;
   const page = getResults(path);
   if (path === HOME) return <Home paneId={paneId} />;

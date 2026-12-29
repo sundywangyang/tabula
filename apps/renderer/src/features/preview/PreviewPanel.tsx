@@ -62,14 +62,39 @@ function formatDate(ms: number): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
 }
 
-export function PreviewPanel() {
-  const preview = useFileStore((s) => s.previewState);
-  const closePreview = useFileStore((s) => s.closePreview);
-  const setPreviewLoading = useFileStore((s) => s.setPreviewLoading);
-  const setPreviewData = useFileStore((s) => s.setPreviewData);
-  const setPreviewError = useFileStore((s) => s.setPreviewError);
+type Side = { entry: import('@tabula/bridge').FsEntry; close: () => void };
+type State = import('../../stores/file/types').PreviewState;
+export function DockedPreview({ paneId }: { paneId: string }) {
+  const data = useFileStore(s => s.panes[paneId]);
+  const path = data?.selectedPaths.size === 1 ? [...data.selectedPaths][0] : data?.cursorPath;
+  const entry = data?.entries.find(item => item.path === path && data.selectedPaths.has(item.path));
+  const close = () => useFileStore.setState({ sidePreviewPane: null });
+  return <aside className="pane-side-preview" aria-label="预览窗格">
+    {entry && !entry.isDirectory && entry.size <= 32 * 1024 ** 2
+      ? <PreviewPanel key={JSON.stringify([entry.path, entry.mtime, entry.size])} side={{ entry, close }} />
+      : <div className="preview-placeholder">
+          <button className="ui-control-button" onClick={close}>关闭预览窗格</button>
+          {entry ? entry.name + (entry.isDirectory ? ' · 文件夹' : ' · 按空格预览大文件') : '选择文件以预览'}
+        </div>}
+  </aside>;
+}
+
+export function PreviewPanel({ side }: { side?: Side } = {}) {
+  // Docked previews never overwrite the Space overlay or register its navigation keys.
+  const overlay = useFileStore(s => s.previewState);
+  const [local, update] = useState<State | null>(() => side ? {
+    entry: side.entry, loading: true, blobUrl: null, text: null, truncated: false, totalLines: 0, error: null,
+  } : null);
+  const preview = side ? local : overlay;
+  useEffect(() => () => { if (local?.blobUrl) URL.revokeObjectURL(local.blobUrl); }, [local?.blobUrl]);
+  const actions = useFileStore.getState();
+  const closePreview = side?.close ?? actions.closePreview;
+  const patch = (fields: Partial<State>) => update(s => s && { ...s, ...fields });
+  const setPreviewLoading = side ? (loading: boolean) => patch({ loading }) : actions.setPreviewLoading;
+  const setPreviewData = side ? (data: Partial<State>) => patch({ ...data, loading: false }) : actions.setPreviewData;
+  const setPreviewError = side ? (error: string | null) => patch({ error, loading: false }) : actions.setPreviewError;
   const previewNavigate = useFileStore((s) => s.previewNavigate);
-  const showToast = useFileStore((s) => s.showToast);
+  const showToast = side ? () => undefined : actions.showToast;
   const containerRef = useRef<HTMLDivElement>(null);
 
   const entry = preview?.entry ?? null;
@@ -88,7 +113,7 @@ export function PreviewPanel() {
   // 计算当前在同目录 entry 列表里的位置(用于位置指示 + 左右按钮的可见性)
   // getFilteredSortedEntries 是按当前 sort 顺序返回(就是 FileList 里看到的顺序)
   const navInfo = useMemo(() => {
-    if (!entry) return null;
+    if (!entry || side) return null;
     const activePaneId = useLayoutStore.getState().activePaneId;
     if (!activePaneId) return null;
     const siblings = useFileStore.getState().getFilteredSortedEntries(activePaneId);
@@ -124,7 +149,7 @@ export function PreviewPanel() {
 
     const run = async () => {
       try {
-        if (ext.toLowerCase() === '.7z' || (initialKind === 'image' && typeof window.tabula.fs.previewImage === 'function')) {
+        if (['.7z','.rar'].includes(ext.toLowerCase()) || (initialKind === 'image' && typeof window.tabula.fs.previewImage === 'function')) {
           setPreviewData({ text: '' });
           return;
         }
@@ -229,8 +254,10 @@ export function PreviewPanel() {
       }
     };
 
-    void run();
+    const pending = side ? setTimeout(() => void run(), 120) : undefined;
+    if (!side) void run();
     return () => {
+      clearTimeout(pending);
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -238,7 +265,7 @@ export function PreviewPanel() {
 
   // Esc 关闭 / ←/→ 切换同目录文件
   useEffect(() => {
-    if (!preview) return;
+    if (!preview || side) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -267,16 +294,16 @@ export function PreviewPanel() {
 
   // 自动 focus
   useEffect(() => {
-    if (preview) containerRef.current?.focus();
+    if (preview && !side) containerRef.current?.focus();
   }, [preview]);
 
   if (!preview || !entry) return null;
 
   return (
     <div
-      className="ui-overlay preview-overlay"
-      role="dialog"
-      aria-modal="true"
+      className={side ? 'preview-docked' : 'ui-overlay preview-overlay'}
+      role={side ? undefined : 'dialog'}
+      aria-modal={side ? undefined : true}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closePreview();
       }}
@@ -286,7 +313,7 @@ export function PreviewPanel() {
           <button
             className="preview-close"
             onClick={closePreview}
-            title="关闭 (Esc)"
+            title={side ? '关闭预览窗格' : '关闭 (Esc)'}
             aria-label="关闭预览"
           >
             <X size={16} aria-hidden="true" />
@@ -388,7 +415,7 @@ export function PreviewPanel() {
               {kind === 'font' && preview.blobUrl && (
                 <FontView url={preview.blobUrl} name={entry.name} />
               )}
-              {kind === 'archive' && entry.ext.toLowerCase() === '.7z' && <SevenView key={entry.path} path={entry.path} />}
+              {kind === 'archive' && ['.7z','.rar'].includes(entry.ext.toLowerCase()) && <SevenView key={entry.path} path={entry.path} />}
               {kind === 'archive' && preview.blobUrl && (
                 <ArchiveView url={preview.blobUrl} name={entry.name} ext={entry.ext} />
               )}

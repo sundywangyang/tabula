@@ -42,7 +42,28 @@ export interface PanelDescriptor {
 
 // ==================== ExtensionContext ====================
 
+export interface LayoutTab { id:string; type:string; title:string; path?:string }
+export type Layout =
+  | {type:'pane';id:string;tabs:LayoutTab[];activeTabId:string|null}
+  | {type:'split';dir:'horizontal'|'vertical';sizes:number[];children:Layout[]};
+
 export interface ExtensionContext {
+  /** Requires permissions ["layout"] and approval for this session. */
+  tabs: {
+    open(path:string): Promise<LayoutTab>;
+    list(): Promise<LayoutTab[]>;
+    close(id:string): Promise<void>;
+    activate(id:string): Promise<void>;
+    move(id:string,targetPane:string,index:number): Promise<void>;
+  };
+  panes: {
+    getLayout(): Promise<Layout>;
+    split(id:string,dir:'horizontal'|'vertical'): Promise<Layout>;
+    merge(id:string): Promise<Layout>;
+    focus(id:string): Promise<void>;
+    /** Unsupported. Rejects instead of discarding a live layout. */
+    setLayout(layout:Layout): Promise<never>;
+  };
   /** 生命周期结束时自动 dispose 的资源 */
   subscriptions: Disposable[];
 

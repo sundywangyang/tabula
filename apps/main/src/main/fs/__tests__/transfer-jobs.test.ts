@@ -4,6 +4,9 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FileOperations } from '../operations';
+import { TransferJournal } from '../transfer-journal';
+import { transferSnapshot } from '../transfer-guard';
+import { randomUUID } from 'node:crypto';
 import { TransferJobs } from '../transfer-jobs';
 import { UndoManager } from '../../undo/undo-manager';
 import type { FileTransferJob } from '@tabula/bridge';
@@ -108,5 +111,95 @@ describe('file transfer jobs', () => {
       await history.redo();
       expect(await readFile(join(other, '中文目录', '资料.txt'), 'utf8')).toBe('cross-volume');
     } finally { await rm(other, { recursive: true, force: true }); }
+  });
+});
+
+describe('persistent recovery', () => {
+  function reopen(publish: (job: FileTransferJob) => void = () => {}) {
+    const ops = new FileOperations(join(dir,'backups'),async()=>{},new UndoManager());
+    return new TransferJobs(ops,publish,undefined,join(dir,'queue'));
+  }
+  it.each(['copy','move'] as const)('checks and resumes %s without repeating a committed source', async mode => {
+    const sources = [join(source,'a'),join(source,'b')];
+    for (const path of sources) await writeFile(path,path);
+    let paused!: () => void;
+    const ready = new Promise<void>(resolve=>{paused=resolve;});
+    const jobs = reopen(info=>{
+      if (info.status === 'running' && info.completedItems===1) jobs.control(info.id,'pause');
+      if (info.status === 'paused') paused();
+    });
+    const job = jobs.start(mode,{sources,destination});
+    await ready;
+    const recovered = reopen();
+    expect(recovered.list()[0]).toMatchObject({id:job.id,status:'interrupted',completedItems:1});
+    expect(recovered.retry(job.id)).toBeNull();
+    expect(await recovered.verify(job.id)).toBe(true);
+    const resumed = recovered.retry(job.id);
+    expect(resumed).toBeTruthy();
+    await recovered.waitForIdle();
+    expect(recovered.list().find(j=>j.id===resumed)).toMatchObject({totalItems:1,status:'completed',source:sources[1]});
+    expect(await readdir(destination)).toEqual(['a','b']);
+    expect(reopen().list()).toHaveLength(0);
+    jobs.cancel(job.id); await job.result;
+  });
+  it('preserves changed targets before and after checking, cancels without writing', async () => {
+    const path = join(source,'a');
+    const target = join(destination,'a');
+    await writeFile(path,'first');
+    const jobs = reopen();
+    const job = jobs.start('copy',{sources:[path],destination,overwrite:true});
+    jobs.cancelAll(true);
+    await job.result;
+    const next = reopen();
+    expect(await next.verify(job.id)).toBe(true);
+    await writeFile(target,'external');
+    const id = next.retry(job.id);
+    await next.waitForIdle();
+    expect(next.list().find(j=>j.id===id)).toMatchObject({status:'failed'});
+    const again = reopen();
+    expect(await again.verify(id!)).toBe(false);
+    expect(again.retry(id!)).toBeNull();
+    expect(again.cancel(id!)).toBe(true);
+    expect(reopen().list()).toEqual([]);
+    expect(await readFile(target,'utf8')).toBe('external');
+  });
+  it('only removes a private interrupted stage matching an intact source',async()=>{
+    const path = join(source,'input');
+    const request = {sources:[path],destination};
+    await writeFile(path,'content');
+    const jobs = reopen();
+    const job = jobs.start('copy',request);
+    jobs.cancelAll(true);
+    await job.result;
+    const journal = new TransferJournal(join(dir,'queue'));
+    const [record] = journal.load();
+    record.versions = [];
+    await transferSnapshot(request,new AbortController().signal,[],true,record.versions);
+    journal.save(record);
+    const stage = join(destination,'.tabula-transfer-'+randomUUID());
+    journal.stage(record,path,stage,join(dir,'backup'));
+    await writeFile(stage,'foreign');
+    const recovered = reopen();
+    expect(await recovered.verify(job.id)).toBe(false);
+    expect(await readFile(stage,'utf8')).toBe('foreign');
+    await writeFile(stage,'cont');
+    expect(await recovered.verify(job.id)).toBe(true);
+    expect(await readdir(destination)).toEqual([]);
+    expect(await readFile(path,'utf8')).toBe('content');
+    expect(recovered.cancel(job.id)).toBe(true);
+    expect(reopen().list()).toEqual([]);
+  });
+
+  it('keeps a failed task through restart and retries after source becomes available',async()=>{
+    const path = join(source,'later');
+    const failed = reopen().start('copy',{sources:[path],destination});
+    expect((await failed.result).ok).toBe(false);
+    const later = reopen();
+    expect(await later.verify(failed.id)).toBe(false);
+    await writeFile(path,'available');
+    expect(await later.verify(failed.id)).toBe(true);
+    expect(later.retry(failed.id)).toBeTruthy();
+    await later.waitForIdle();
+    expect(await readFile(join(destination,'later'),'utf8')).toBe('available');
   });
 });

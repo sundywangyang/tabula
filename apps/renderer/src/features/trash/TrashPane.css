@@ -237,3 +237,8 @@
   .trash-toolbar-actions { gap: 2px; }
   .trash-empty-btn { padding-inline: 6px; }
 }
+.trash-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; font-size: 12px; color: var(--fg-secondary); background: var(--bg-elevated); border-bottom: 1px solid var(--border); }
+.trash-filter input { font: inherit; padding: 5px 8px; border: 1px solid var(--border); background: var(--bg-base); color: var(--fg-primary); border-radius: 7px; }
+.trash-filter > input { flex: 1 1 105px; min-width: 90px; }
+.trash-filter input:focus { outline: 2px solid var(--accent); }
+.trash-refresh-btn[aria-pressed=true] { color: var(--accent); }

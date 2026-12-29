@@ -18,6 +18,7 @@ import { PathBar } from './components/PathBar';
 import { StatusBar } from './components/StatusBar';
 import { ToastHost } from './components/Toast';
 import { useResultStats } from './features/library/library';
+import { layoutAction } from './layout-automation';
 import { listenExternal } from './external-open';
 import { AcrossPanes } from './components/AcrossPanes';
 import { DeletionReport } from './components/DeletionReport';
@@ -186,6 +187,7 @@ export function App() {
   const themeSetEffective = useThemeStore((s) => s.setEffective);
 
   // P7 v1: 快捷键(从主进程拉命令 + 绑定)
+  useEffect(() => window.tabula.shortcuts.onChanged?.(() => { void useKeymapStore.getState().refresh(); }), []);
   const hydrateKeymap = useKeymapStore((s) => s.hydrate);
 
   // layout-store
@@ -194,6 +196,7 @@ export function App() {
   const [readyForPaths, setReadyForPaths] = useState(false);
   useEffect(() => { if (readyForPaths) return listenExternal(); }, [readyForPaths]);
   const hydrated = useLayoutStore((s) => s.hydrated);
+  useEffect(() => window.tabula.onLayoutRequest?.(layoutAction), []);
   const hydrateLayout = useLayoutStore((s) => s.hydrateFromConfig);
 
   // 视图设置(从 file-store 全局取,用于 StatusBar)

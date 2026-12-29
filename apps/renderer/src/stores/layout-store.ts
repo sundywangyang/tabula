@@ -76,6 +76,7 @@ interface LayoutStore {
 
   // Tab / Pane 操作(对外 namespace)
   pane: {
+    updateQuery(paneId: string, query: NonNullable<Tab['resultQuery']>): void;
     openTab(paneId: string, tab: Tab): void;
     closeTab(paneId: string, tabId: string): void;
     reopenClosedTab(): void;
@@ -89,6 +90,7 @@ interface LayoutStore {
     goBack(paneId: string): void;
     goForward(paneId: string): void;
     navigate(paneId: string, path: string): Promise<number | null>; // 返回生效的目录请求序号
+    releaseDrive(mount: string): void;
     replaceTabPath(paneId: string, tabId: string, path: string): void;
     /**
      * 克隆 tab: 拷贝 source tab 全部字段, 生成新 id, 插入到 source tab 紧邻的下一个位置,
@@ -403,6 +405,11 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
     },
 
     pane: {
+      updateQuery: (paneId, query) => {
+        setState({rootLayout: mapPane(get().rootLayout, paneId, pane => ({
+          ...pane, tabs: pane.tabs.map(tab => tab.resultQuery?.url === query.url ? { ...tab, resultQuery: query } : tab),
+        }))});
+      },
       openTab: (paneId, tab) => {
         const newRoot = mapPane(get().rootLayout, paneId, (p) => {
           // 同 pane 同 path 不重复加
@@ -747,6 +754,20 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
         });
         setState({ rootLayout: newRoot });
         return useFileStore.getState().loadDir(paneId, path);
+      },
+
+      releaseDrive: mount => {
+        const onDrive = (p?: string) => !!p && p.replaceAll('/', '\\').toLowerCase().startsWith(mount.replaceAll('/', '\\').toLowerCase());
+        const visit = (node: LayoutNode): LayoutNode => node.type === 'split'
+          ? { ...node, children: node.children.map(visit) }
+          : { ...node, tabs: node.tabs.map(tab => {
+              if (onDrive(tab.path)) return { ...tab, path: 'tabula://home', title: '首页', history: ['tabula://home'], historyIndex: 0 };
+              const history = tab.history.filter(p => !onDrive(p));
+              return history.length === tab.history.length ? tab : { ...tab, history,
+                historyIndex: tab.history.slice(0, tab.historyIndex).filter(p => !onDrive(p)).length };
+            }) };
+        setState({ rootLayout: visit(get().rootLayout),
+          closedTabs: get().closedTabs.filter(({ tab }) => !onDrive(tab.path)) });
       },
 
       replaceTabPath: (paneId, tabId, path) => {

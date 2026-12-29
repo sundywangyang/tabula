@@ -222,7 +222,7 @@ export function Toolbar({ paneId, home }: { paneId: string; home?: { openFolder:
       <div className="toolbar-navigation toolbar-group">
         {([{ direction: 'back', label: '后退', icon: <ChevronLeft size={21} />, enabled: canGoBack, action: goBack },
           { direction: 'forward', label: '前进', icon: <ChevronRight size={21} />, enabled: canGoForward, action: goForward }] as const).map(({ direction, label, icon, enabled, action }) => (
-          <Tooltip key={direction} label={`${label}（右键查看历史）`} shortcut="无快捷键">
+          <Tooltip key={direction} label={`${label}（右键查看历史）`} shortcut={shortcut('navigation.' + direction)}>
             <button className="toolbar-btn" aria-label={label} disabled={!enabled} onClick={action} onContextMenu={(event) => { event.preventDefault(); if (enabled) toggleMenu(direction, event.currentTarget); }}>{icon}</button>
           </Tooltip>
         ))}

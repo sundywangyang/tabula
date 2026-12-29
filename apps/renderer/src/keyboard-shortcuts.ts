@@ -39,7 +39,7 @@ function isShortcutModalOpen(): boolean {
 }
 
 function isTextInput(target: EventTarget | null): boolean {
-  return target instanceof Element && !target.hasAttribute('data-typeahead') && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+  return target instanceof Element && !target.hasAttribute('data-typeahead') && Boolean(target.closest('input:not(.library-result-check), textarea, select, [contenteditable="true"]'));
 }
 
 /** Native menu accelerators must respect the same editing and modal context as keydown. */
@@ -56,6 +56,7 @@ export function handleShortcutKeyDown(event: KeyboardEvent): void {
   // Portal menus own navigation and Escape; never dispatch file commands behind them.
   if (event.target instanceof Element) {
     if (event.target.closest('[role="menu"], .sidebar-popup')) return;
+    if (event.target.closest('.sidebar-row-button') && event.altKey && event.shiftKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     // Sidebar buttons handle native activation and favorite renaming locally.
     if (event.target.closest('.sidebar button, .sidebar-footer button') &&
         ['enter', 'space', 'f2', 'delete', 'backspace'].includes(normalizeKey(event.key))) return;
@@ -89,7 +90,7 @@ export function handleShortcutKeyDown(event: KeyboardEvent): void {
   if (!command) return;
   if (file.previewState && command !== 'preview.toggle') return;
   event.preventDefault(); event.stopPropagation();
-  if ((command === 'file.delete' || command === 'file.delete-permanent') &&
+  if ((command === 'file.delete' || command === 'file.trash-alternate' || command === 'file.delete-permanent') &&
       (event.repeat || document.querySelector('.trash-pane .sidebar-ctxmenu'))) return;
   runCommandById(command);
 }

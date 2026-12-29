@@ -116,3 +116,10 @@
 .across-panel button { padding:6px 16px; background:var(--bg-hover); border-radius:8px; }
 .across-panel button:last-child { background:var(--accent); color:white; }
 .across-panel button:disabled { opacity:.4; }
+.result-review { margin:auto; padding:20px; border:1px solid var(--border); background:var(--bg-overlay); color:var(--fg-primary); border-radius:14px; width:min(520px,85vw); overflow-wrap:anywhere; }
+.result-review::backdrop { background:#0006; }
+.result-review ul, .result-skips { max-height:35vh; overflow:auto; padding:10px 16px; }
+.result-review p { margin:10px 0; color:var(--fg-secondary); }
+.result-review footer { display:flex; justify-content:flex-end; gap:10px; }
+.result-review .destructive { color:#fa554e; }
+.result-skips { width:100%; max-height:120px; }

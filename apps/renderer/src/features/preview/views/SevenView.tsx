@@ -80,8 +80,8 @@ export function SevenView({ path }: { path: string }) {
   const busy = !!job || listing;
   return <div className="seven-view daily-body">
     <div className="daily-line">
-      <input type="password" placeholder="密码（如需要）" aria-label="压缩包密码" autoComplete="off" value={password} disabled={busy}
-        onChange={e=>setPassword(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter') void read(password); }}/>
+      {!path.toLowerCase().endsWith('.rar') && <input type="password" placeholder="密码（如需要）" aria-label="压缩包密码" autoComplete="off" value={password} disabled={busy}
+        onChange={e=>setPassword(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter') void read(password); }}/>}
       <button disabled={busy} onClick={()=>void read(password)}>读取目录</button>
       <button className="daily-go" disabled={busy || selection.length===0} onClick={()=>void extract()}>解压已选（{selection.length}）</button>
       {job && <button onClick={()=>void window.tabula.archive.cancelJob(job)}>取消解压</button>}

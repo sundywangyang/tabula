@@ -69,6 +69,7 @@ function parseAndValidateManifest(
     main,
     engines: { app: engines.app ?? '*' },
     activationEvents,
+    permissions: Array.isArray(pkg.permissions) && pkg.permissions.includes('layout') ? ['layout'] : [],
     contributes,
     path: dir,
     enabled: true,

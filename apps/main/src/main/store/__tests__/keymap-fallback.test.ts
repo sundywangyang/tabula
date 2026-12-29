@@ -63,3 +63,30 @@ describe('shortcut configuration fallback', () => {
     expect(mocks.set).toHaveBeenCalledOnce();
   });
 });
+
+it('04–06 · previews the Windows preset, keeps Ctrl+D and custom keys until explicitly confirmed',async()=>{
+  const { initKeymap, getKeymapManager } = await import('../../keymap/keymap-manager');
+  const { COMMAND_CATALOG,parseKeyCombo } = await import('../../keymap/command-catalog');
+  mocks.get.mockReturnValue({'test.action':'Ctrl+Alt+K'});
+  initKeymap([...COMMAND_CATALOG,...specs]);
+  const manager = getKeymapManager();
+  const binding = (id:string) => manager.getBindings().find(row=>row.commandId===id)?.combo;
+  const initial = binding('file.duplicate');
+  expect(initial).toEqual(parseKeyCombo('Ctrl+D'));
+  const preview = manager.windowsPreset(false);
+  expect(mocks.set).not.toHaveBeenCalled();
+  expect(()=>manager.windowsPreset(true,preview)).toThrow('重新核对');
+  manager.windowsPreset(false,preview);
+  expect(binding('file.duplicate')).toEqual(initial);
+  for (const [id,key] of Object.entries({
+    'navigation.back':'Alt+ArrowLeft','navigation.forward':'Alt+ArrowRight','navigation.parent':'Alt+ArrowUp',
+    'file.properties':'Alt+Enter','preview.side':'Alt+P','search.find':'F3','window.new':'Ctrl+N',
+    'file.new-folder':'Ctrl+Shift+N','file.redo-alternate':'Ctrl+Y','test.action':'Ctrl+Alt+K',
+  })) expect(binding(id)).toEqual(parseKeyCombo(key));
+  mocks.get.mockReturnValue(mocks.set.mock.calls[0][1]);
+  const optional = manager.windowsPreset(true);
+  expect(optional).toEqual([expect.stringMatching(/Ctrl\+D.*复制.*回收站/)]);
+  manager.windowsPreset(true,optional);
+  expect(binding('file.duplicate')).toBeNull();
+  expect(binding('file.trash-alternate')).toEqual(initial);
+});
