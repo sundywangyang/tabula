@@ -25,13 +25,40 @@ describe.skipIf(!executable)('Windows RAR extraction', () => {
     // Avoid passing a Chinese source name to tar -c on Windows hosts with a different code page.
     await fs.writeFile(archive, makeRar({ entries: [['中文.txt', 'test']] }));
     const provider = new RarArchiveProvider(executable); const dest = join(root, 'dest');
-    expect(await provider.list(archive)).toMatchObject({ok:true,data:{entries:[{path:'中文.txt'}]}});
-    expect((await run(provider, archive, dest)).phase).toBe('done');
+    const listed = await provider.list(archive);
+    expect(listed, listed.ok ? undefined : listed.error.message).toMatchObject({ok:true,data:{entries:[{path:'中文.txt'}]}});
+    const extracted = await run(provider, archive, dest);
+    expect(extracted.phase, extracted.error?.message).toBe('done');
     expect(await fs.readFile(join(dest, '中文.txt'), 'utf8')).toBe('test');
     await fs.writeFile(join(dest, '中文.txt'), 'existing');
     const conflict = await run(provider, archive, dest);
     expect(conflict.phase).toBe('error'); expect(conflict.error?.code).toBe('DESTINATION_EXISTS');
     expect(await fs.readFile(join(dest, '中文.txt'), 'utf8')).toBe('existing');
+  });
+  it('recovers Unicode entries when the system tool fails without copying unselected files or overwriting a conflict', async () => {
+    // Node rejects both tar switches. Exercise the real worker even on a Chinese Windows host.
+    const provider = new RarArchiveProvider(process.execPath);
+    const archive = join(root, 'unicode.rar');
+    await fs.writeFile(archive, makeRar({ entries: [['资料\\中文.txt', 'data'], ['other.txt', 'other']] }));
+    const dest = join(root, 'dest');
+    const selected = ['资料/中文.txt'];
+    const target = join(dest, selected[0]);
+    expect(await provider.list(archive)).toMatchObject({ ok:true, data:{ format:'rar', totalEntries:2, totalSize:9 } });
+    expect(await run(provider, archive, dest, selected)).toMatchObject({ phase:'done' });
+    expect(await fs.readFile(target, 'utf8')).toBe('data');
+    expect(await fs.readdir(dest)).toEqual(['资料']);
+    await fs.writeFile(target, 'existing');
+    expect(await run(provider, archive, dest, selected)).toMatchObject({ phase:'error', error:{ code:'DESTINATION_EXISTS' } });
+    expect(await fs.readFile(target, 'utf8')).toBe('existing');
+  }, 20_000);
+  it('rejects invalid paths in the Unicode fallback before writing anything', async () => {
+    const provider = new RarArchiveProvider(process.execPath);
+    const archive = join(root, 'invalid.rar');
+    await fs.writeFile(archive, makeRar({ entries: [['中文.txt', 'data'], ['..\\escape.txt', 'invalid']] }));
+    const dest = join(root, 'dest');
+    expect(await provider.list(archive)).toMatchObject({ ok:false });
+    expect(await run(provider, archive, dest)).toMatchObject({ phase:'error' });
+    await expect(fs.stat(dest)).rejects.toMatchObject({ code:'ENOENT' });
   });
   it('rejects traversal and wildcard entries', async () => {
     const provider = new RarArchiveProvider(executable); const archive = join(root, 'a.rar'); await fs.writeFile(archive, 'x');

@@ -1,11 +1,12 @@
 import { promisify } from 'node:util';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ArchiveError, ArchiveInfo, ArchiveProgress, CompressRequest, ExtractRequest, Result } from '@tabula/bridge';
-import type { ArchiveProvider } from './types';
+import { readSeven } from './seven';
+import type { ArchiveJobInternal as Job, ArchiveProvider } from './types';
 
 const execute = promisify(execFile);
 
@@ -33,7 +34,18 @@ const errorFor = (error: unknown): ArchiveError => {
   if (!e.code || typeof e.code === 'number') return { code: 'ARCHIVE_INVALID', message: 'RAR 损坏或格式不受支持 · ' + message };
   return { code: e.code === 'ENOENT' ? 'ARCHIVE_NOT_FOUND' : e.code === 'EEXIST' ? 'DESTINATION_EXISTS' : 'ARCHIVE_INVALID', message: e.message ?? String(error) };
 };
-type Job = ArchiveProgress & { child?: ChildProcess; cancelled?: boolean };
+
+// Windows bsdtar can fail to convert member names to the active code page.
+// Only retry Unicode RARs that the bounded worker can decode and validate.
+async function unicodeRar(archive: string, selected?: string[], job?: Job) {
+  if (!/\.rar$/i.test(archive)) return;
+  const result = await readSeven(archive, undefined, selected, job);
+  if (!result.ok) return;
+  const { entries } = result.data.info;
+  if (!entries.some(entry => /[^\x00-\x7f]/.test(entry.path)) ||
+      entries.some(entry => entry.encrypted || !validMember(entry.path))) return;
+  return result.data;
+}
 
 /** Windows includes libarchive's bsdtar, which can read RAR archives. */
 export class RarArchiveProvider implements ArchiveProvider {
@@ -42,19 +54,19 @@ export class RarArchiveProvider implements ArchiveProvider {
   constructor(private executable = process.platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : '') {}
   private emit(job: Job, patch: Partial<ArchiveProgress>) {
     Object.assign(job, patch);
-    const { child, cancelled, ...progress } = job;
+    const { terminator, cancelled, ...progress } = job;
     for (const listener of this.listeners) listener(progress);
   }
   onJobUpdate(listener: (progress: ArchiveProgress) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   async getJob(id: string): Promise<Result<ArchiveProgress, ArchiveError>> {
     const job = this.jobs.get(id);
     if (!job) return { ok: false, error: { code: 'JOB_NOT_FOUND', message: '找不到任务' } };
-    const { child, cancelled, ...progress } = job; return { ok: true, data: progress };
+    const { terminator, cancelled, ...progress } = job; return { ok: true, data: progress };
   }
   async cancelJob(id: string): Promise<Result<void, ArchiveError>> {
     const job = this.jobs.get(id);
     if (!job) return { ok: false, error: { code: 'JOB_NOT_FOUND', message: '找不到任务' } };
-    if (!['done', 'error', 'cancelled'].includes(job.phase)) { job.cancelled = true; job.child?.kill(); if (job.phase === 'pending') this.emit(job, { phase: 'cancelled' }); }
+    if (!['done', 'error', 'cancelled'].includes(job.phase)) { job.cancelled = true; job.terminator?.(); if (job.phase === 'pending') this.emit(job, { phase: 'cancelled' }); }
     return { ok: true, data: undefined };
   }
   async list(path: string): Promise<Result<ArchiveInfo, ArchiveError>> {
@@ -78,7 +90,14 @@ export class RarArchiveProvider implements ArchiveProvider {
       }
       return { ok:true, data:{format:'rar', entries, totalEntries:entries.length,
         totalCompressedSize:stat.size, totalSize:entries.reduce((sum,row)=>sum+row.size,0)} };
-    } catch (error) { return {ok:false, error:errorFor(error)}; }
+    } catch (error) {
+      const failure = errorFor(error);
+      if (failure.code === 'ARCHIVE_INVALID') {
+        const decoded = await unicodeRar(path);
+        if (decoded) return { ok:true, data:decoded.info };
+      }
+      return { ok:false, error:failure };
+    }
   }
   async compress(_request: CompressRequest): Promise<Result<{ jobId: string }, ArchiveError>> {
     return { ok: false, error: unsupported('暂不支持创建 RAR 文件') };
@@ -93,13 +112,13 @@ export class RarArchiveProvider implements ArchiveProvider {
     if (request.selectedEntries && (!request.selectedEntries.length || request.selectedEntries.some(name => !validMember(name)))) {
       return { ok: false, error: { code: 'ARCHIVE_INVALID', message: '归档条目路径无效' } };
     }
-    const job: Job = { jobId: randomUUID(), phase: 'pending', total: -1, processed: 0 };
+    const job: Job = { jobId: randomUUID(), phase: 'pending', total: -1, processed: 0, cancelled: false };
     this.jobs.set(job.jobId, job);
     setImmediate(() => void this.run(job, request));
     return { ok: true, data: { jobId: job.jobId } };
   }
   private async run(job: Job, request: ExtractRequest) {
-    let staging: string | undefined;
+    let temp: string | undefined;
     const written: { target:string; backup?:string; created:boolean }[] = [];
     const directories = new Set<string>();
     const ensure = async (dir: string) => {
@@ -113,27 +132,47 @@ export class RarArchiveProvider implements ArchiveProvider {
     const checkCancelled = () => { if (job.cancelled) throw new Error('已取消'); };
     try {
       if (job.cancelled) return;
-      staging = await fs.mkdtemp(join(tmpdir(), 'tabula-rar-'));
+      temp = await fs.mkdtemp(join(tmpdir(), 'tabula-rar-'));
+      let staging = join(temp, 'native');
+      await fs.mkdir(staging);
       checkCancelled();
       this.emit(job, { phase: 'reading' });
-      await new Promise<void>((resolveDone, reject) => {
-        const args = ['-xf', request.archive, '-C', staging!, '--no-same-owner', '--no-same-permissions', '--', ...(request.selectedEntries ?? [])];
+      const nativeError = await new Promise<Error | undefined>((resolveDone, reject) => {
+        const args = ['-xf', request.archive, '-C', staging, '--no-same-owner', '--no-same-permissions', '--', ...(request.selectedEntries ?? [])];
         const child = spawn(this.executable, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-        job.child = child; let stderr = '';
+        job.terminator = () => { child.kill(); };
+        let stderr = '';
         child.stderr?.on('data', chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
         child.once('error', reject);
-        child.once('close', code => code === 0 || job.cancelled ? resolveDone() : reject(new Error(stderr.trim() || `RAR 解压程序退出 (${code})`)));
+        child.once('close', code => resolveDone(code === 0 ? undefined : new Error(stderr.trim() || `RAR 解压程序退出 (${code})`)));
         if (job.cancelled) child.kill();
       });
-      job.child = undefined;
+      job.terminator = undefined;
       if (job.cancelled) return;
+      if (nativeError) {
+        const decoded = await unicodeRar(request.archive, request.selectedEntries ?? [], job);
+        checkCancelled();
+        if (!decoded) throw nativeError;
+        // Never mix partial native output with a successful retry.
+        staging = join(temp, 'unicode');
+        await fs.mkdir(staging);
+        for (const entry of decoded.info.entries) {
+          checkCancelled();
+          const path = join(staging, entry.path);
+          await fs.mkdir(entry.isDirectory ? path : dirname(path), { recursive:true });
+        }
+        for (const [name, data] of decoded.data ?? []) {
+          checkCancelled();
+          await fs.writeFile(join(staging, name), data, { flag:'wx' });
+        }
+      }
       const root = resolve(request.destination);
       const files: { source: string; target: string; directory: boolean }[] = [];
       const visit = async (directory: string): Promise<void> => {
         for (const item of await fs.readdir(directory, { withFileTypes: true })) {
           const source = join(directory, item.name); const stat = await fs.lstat(source);
           if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) throw new Error(`归档包含不支持的链接或特殊文件: ${item.name}`);
-          const target = resolve(root, relative(staging!, source));
+          const target = resolve(root, relative(staging, source));
           if (!target.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error('归档路径超出目标目录');
           const name = relative(root, target).split(sep).join('/');
           if (request.selectedEntries && !request.selectedEntries.some(entry =>
@@ -199,7 +238,7 @@ export class RarArchiveProvider implements ArchiveProvider {
       if (pending.length) this.emit(job,{phase:'error',error:{code:'IO_ERROR',message:'回滚未完成，请检查 ' + pending.join('、')}});
       else if (!job.cancelled) this.emit(job, { phase: 'error', error: errorFor(error) });
     } finally {
-      if (staging) await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+      if (temp) await fs.rm(temp, { recursive: true, force: true }).catch(() => {});
       if (job.cancelled && job.phase !== 'error' && job.phase !== 'cancelled') this.emit(job,{phase:'cancelled'});
       setTimeout(() => this.jobs.delete(job.jobId), 60000).unref();
     }

@@ -56,7 +56,7 @@ The screenshots show the Chinese interface. The menu names below include Chinese
 | --- | --- |
 | ZIP, TAR, TGZ (including `.tar.gz`) | Create, browse and extract with progress and cancellation |
 | 7z | Browse and extract selected entries, including password-protected archives. Both archive size and selected output are limited to 256 MiB per operation |
-| RAR | Browse and extract selected entries on Windows using the system `tar.exe`. Encrypted archives require a separate tool |
+| RAR | Browse and extract selected entries on Windows using `tar.exe`. If it fails on Unicode names, Tabula retries with the bundled 7-Zip engine. This fallback limits the archive and the selected output to 256 MiB each. Encrypted archives require a separate tool |
 
 ## System integration
 

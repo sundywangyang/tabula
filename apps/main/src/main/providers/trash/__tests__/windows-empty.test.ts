@@ -83,11 +83,12 @@ describe('01 · drive clearing and authoritative post-operation snapshot', () =>
     const fn = "function Invoke-TestOnlyClear { [CmdletBinding()] param([string]$DriveLetter,[switch]$Force) " +
       "if (!$Force -or $ErrorActionPreference -ne 'Stop') { throw 'wrong arguments' }; " +
       "if ($DriveLetter -eq 'D') { Write-Error '拒绝访问' } }; ";
+    // Windows CI can spend more than eight seconds starting a cold PowerShell process.
     const run = (drive: string) => execFileSync('powershell.exe',
       ['-NoProfile', '-NonInteractive', '-Command', fn + mock], {
-        windowsHide: true, encoding: 'utf8', timeout: 8000, env: { ...process.env, TABULA_TRASH_DRIVE: drive },
+        windowsHide: true, encoding: 'utf8', timeout: 20_000, env: { ...process.env, TABULA_TRASH_DRIVE: drive },
       }).trim();
     expect(run('C')).toBe('OK');
     expect(run('D')).toContain('ERROR 拒绝访问');
-  }, 20_000);
+  }, 45_000);
 });

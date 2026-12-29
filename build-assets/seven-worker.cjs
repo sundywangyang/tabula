@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const SevenZip = require(workerData.engine);
 const { archive, selected, password } = workerData;
+const format = /\.rar$/i.test(archive) ? 'rar' : '7z';
+const input = 'input.' + format;
 const maxBytes = 256 * 1024 * 1024;
 function fail(message, code = 'ARCHIVE_INVALID') {
   throw Object.assign(new Error(message), { code });
@@ -17,8 +19,10 @@ function safe(name) {
 }
 async function main() {
   const size = fs.statSync(archive).size;
-  if (size > maxBytes) fail('7z 文件超过 256 MiB 读取上限', 'ARCHIVE_UNSUPPORTED');
+  if (size > maxBytes) fail(format + ' 文件超过 256 MiB 读取上限', 'ARCHIVE_UNSUPPORTED');
   const bytes = fs.readFileSync(archive);
+  // RAR 5 has a distinct decoder. Restrict the worker to the requested format.
+  const decoder = format === 'rar' && bytes[6] === 1 ? 'rar5' : format;
   const key = password || randomUUID();
   async function run(args) {
     const lines = [];
@@ -27,21 +31,22 @@ async function main() {
       lines.push(line);
     };
     const instance = await SevenZip({ print, printErr: print, stdin: () => null });
-    instance.FS.writeFile('input.7z', bytes);
-    const status = instance.callMain([...args, '-t7z', '-bd', '-y', '-spd', '-p' + key, '--', 'input.7z']);
+    instance.FS.writeFile(input, bytes);
+    const status = instance.callMain([...args, '-t' + decoder, '-bd', '-y', '-spd', '-p' + key, '--', input]);
     if (status) {
       if (/password|encrypted/i.test(lines.join('\n'))) fail(password ? '密码错误或加密数据损坏' : '此压缩包需要密码', 'ARCHIVE_ENCRYPTED');
-      fail('无法读取 7z，请检查压缩包完整性');
+      fail('无法读取 ' + format + '，请检查压缩包完整性');
     }
     return { lines, vfs: instance.FS };
   }
   const { lines } = await run(['l', '-slt', '-ba']);
   const keys = new Set();
-  const entries = lines.join('\n').trim().split(/\n\n+/).filter(Boolean).map(block => {
+  // Keep the final space in empty fields such as RAR's "Volume Index = ".
+  const entries = lines.join('\n').replace(/^\n+|\n+$/g, '').split(/\n\n+/).filter(Boolean).map(block => {
     const fields = Object.create(null);
     for (const line of block.split('\n')) {
       const i = line.indexOf(' = ');
-      if (i < 1 || Object.hasOwn(fields, line.slice(0, i))) fail('7z 目录记录无效');
+      if (i < 1 || Object.hasOwn(fields, line.slice(0, i))) fail('压缩包目录记录无效');
       fields[line.slice(0, i)] = line.slice(i + 3);
     }
     const path = safe(fields.Path);
@@ -50,11 +55,11 @@ async function main() {
     keys.add(id);
     if (/(\sl|^l)[rwx-]{3}/.test(fields.Attributes) || fields['Symbolic Link'] || fields['Hard Link']) fail('暂不提取链接');
     const size = Number(fields.Size);
-    if (!Number.isSafeInteger(size) || size < 0) fail('7z 条目大小无效');
+    if (!Number.isSafeInteger(size) || size < 0) fail('压缩包条目大小无效');
     const isDirectory = /^D| d/.test(fields.Attributes) || fields.Folder === '+';
     return { path, size, compressedSize: Number(fields['Packed Size']) || 0, isDirectory, encrypted: fields.Encrypted === '+' };
   });
-  const info = { format: '7z', entries, totalSize: entries.reduce((n, e) => n + e.size, 0),
+  const info = { format, entries, totalSize: entries.reduce((n, e) => n + e.size, 0),
     totalEntries: entries.length, totalCompressedSize: size };
   if (!selected) return { info };
   const names = new Set(entries.map(e => e.path));
