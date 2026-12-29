@@ -524,7 +524,11 @@ export interface SidebarPreferences {
   expanded?: Partial<Record<SidebarGroup, boolean>>;
 }
 
+export type FolderDefaultAction = 'offer' | 'status' | 'enable' | 'restore';
+export type FolderDefaultState = 'enabled' | 'disabled' | 'unavailable';
+
 export interface AppConfig {
+  folderDefaultPromptSeen?: boolean;
   sidebarPreferences?: SidebarPreferences;
   smartCollections?: SmartCollection[];
   namedWorkspaces?: NamedWorkspace[];

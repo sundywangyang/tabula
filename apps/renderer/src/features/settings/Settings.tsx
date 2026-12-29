@@ -20,6 +20,7 @@ import { useSettingsStore, type SortField, type SortDir, type Language } from '.
 import { getCachedPlatform } from '../../platform-cache';
 import { useFileStore } from '../../stores/file-store';
 import { Shortcuts } from './Shortcuts';
+import { FolderDefault } from './FolderDefault';
 import { UpdateSettings } from '../update/UpdateNotification';
 import './Settings.css';
 
@@ -341,6 +342,7 @@ export function Settings({ onClose }: SettingsProps) {
 
             {activeTab === 'operations' && (
               <SettingsSection title="操作">
+                {getCachedPlatform() === 'windows' && <FolderDefault />}
                 {getCachedPlatform() === 'windows' && <Toggle label="在 Tabula 中打开"
                   description={message || (changing ? '正在读取资源管理器设置…' : '添加到当前用户的文件夹和目录空白处右键菜单，可在“显示更多选项”中找到。')}
                   checked={explorer} onChange={value => { if (!changing) void updateMenu(value); }} />}

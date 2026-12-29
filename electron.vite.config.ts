@@ -42,6 +42,7 @@ function buildWindowsHelpers(): Plugin {
         TabulaTrash: ['providers/trash/TrashReader.cs', 'providers/trash/TrashMetadata.cs', 'providers/trash/TrashRestore.cs'],
         TabulaClipboard: ['fs/WindowsFileClipboard.cs'],
         TabulaAttributes: ['fs/WindowsDirectoryFlags.cs'],
+        TabulaFolders: ['window/DefaultFolder.cs'],
       };
       for (const [name, sources] of Object.entries(helpers)) {
         const result = spawnSync(csc, [

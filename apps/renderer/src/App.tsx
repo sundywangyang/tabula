@@ -39,6 +39,7 @@ import { IpcChannels } from '@tabula/bridge';
 import { LayoutView } from './features/panes/PaneContainer';
 import { PerfPanel } from './features/perf/PerfPanel';
 import { UpdateNotification } from './features/update/UpdateNotification';
+import { FolderDefault } from './features/settings/FolderDefault';
 import { useFileStore } from './stores/file-store';
 import { useLayoutStore } from './stores/layout-store';
 import { useFavoritesStore } from './stores/favorites-store';
@@ -472,6 +473,7 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
 
       {/* P7: 自动更新通知(右上角) */}
       <UpdateNotification />
+      {readyForPaths && getCachedPlatform() === 'windows' && <FolderDefault startup />}
 
       <InputDialog
         open={newFolderOpen}

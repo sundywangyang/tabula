@@ -124,7 +124,7 @@ async function bootstrap() {
 
   // 注册所有 IPC
   splash.progress(80, '正在打开工作区…');
-  registerIpcHandlers({ windowManager });
+  registerIpcHandlers({ windowManager, isExternalLaunch: !!launchPath });
   for (const session of restoredSessions.slice(1)) windowManager.createMainWindow({ sessionId: session.id });
   app.on('before-quit', () => windowManager?.prepareForQuit());
 

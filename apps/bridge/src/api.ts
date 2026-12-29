@@ -21,6 +21,8 @@ import type {
   ExtractRequest,
   FileTypeFilter,
   FileTransferJob,
+  FolderDefaultAction,
+  FolderDefaultState,
   FolderViewSettings,
   FsEntry,
   FsChecksumRequest,
@@ -308,6 +310,7 @@ export interface TabulaAPI {
     onExternalReady(listener: () => void): () => void;
     takeExternal(): Promise<string[]>;
     explorerMenu(enabled?: boolean): Promise<Result<boolean>>;
+    folderDefault(action: FolderDefaultAction): Promise<Result<FolderDefaultState>>;
     open(initialPath?: string, snapshot?: WindowSessionSnapshot): Promise<string>;
     /** P2 v2: 拖出 tab 到新窗口;新窗口启动后会自动打开 initialPath */
     openWithTab(req: OpenWithTabRequest): Promise<string>;

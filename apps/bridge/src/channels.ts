@@ -103,6 +103,7 @@ export const IpcChannels = {
   WIN_EXTERNAL_READY: 'win:external-ready',
   WIN_EXTERNAL_TAKE: 'win:external-take',
   WIN_EXPLORER_MENU: 'win:explorer-menu',
+  WIN_FOLDER_DEFAULT: 'win:folder-default',
   WIN_OPEN: 'win:open',
   WIN_OPEN_WITH_TAB: 'win:open-with-tab',   // P2 v2:拖出 tab 到新窗口
   WIN_GET_BOOT_PATH: 'win:get-boot-path',   // P2 v2:新窗口启动时询问初始路径

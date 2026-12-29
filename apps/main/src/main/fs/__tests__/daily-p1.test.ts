@@ -175,7 +175,7 @@ describe('10 · Windows launch and shell integration', () => {
     expect(keys.size).toBe(0);
     await explorerMenu(exe, true, run);
     expect(hooks).toContain('${IfNot} ${isUpdated}');
-    const removals = [...hooks.matchAll(/DeleteRegKey HKCU "([^"]+)"/g)];
+    const removals = [...hooks.matchAll(/DeleteRegKey HKCU "(Software\\Classes\\Directory\\[^"]+)"/g)];
     expect(removals).toHaveLength(2);
     for (const [, key] of removals) await run(['delete', 'HKCU\\' + key, '/f']);
     expect(keys.size).toBe(0);

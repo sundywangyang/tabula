@@ -29,6 +29,7 @@ import {
 } from './handlers';
 import { ImageRequests } from '../fs/image-preview';
 import { openInbox, explorerMenu } from '../window/explorer';
+import { registerFolderDefault } from './folder-default';
 import { previewMerge } from '../fs/folder-merge';
 import * as fsService from '../fs/filesystem';
 import { FileOperations } from '../fs/operations';
@@ -426,6 +427,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   registerLayout(extensionHost, () => BrowserWindow.getFocusedWindow() ?? ctx.windowManager.getMainWindow());
 
   // =================== Windows ===================
+  registerFolderDefault(ctx);
   ipcMain.handle(IpcChannels.WIN_EXTERNAL_TAKE, e =>
     e.sender === ctx.windowManager.getMainWindow()?.webContents ? openInbox.take() : []);
   ipcMain.handle(IpcChannels.WIN_EXPLORER_MENU, (_e, enabled?: boolean) => {

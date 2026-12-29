@@ -64,6 +64,8 @@ The screenshots show the Chinese interface. The menu names below include Chinese
 
 ## System integration
 
+- **Default folder handler.** The installed Windows app asks once on the first normal launch. Choose Set as default (设为默认) to open ordinary folders in a new Tabula tab on double-click. Choose Keep current (保持现状) or press `Esc` to leave the current handler in place. Enable or restore it later under Settings → Operations → Default folder handler (设置 → 操作 → 默认文件夹打开方式).
+- This changes the default directory action for the current Windows account only. Drive roots, virtual folders, `Win+E`, file pickers and programs that launch Explorer directly keep their existing behavior. Uninstalling restores the previous value if this installation still owns the default. Updates keep your choice.
 - On Windows, enable Open in Tabula (在 Tabula 中打开) under Settings → Operations (设置 → 操作) to add a File Explorer menu item. Alt-drag to a folder inside Tabula to create a shortcut.
 - See drive capacity and eject removable drives in the sidebar. Open a terminal in the current folder from the More menu.
 - Cloud & Network (云盘与网络) lists local sync folders and accepts network paths. File Tools includes SMB / NFS connections, link management, folder icons, default app settings and file activity history. NFS requires the system client.
@@ -98,7 +100,7 @@ Run these commands from the repository root after [installing dependencies](#ins
 | `pnpm package:dir` | Generate an unpacked application under `release/` |
 | `pnpm package` | Build an installer for the host platform. Windows uses NSIS x64 |
 
-The [Windows build](electron.vite.config.ts) uses the .NET Framework compiler `csc.exe` to build helpers for the Recycle Bin, file clipboard and directory attributes. Some operations have fallbacks. Verified Recycle Bin restoration requires `TabulaTrash.exe`.
+The [Windows build](electron.vite.config.ts) uses the .NET Framework compiler `csc.exe` to build helpers for the Recycle Bin, file clipboard, directory attributes and folder associations. Some operations have fallbacks. Verified Recycle Bin restoration requires `TabulaTrash.exe`. Setting the default folder handler requires `TabulaFolders.exe`.
 
 Windows x64 is the primary development and test platform. The [packaging configuration](electron-builder.yml) also includes macOS and Linux targets. Installation, OS integration and shortcuts still need testing on those systems.
 

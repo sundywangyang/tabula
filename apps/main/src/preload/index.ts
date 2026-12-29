@@ -291,6 +291,7 @@ const api: TabulaAPI = {
     },
     takeExternal: () => ipcRenderer.invoke(IpcChannels.WIN_EXTERNAL_TAKE),
     explorerMenu: enabled => ipcRenderer.invoke(IpcChannels.WIN_EXPLORER_MENU, enabled),
+    folderDefault: action => ipcRenderer.invoke(IpcChannels.WIN_FOLDER_DEFAULT, action),
     open: (initialPath, snapshot) => ipcRenderer.invoke(IpcChannels.WIN_OPEN, initialPath, snapshot),
     openWithTab: (req) => ipcRenderer.invoke(IpcChannels.WIN_OPEN_WITH_TAB, req),
     getBootPath: () => ipcRenderer.invoke(IpcChannels.WIN_GET_BOOT_PATH),

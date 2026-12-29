@@ -12,6 +12,11 @@ import '../../../preload/index';
 const api = electron.contextBridge.exposeInMainWorld.mock.calls[0][1] as import('@tabula/bridge').TabulaAPI;
 
 describe('preload contracts', () => {
+  it('passes just the folder association action to the main process', () => {
+    void api.windows.folderDefault('restore');
+    expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(IpcChannels.WIN_FOLDER_DEFAULT, 'restore');
+  });
+
   it('keeps exclusive creation separate from explicit write', () => {
     void api.fs.createFile('note.txt');
     expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(IpcChannels.FS_CREATE_FILE, 'note.txt');
