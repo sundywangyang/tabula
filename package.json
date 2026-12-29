@@ -2,6 +2,15 @@
   "name": "tabula",
   "version": "0.1.0",
   "private": true,
+  "author": "sundywangyang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sundywangyang/tabula.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sundywangyang/tabula/issues"
+  },
   "main": "out/main/index.js",
   "description": "Tabula - Windows file manager with tabs and split panes",
   "engines": {

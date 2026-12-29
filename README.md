@@ -1,175 +1,115 @@
 # Tabula
 
-> 多标签 + 分屏窗格文件管理器，包含试验性插件宿主。
-> 当前以 Windows 本机验证为主，包含 macOS / Linux 适配代码与打包配置。
+简体中文 · [English](README.en.md) · [安装与启动](#安装与启动) · [反馈问题](https://github.com/sundywangyang/tabula/issues) · [MIT](LICENSE)
 
-![license](https://img.shields.io/badge/license-AGPL--3.0-lightgrey)
+Tabula 是一款以 Windows 为主要平台的桌面文件管理器。你可以在同一窗口并排浏览多个目录，预览文件，比较两侧差异，选好要复制的内容，再把常用布局保存为工作区。
 
-当前进度基线：`0.1.0 / d76f7c8`（2026-10-28）。42 个测试文件、370 项测试、类型检查和正式构建已重新通过；当前提交尚未完成安装包、macOS / Linux 和外部系统服务验收。完整状态及已确认缺口见[真实进度核查](docs/verification/project-progress-audit-2026-10-28.md)。
+![Tabula 深色主题。左侧按详情查看项目目录，右侧以网格浏览编辑手册。](docs/screenshots/split-view.png)
 
-产品、交互、架构、数据和后续演进见[项目设计文档](docs/design.md)。
+## 安装与启动
 
----
+**Windows x64**　先查看 [GitHub Releases](https://github.com/sundywangyang/tabula/releases)。如果版本附件中有 `Tabula-<版本号>-Setup.exe`，下载后运行安装程序，选择安装目录，再从开始菜单启动 Tabula。若提供校验文件，可用 PowerShell 的 `Get-FileHash` 核对 SHA-256。
 
-## ✨ 核心特性
+**从源码运行**　没有可用安装包时，可以从源码启动。安装 Git、Node.js 22（22.13 或更高的 22.x 版本）和 pnpm 11，然后运行下列命令。
 
-### 🗂 多标签 + 分屏窗格
-- 同一窗口内开多个**标签**
-- 标签可**水平 / 垂直分屏**成多个 pane,每个 pane 独立浏览路径
-- 标签**拖拽改 pane**布局:在 pane 之间移动 / 复制 tab
-- 单个 tab 可**关闭** / 固定 / 设为预览态
-
-### 📁 文件操作
-- 复制 / 移动 / 重命名 / 删除(支持**多选 + 批量**)
-- 跨盘移动自动降级为 copy + delete
-- **拖放**到目录 / sidebar / breadcrumb / tab 都能接收
-- 直接将文件或文件夹拖到目标目录或外部应用即可复制，保留原件，无需按 Alt
-- 粘贴遇同名时弹**冲突解决**对话框(覆盖 / 跳过 / 重命名)
-- **批量重命名**对话框(统一前缀 / 后缀 / 替换 / 编号)
-- **压缩 / 解压** ZIP、TAR、TGZ，支持任务进度和取消
-- 标签随重命名 / 移动迁移，核心文件操作支持撤销 / 重做
-- **应用内复制 / 剪切 / 粘贴**：窗口内保存文件操作状态，系统剪贴板写入路径文本；尚未接通资源管理器的原生文件剪贴板格式
-- 系统**回收站**:macOS Finder / Windows 回收站 / Linux gio
-
-### 🔍 搜索
-- **命令面板**(`Cmd/Ctrl + Shift + P`):模糊匹配内置命令；路径通过地址栏输入
-- **全局搜索**(`Cmd/Ctrl + Shift + F`):跨目录递归搜索,带文件类型过滤
-- 工具栏 **文件工具 → 全文内容搜索 / 查找重复文件**，支持扫描进度、取消和结果定位
-- **历史记录**:最近访问过的路径
-- **书签 / 收藏**:固定常用目录
-
-### 🖼 文件预览
-包含以下格式的预览入口。预览按类型设定大小上限；文档、媒体、归档等先读取整个文件，文本超过阈值时截断显示。扩展名识别不等同于所有编码都能解码，音视频播放取决于 Electron 的解码能力。
-
-| 类别 | 格式 |
-|------|------|
-| 🖼 图片 | `.jpg .png .gif .webp .svg .bmp .ico` 等 |
-| 🎬 视频 | `.mp4 .webm .mov .mkv .avi` |
-| 🎵 音频 | `.mp3 .wav .ogg .flac` |
-| 📕 PDF | `.pdf` |
-| 🔤 字体 | `.ttf .otf .woff .woff2` |
-| 📦 压缩包 | `.zip .tar .gz .tgz`（`.tar.gz` 按 TGZ 处理） |
-| 📝 Word | `.docx` |
-| 📊 Excel | `.xlsx .xlsm .xlsb` |
-| 🎞 PowerPoint | `.pptx` |
-| 📄 RTF | `.rtf` |
-| 🔡 Markdown | `.md .markdown` |
-| 💻 代码 | `.ts .tsx .js .py .go .rs .java .c .cpp ...` |
-| 📃 文本 | `.txt .log .csv .env ...` |
-
-不支持的格式给**转换提示**:`.doc` / RAW 相机格式(`.cr2 .cr3 .nef .arw .dng .rw2 .orf`) / Adobe(`.psd .ai`) / `.heic .heif` / `.ape .midi` / `.sketch` 等,提示用什么工具转成可预览的格式。
-
-无扩展名文件也能识别:`Dockerfile` / `Makefile` / `README` / `LICENSE` / dotfile 等。
-
-### 📊 多种视图模式
-- **List** — 紧凑行 + 排序
-- **Details** — 多列(名称 / 大小 / 修改时间 / 类型)
-- **Grid** — 缩略图视图
-- 类型 / 日期 / 大小分组，当前目录类型筛选，设置中调整缩略图尺寸
-
-### 🧰 文件工具
-- 文件操作历史时间线、软 / 硬链接查看与管理、自定义文件夹图标
-- Windows SMB / NFS 映射及系统默认应用设置入口
-- 逐项实现与验证范围见 [Feature Roadmap](docs/feature-roadmap.md)
-
-### 🪟 窗口管理
-- macOS / Windows / Linux 窗口 Provider 适配；本轮运行核验为 Windows
-- macOS 风格:Dock 图标 + 标题栏 traffic light 占位
-- 多窗口：各自持有运行时布局，持久化仍共用 `layoutV1`，尚未提供逐窗口独立会话恢复
-- 单实例锁:第二次启动聚焦已有窗口
-
-### 🎨 主题
-- 内置暗 / 亮主题
-- Accent 色可自定义(默认 macOS 系统蓝)
-- 半透明 + 毛玻璃效果
-- macOS 风格设计(圆角 / 阴影 / 系统字体 / lucide 图标)
-
-### ⌨️ 快捷键
-- `Cmd/Ctrl + T` 新标签 / `Cmd/Ctrl + W` 关标签 / `Cmd/Ctrl + L` 地址栏
-- `Cmd/Ctrl + C/V/X` 复制 / 粘贴 / 剪切
-- `F2` 重命名 / `Delete` 移到回收站 / `Shift+Delete` 跳过回收站永久删除（需确认，`Esc` 取消） / `F5` 刷新
-- 设置中可修改内置命令快捷键；扩展快捷键贡献尚未接入此命令目录
-
-### 🧩 插件扩展系统（部分实现）
-- 插件发现、独立 Node 子进程、启动激活、命令调用及示例统计面板已接通
-- 扩展拥有 Node 文件系统访问能力，当前没有插件权限隔离
-- `onStartup` 已接通；`onCommand:xxx` / `onFileSystem:xxx` 的自动激活尚未接通
-- 已确认禁用后重新启用不能恢复命令；命令面板 / 快捷键贡献、配置和预览器等集成仍待补齐
-
-
-### 🚀 启动体验
-- **Splash 屏**：显示启动进度，并设超时关闭；包含日志与性能采样入口，尚未建立性能基准验收
-
----
-
-## 🛠 开发
-
-### 环境
-- Node 20+
-- pnpm 9(`npm i -g pnpm`)
-
-### 常用命令
-
-```bash
-pnpm install      # 安装依赖
-pnpm dev          # 启动开发模式(带 HMR)
-pnpm build        # 构建
-pnpm package      # 打包成平台安装包
-pnpm package:dir  # 输出未打包目录(本地快速验证)
+```sh
+git clone https://github.com/sundywangyang/tabula.git
+cd tabula
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
----
+想先试用免安装版，可在仓库根目录执行 `pnpm package:dir`，然后打开 `release/win-unpacked/Tabula.exe`。移动程序时请保留整个 `win-unpacked` 目录。
 
-## 🔌 扩展开发
+## 浏览与整理
 
-当前加载器读取扩展目录中的 `package.json`，通过 `name` 识别扩展，入口使用 CommonJS。API 由 `activate(context)` 注入；包导出的同名 API 仍是占位实现。
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 同时处理多个目录 | 打开多个标签，横向或纵向拆分窗格。右键选中的文件，可复制或移动到另一栏。各栏独立导航，返回目录时恢复选择与滚动位置。 |
+| 下次接着工作 | 在侧栏「整理工具 → 工作区」保存布局、标签、历史和选择。可以切换当前窗口的工作区，也可以在新窗口打开。退出应用时会按窗口保存会话。 |
+| 找回常用文件 | 首页显示收藏和最近使用的文件。侧栏「快速访问」支持重命名、拖动排序和目录树浏览。地址栏支持历史路径、相对路径、`~`、`%TEMP%` 和 Tab 补全。 |
+| 浏览照片和素材 | 工具栏提供详情、列表、分栏、画廊和网格五种视图。分栏可逐级查看目录，画廊支持连续翻看和播放所选文件。按目录记住视图和图标尺寸。 |
+| 汇总分散的文件 | 在「整理工具 → 智能文件夹」固定标签或最近修改条件，例如近 7 天修改过的 PNG。移除智能文件夹会保留原文件。 |
+| 核对两份目录 | 在「整理工具 → 目录比较」选定方向，先比较并预演，再勾选要新增或覆盖的文件。单向复制会保留目标端独有的文件。 |
 
-```json
-{
-  "name": "my-extension",
-  "version": "0.1.0",
-  "main": "./dist/extension.js",
-  "activationEvents": ["onStartup"],
-  "contributes": {
-    "commands": [
-      { "id": "myExt.sayHello", "title": "Say Hello" }
-    ]
-  }
-}
-```
+![浅色分栏视图。选中 Markdown 文件后，右侧直接显示正文。](docs/screenshots/columns-preview.png)
 
-```ts
-// dist/extension.js（CommonJS）
-exports.activate = function (context) {
-  context.commands.registerCommand('myExt.sayHello', () => {
-    console.log('Hello from extension!');
-    return 'Hello from extension!';
-  });
-};
-exports.deactivate = function () {};
-```
+## 文件操作与恢复
 
----
+- **复制与移动**　支持 Windows 原生文件剪贴板、多选、跨盘移动和同名文件夹合并。普通拖放默认复制。需要移动时可剪切后粘贴，或对已复制的项目使用「移到这里」。
+- **批量整理**　可用所选项目新建文件夹，或按查找替换、前后缀、模板和编号批量重命名。执行前可查看新名称和冲突。
+- **文件任务**　在状态栏查看复制、移动进度，暂停、调整排队顺序或重试。应用重启后可核对中断任务并继续。已完成的项目会跳过，传到一半的文件从头传输。
+- **撤销与回收站**　复制、移动、重命名等操作支持在当前运行期间撤销和重做。Windows 回收站可按名称、原路径和日期筛选，还原到原位置或指定目录。永久删除需单独确认，无法撤销。
+- **重复文件清理**　在「更多 → 文件工具 → 查找重复文件」中选择优先保留的目录，核对每组保留项，再确认将多余副本移入回收站。
 
-## 📋 路线图
+## 搜索、预览与归档
 
-| Phase | 目标 | 状态 |
-|-------|------|------|
-| P0 | 脚手架 | 已实现，类型检查与正式构建通过 |
-| P1 | 核心浏览 | 主体已实现，Windows 本机验证 |
-| P2 | 标签 + 窗格 | 主体已实现；桥接 tabs / panes 仍为占位，持久化未按窗口隔离 |
-| P3 | 文件操作 | 核心操作及进程内撤销已接通；原生文件剪贴板与外部拖拽验收待完成 |
-| P4 | 搜索 + 预览 | 有界内容扫描、重复文件及多格式预览已实现；不含索引 / OCR / 流式大文件预览 |
-| P5 | 主题 / 快捷键 / 命令面板 | 内置流程已接通；命令面板无路径搜索，扩展贡献待接入 |
-| P6 | 扩展系统 | 部分实现；存在已复现的激活与重新启用问题，尚无权限隔离 |
-| P7 | Splash / 性能 / 错误日志 | 启动屏、日志与采样已实现；性能基准和更新发布链路未验收 |
-| P8 | 打包(macOS / Windows / Linux) | 三平台配置与旧 Windows 产物存在；当前提交重包 / 安装、签名及跨平台验收待完成 |
-| P9 | 文档站 + 社区扩展市场 | 未交付 |
+**按名称搜索**　`Ctrl+F` 筛选当前目录，`Ctrl+Shift+F` 跨目录搜索。可指定多个根目录、按需建立文件名索引，并在结果标签中定位、复制、移动或打标签。重启后可以用保留的条件重新搜索。
 
+**按内容搜索**　「更多 → 文件工具 → 全文内容搜索」可查找文本、代码、Markdown、文本型 PDF 和部分 Office 文档中的文字。扫描支持查看进度和取消，不包含 OCR。
 
+**快速预览**　选中文件按空格，可查看图片、音视频、PDF、Office 文档、RTF、字体、代码和压缩包等。大图先显示缩放预览，支持查看原尺寸和拖动。自动预览会跳过仅在线和超过 32 MiB 的文件，手动预览仍受各格式大小和解码能力限制。
 
----
+| 归档格式 | 可用操作 |
+| --- | --- |
+| ZIP、TAR、TGZ（含 `.tar.gz`） | 创建、查看内容和解压，支持进度与取消 |
+| 7z | 浏览目录、选择成员解压，支持输入密码。压缩包和单次解压数据各限 256 MiB |
+| RAR | 在 Windows 上通过系统 `tar.exe` 浏览和选择解压。加密包需使用其他解压工具 |
 
-## 📜 许可
+## 系统集成
 
-AGPL-3.0(or your commercial license — see LICENSE file).
+- 在 Windows 的「设置 → 操作」中，可将「在 Tabula 中打开」加入资源管理器右键菜单。按住 `Alt` 在 Tabula 内拖到目录可创建快捷方式。
+- 侧栏「此电脑」显示磁盘容量，可安全弹出可移动设备。工具栏「更多」可在当前目录打开终端。
+- 「整理工具 → 云盘与网络」可访问本机同步目录和共享路径。「文件工具」提供 SMB / NFS 连接、链接管理、文件夹图标、默认应用设置和文件历史时间线。NFS 需要系统客户端。
+- 支持浅色、深色及跟随系统的主题。可按使用习惯调整侧栏、缩略图尺寸、预览窗格和详细信息窗格。
+
+## 常用快捷键
+
+以下为 Windows 上的默认绑定。可在「设置 → 快捷键」逐项修改，或预览并应用 Windows / Finder 预设。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 新建、关闭、恢复最近关闭的标签 | `Ctrl+T`、`Ctrl+W`、`Ctrl+Shift+W` |
+| 横向、纵向拆分窗格 | `Ctrl+\`、`Ctrl+Shift+\` |
+| 编辑地址栏、刷新目录 | `Ctrl+L`、`F5` |
+| 命令面板、设置 | `Ctrl+Shift+P`、`Ctrl+,` |
+| 新建文件夹、重命名、在同一目录制作副本 | `Ctrl+Shift+N`、`F2`、`Ctrl+D` |
+| 复制、剪切、粘贴 | `Ctrl+C`、`Ctrl+X`、`Ctrl+V` |
+| 撤销、重做 | `Ctrl+Z`、`Ctrl+Shift+Z` |
+| 移入回收站、永久删除 | `Delete`、`Shift+Delete` |
+
+Windows 预设可用 `Alt+←`、`Alt+→`、`Alt+↑` 后退、前进或返回上级，用 `Alt+P` 切换预览窗格。只有另行勾选后，`Ctrl+D` 才会改为移入回收站。
+
+## 开发与构建
+
+按[安装与启动](#安装与启动)准备依赖后，在仓库根目录运行以下命令。版本配置见 [.nvmrc](.nvmrc) 和 [pnpm 工作区](pnpm-workspace.yaml)。
+
+| 命令 | 用途 |
+| --- | --- |
+| `pnpm typecheck` | 检查 TypeScript 类型 |
+| `pnpm test` / `pnpm test:watch` | 运行 Vitest 回归测试或监听文件变更 |
+| `pnpm build` / `pnpm start` | 将生产构建写入 `out/`，或启动已构建的应用 |
+| `pnpm package:dir` | 在 `release/` 下生成可直接运行的应用目录 |
+| `pnpm package` | 构建当前平台的安装包，Windows 目标为 x64 NSIS |
+
+[构建配置](electron.vite.config.ts)在 Windows 上调用 .NET Framework 的 `csc.exe` 编译回收站、剪贴板和目录属性辅助程序。缺少编译器时部分功能会回退，完整的回收站还原校验依赖 `TabulaTrash.exe`。
+
+主要开发和验证平台为 Windows x64。[打包配置](electron-builder.yml)也包含 macOS 和 Linux 目标，这两个平台的安装、系统集成和快捷键仍需实机验证。
+
+Windows 大目录按需批量读取文件属性，列表只渲染可见区域附近的项目。默认按 `Ctrl+Alt+P` 可查看启动耗时、帧率和内存。按 `Esc` 关闭后，面板停止采集帧率和渲染进程堆内存。
+
+## 扩展开发
+
+从[文件统计示例](extensions/sample-file-stats)开始。开发模式会扫描 `extensions/`，用户扩展放在 Electron 的 `userData/extensions/` 目录下。扩展用 `package.json` 声明名称、CommonJS 入口和 `onStartup` 激活事件，通过 `activate(context)` 获取[扩展 API](packages/ext-api/src/index.ts)。
+
+扩展在独立 Node.js 子进程中运行，可以直接访问文件系统。**仅加载可信扩展。** 使用 `context.tabs` 和 `context.panes` 还需在清单中声明 `"permissions": ["layout"]`，并获得本次运行的授权。可以读取布局、操作标签和拆分窗格，暂不支持整体覆盖布局。
+
+## 反馈与贡献
+
+可在 [GitHub Issues](https://github.com/sundywangyang/tabula/issues) 搜索已有讨论，或[报告问题和建议功能](https://github.com/sundywangyang/tabula/issues/new/choose)。请附上系统、版本和复现步骤，截图中请隐去私人路径。
+
+[贡献指南](CONTRIBUTING.md) · [产品与技术设计](docs/design.md) · [项目路线图](docs/feature-roadmap.md)
+
+## 许可
+
+Tabula 采用 [MIT 许可证](LICENSE)。第三方依赖遵循各自的许可条款。

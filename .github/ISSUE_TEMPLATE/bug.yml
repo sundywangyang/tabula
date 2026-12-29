@@ -1,0 +1,43 @@
+name: 问题反馈 / Bug report
+description: 报告错误或异常行为。 Describe a problem you can reproduce.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这是公开页面。请用示例文件复现，隐去真实文件名、账号、令牌和共享路径。
+        This issue will be public. Use sample files and redact names, accounts, tokens and network paths.
+  - type: input
+    id: version
+    attributes:
+      label: Tabula 版本或提交号 / Version or commit
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: 系统与运行方式 / OS and build
+      placeholder: "Windows 11 x64, installer or pnpm dev"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 说明操作顺序、文件类型和存储位置类型。 Include the steps, file types and storage type.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果 / Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果 / Actual behavior
+      description: 可附脱敏截图或相关错误信息。 Redacted screenshots and error messages help.
+    validations:
+      required: true

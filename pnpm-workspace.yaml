@@ -2,7 +2,13 @@ packages:
   - 'apps/*'
   - 'packages/*'
   - 'extensions/*'
+
+# Keep pnpm 11 in sync with the build allowlist in package.json.
 allowBuilds:
   electron: true
+  electron-winstaller: true
   esbuild: true
-onlyBuiltDependencies: '[electron, esbuild]'
+
+# PDF search extracts text. Electron supplies the canvas used for previews.
+ignoredOptionalDependencies:
+  - canvas

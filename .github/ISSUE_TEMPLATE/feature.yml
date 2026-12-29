@@ -1,0 +1,25 @@
+name: 功能建议 / Feature request
+description: 描述一个文件管理场景。 Suggest an improvement to a file management workflow.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 使用场景 / Workflow
+      description: 你想完成哪项任务？ What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 当前困难 / What gets in the way?
+      description: 请用示例路径说明。 Use sample paths to keep personal details private.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的操作和结果 / Proposed behavior
+      description: 可以说明希望使用的平台、菜单或快捷键。 Include the platform, menu or shortcuts if relevant.
+    validations:
+      required: true

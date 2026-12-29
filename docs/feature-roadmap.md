@@ -1,159 +1,59 @@
-# Tabula Feature Roadmap
+# Tabula 项目路线图
 
-> 基于 Windows 11 File Explorer / macOS Finder 差距分析，按用户频率 × 实现成本排序。
->
-> 更新日期：2026-10-28；代码基线：`0.1.0 / master / d76f7c8`。以[真实进度核查](verification/project-progress-audit-2026-10-28.md)校准状态；产品与技术方案见[设计文档](design.md)。
->
-> 核心本地流程已有实现与验证，插件、系统互通和发布仍有待办。原始功能清单共 28 行 / 26 个独立条目，不能据此推导项目整体完成率。下方 P0 / P1 / P2 是功能优先级，后续执行步骤另行排列。
+[README](../README.md) 提供操作入口和构建命令，[产品与技术设计](design.md) 说明数据流和实现边界。下表把可重复运行的测试放在对应功能旁，便于修改时找到回归用例。系统交互和安装还需在目标环境中单独验收。
 
-## 状态与验证基线
+## 已实现功能与回归入口
 
-| 状态 | 判定标准 |
-|---|---|
-| 已实现并验证 | 所述范围内实现已接通，有对应自动化或本机运行证据；不代表全部平台与异常场景验收 |
-| 已实现，环境待验收 | 实现及受控测试存在，真实服务器、外部应用、系统效果或目标平台仍待验证 |
-| 部分实现 | 主流程或基础设施存在，但有未接通能力、已确认缺陷或未闭环流程 |
-| 未实现 | 没有可用实现，只有类型、配置声明或占位返回也按未实现计算 |
+| 功能 | 当前范围 | 代表性测试 |
+| --- | --- | --- |
+| 目录与导航 | 首页、快速访问、目录树、历史路径、地址补全、键入定位和目录变化监听 | [地址栏](../apps/renderer/src/stores/__tests__/path-bar-completion.test.ts) · [目录监听](../apps/main/src/main/fs/__tests__/directory-watch.test.ts) |
+| 视图与选择 | 详情、列表、分栏、画廊、网格，按目录记忆偏好，支持排序、分组、筛选、框选和反选 | [视图](../apps/renderer/src/stores/__tests__/native-views.test.ts) · [选择](../apps/renderer/src/stores/__tests__/roadmap-selection.test.ts) |
+| 窗口与工作区 | 标签拖放、多窗格、逐窗口恢复、命名工作区和跨栏操作 | [窗口会话](../apps/renderer/src/stores/__tests__/window-session.test.ts) · [标签拖放](../apps/renderer/src/features/panes/__tests__/tab-drag.test.tsx) |
+| 快捷键 | 自定义命令、Windows 和 Finder 预设、冲突预览及恢复默认 | [预设切换](../apps/main/src/main/store/__tests__/keymap-fallback.test.ts) |
+| 文件操作 | 新建、移动、同名目录合并、批量改名、用所选项目新建文件夹、撤销与重做 | [文件操作](../apps/main/src/main/fs/__tests__/operations.integration.test.ts) · [撤销栈](../apps/main/src/main/undo/__tests__/undo-manager.test.ts) |
+| 传输队列 | 进度、暂停、排序、重试、中断后核对并继续 | [任务恢复](../apps/main/src/main/fs/__tests__/transfer-jobs.test.ts) |
+| 删除与回收站 | 删除确认、逐项结果、Windows 列表筛选、还原到原位置或指定目录 | [删除确认](../apps/renderer/src/stores/__tests__/delete-confirmation.test.ts) · [还原](../apps/main/src/main/providers/trash/__tests__/windows-restore.test.ts) |
+| 搜索 | 当前目录筛选、多目录文件名搜索、按需索引、保存条件、全文扫描和结果定位 | [搜索标签](../apps/renderer/src/features/search/__tests__/saved-search.test.tsx) · [内容扫描](../apps/main/src/main/services/__tests__/scanner.test.ts) |
+| 整理 | 文件标签、智能文件夹、逐项比较与单向复制、重复文件清理、云盘同步目录发现 | [整理服务](../apps/main/src/main/services/__tests__/daily-p2.test.ts) · [标签迁移](../apps/main/src/main/store/__tests__/metadata.integration.test.ts) |
+| 预览与属性 | 空格快速预览、缩略图、详情、文件夹大小、权限和校验和 | [预览](../apps/renderer/src/stores/__tests__/preview-panel.test.ts) · [目录大小](../apps/main/src/main/fs/__tests__/dir-size.test.ts) |
+| 归档 | ZIP / TAR / TGZ 创建和解压，7z 密码与成员选择，Windows RAR 浏览和选择解压 | [归档适配测试](../apps/main/src/main/providers/archive/__tests__) · [7z 测试](../apps/main/src/main/services/__tests__/daily-p2.test.ts) |
+| 系统工具 | 文件剪贴板、外部拖放、打开方式、链接、图标、网络映射和可移动设备弹出 | [剪贴板](../apps/renderer/src/stores/__tests__/native-file-clipboard.test.ts) · [系统工具](../apps/main/src/main/services/__tests__/native-tools.test.ts) |
+| 扩展 | 独立宿主、启动激活、面板、命令和经授权的标签与分屏操作 | [宿主生命周期](../apps/main/src/main/ext-host/__tests__/extension-host.test.ts) · [布局操作](../apps/renderer/src/stores/__tests__/layout-actions.test.ts) |
 
-| 检查 | `d76f7c8` 已有结果 | 证据 |
-|---|---|---|
-| 完整回归 | **42 个测试文件、370 项测试通过** | [真实进度核查](verification/project-progress-audit-2026-10-28.md)及其中的完整测试日志 |
-| 类型与构建 | TypeScript strict 检查、主进程 / preload / renderer 正式构建通过 | 同上；构建通过不等于安装包验收 |
-| 正式构建运行 | 6 项正向检查成功；另确认 2 项能力边界并复现 2 个插件缺陷 | 同上；缺陷复现不计为功能完成 |
-| 已有桌面验证 | 搜索、定位、属性、筛选、分组、批量重命名、撤销与时间线等 | [路线图实现与验证](verification/feature-roadmap-implementation-2026-10-28.md) |
+## 后续工作与验收条件
 
-本次仅同步文档，沿用上述验证记录，没有新增运行验收。以下测试名对应这 42 个测试文件；真实系统测试与受控替身的边界见进度核查和文末说明。
+### 1. 扩展激活与贡献点
 
----
+- 补齐 `onCommand` 和 `onFileSystem` 的触发入口。验证首次调用、激活失败重试、禁用、重新启用和卸载后，命令与面板的注册状态符合预期。
+- 将扩展命令、快捷键、配置、视图和预览器分别接入界面，验证注册、使用及注销。
+- 区分布局操作的授权与 Node.js 进程本身的文件访问权限。验证未声明权限、拒绝访问、禁用后使用旧令牌均会失败。整体替换布局的请求应继续明确返回不支持。
 
-## 🔴 P0 — 日常必用,缺失明显
+### 2. Windows 系统互通
 
-| 状态 | 功能 | 成本 | 实现范围 | 验证依据 |
-|------|------|------|------|------|
-| 已实现并验证 | 压缩/解压 ZIP | 中 | 列举、压缩、解压、进度、取消；修复 ZIP 内容预览 | `zip-provider.test.ts`、`roadmap-interactions.test.tsx` |
-| 已实现并验证 | Invert Selection（反选） | 低 | 右键 / Ctrl+Shift+I；基于当前过滤、分组后的显示列表 | `file-store-invert.test.ts`、`roadmap-selection.test.ts` |
-| 已实现并验证 | 属性对话框（modal） | 中 | 大小、时间、路径、权限及只读切换；焦点约束、Esc 关闭与焦点恢复 | `properties-panel.test.ts`、`roadmap-interactions.test.tsx`；已有桌面记录 |
-| 已实现并验证 | 橡皮筋选择（拖框选） | 中 | 列表 / 详情 / 网格；命中计算统一计入分组标题及缩略图尺寸 | `file-store-rect.test.ts`、`roadmap-interactions.test.tsx` |
-| 已实现并验证 | 详情视图列头点击排序 | 低 | 名称 / 大小 / 时间 / 类型排序及配置保存 | `file-store-sort.test.ts` |
-| 已实现并验证 | Quick Look 快捷键（Space） | 低 | 文件预览切换；输入和模态窗口内不触发文件快捷命令 | `g006-space-repro.test.ts`、`keyboard-shortcuts.test.ts` |
-| 已实现并验证 | Group By（分组） | 中 | 类型 / 日期 / 大小；三种视图显示分组，键盘、范围选择和框选使用一致顺序 | `file-store-group.test.ts`、`roadmap-selection.test.ts`；已有桌面记录 |
+| 场景 | 实机验收条件 |
+| --- | --- |
+| 剪贴板与外部拖放 | 在资源管理器、Tabula 和接收应用之间核对文件名、文件数及实际内容，覆盖复制、剪切、中文路径、同名冲突及取消 |
+| 回收站 | 用独立样本检查原位置与指定目录还原、重名处理、权限不足和读取失败。失败状态应有明确提示 |
+| 网络盘与云盘 | 在真实 SMB / NFS 服务器验证错误凭据、盘符冲突、断开及重连。使用同步客户端核对仅在线文件在浏览时的下载行为 |
+| 系统入口与设备 | 确认资源管理器菜单、文件夹图标刷新和默认应用设置可用。检查可移动设备忙碌、成功弹出和重新插入后的界面状态 |
 
-## 🟡 P1 — 专业用户高频,普通用户偶尔
+### 3. Windows 安装与升级
 
-| 状态 | 功能 | 成本 | 实现范围 | 验证依据 |
-|------|------|------|------|------|
-| 已实现并验证 | Tags（标记） | 中-高 | 颜色 / 自定义标签；文件及目录后代标签随重命名、移动及撤销 / 重做迁移；修复路径中的点造成的键冲突 | `tags-store.test.ts`、`metadata.integration.test.ts`；正式构建标签迁移检查 |
-| 已实现，环境待验收 | Connect to Server（SMB/NFS）/ Map Network Drive | 中 | Windows 映射、盘符选择、会话内断开；不保存密码，NFS 需系统客户端；真实服务器待验收 | `network.test.ts` 的命令替身测试；真实进度核查 |
-| 已实现并验证 | Lock File 只读 / 锁定 | 低 | 混合选择统一锁定或解锁，成功后读取实际权限刷新缓存；保留其他权限位 | `set-permissions.test.ts`、`roadmap-interactions.test.tsx`；已有桌面记录 |
-| 已实现并验证 | Make Alias / 符号链接 | 低 | 创建文件符号链接及目录联接；范围为 symlink / junction，原生 .lnk / .alias 不在此实现内 | `create-symlink.test.ts`、`native-tools.test.ts` 的真实目录联接测试 |
-| 已实现并验证 | 撤销 / 重做（操作栈） | 中 | 核心复制、移动、重命名、新建及可恢复删除；当前进程内操作栈，永久删除不可撤销 | `undo-manager.test.ts`、`operations.integration.test.ts`；正式构建撤销检查 |
-| 已实现并验证 | 批量重命名（Total Commander 风格） | 中 | 查找替换、前后缀、模板 {name}/{n}/{ext}、编号起点 / 步长 / 补零、大小写、实时预览、冲突保护及单条撤销 | `file-rules.test.ts`、`operations.integration.test.ts`；已有桌面记录 |
-| 已实现并验证 | Show in Folder 后保留选中 | 低 | 系统文件管理器定位；搜索结果可在 Tabula 内定位并保留选择 | `reveal-file.test.ts`；已有 DOCX 搜索结果定位桌面记录 |
-| 已实现并验证 | 文件校验和 SHA-256 | 低 | 流式校验、显示及复制；额外支持 SHA-1 / MD5 | `checksum.test.ts` |
-| 已实现并验证 | 计算文件夹大小改善 | 低 | 后台进度、取消、重算；先订阅后启动，读取失败显示错误，关闭窗口取消任务 | `dir-size.test.ts`、`roadmap-interactions.test.tsx` |
-| 已实现并验证 | TAR / TGZ 支持 | 低 | 独立解析与 Provider；预览、列举、压缩、解压、进度、取消、中文及空目录；.tar.gz 按 TGZ 处理 | `tar.test.ts`、`tar-provider.test.ts`；正式构建归档往返 |
-| 已实现，环境待验收 | 选中文件拖拽到外部 App（系统 D&D） | 中 | 同步原生拖拽，传入全部路径并校验来源；真实外部接收结果待验收 | `start-drag.test.ts` 的受控参数测试；真实进度核查 |
-| 已实现并验证 | 按文件类型筛选工具栏 | 中 | 当前目录支持全部 / 文件夹 / 图片 / 文档 / 代码 / 压缩包 / 音频 / 视频，并约束选择范围 | `file-rules.test.ts`、`roadmap-selection.test.ts`；已有桌面记录 |
+- 核对安装包中的辅助程序、7z 资源和扩展宿主。若随包提供内置扩展，检查安装位置与生产发现目录一致。
+- 分别从干净配置和已有配置启动，验证安装、升级、卸载、右键菜单清理以及设置、标签、收藏和布局的保留。
 
-## 🟢 P2 — 低频/可改进
+### 4. 会话与数据一致性
 
-| 状态 | 功能 | 成本 | 实现范围 | 验证依据 |
-|------|------|------|------|------|
-| 已实现并验证 | Undo / Redo 操作栈 | 中 | 与 P1 共用实现，不重复排期 | 同 P1 撤销 / 重做 |
-| 已实现并验证 | 智能搜索（全文内容搜索） | 高 | 文本 / 代码 / Markdown、文本型 PDF、DOCX / PPTX / ODT、XLS / XLSX / XLSM / ODS 按格式提取；片段、行号、大小写、进度、取消及定位 | `scanner.test.ts`；正式构建内容搜索与真实 DOM 交互 |
-| 已实现并验证 | Duplicate Finder（找重复文件） | 高 | 大小分桶后流式 SHA-256 校验；重复分组、占用统计、变化检查、取消和结果定位 | `scanner.test.ts`；正式构建重复文件检查 |
-| 已实现并验证 | 文件历史时间线 | 中 | 本应用文件操作及撤销 / 重做记录，按路径过滤，保留最近 5000 条；不包含系统版本备份 | `metadata.integration.test.ts`；正式构建执行 / 撤销及落盘检查 |
-| 已实现并验证 | 文件名批量重命名 | 中 | 与 P1 共用规则、预览及操作栈 | 同 P1 批量重命名 |
-| 已实现并验证 | 软链接 / 硬链接管理 | 低 | 创建、目标 / 链接数 / 文件标识查看、符号链接目标改写；硬链接限同卷文件 | `native-tools.test.ts` 的真实硬链接 / 目录联接测试 |
-| 已实现，环境待验收 | 自定义文件夹图标 | 中 | 应用内图标、持久化和重置；Windows ICO / desktop.ini 写入与还原；真实系统效果待验收 | `native-tools.test.ts`；nativeImage / attrib 为替身，Explorer 刷新未验收 |
-| 已实现并验证 | 缩略图尺寸调整 | 低 | 设置 → 文件列表，40–160 px；网格、框选同步调整并保存配置 | `roadmap-selection.test.ts` 验证尺寸保存、上限约束及网格命中布局 |
-| 已实现，环境待验收 | 文件关联管理（改默认应用） | 中 | 按扩展名打开 Windows 默认应用设置，由用户在系统页面确认；真实设置流程待验收 | `native-tools.test.ts` 的系统入口替身测试；本轮未改用户关联 |
+- 继续覆盖旧版单窗口布局迁移、多窗口不同关闭顺序、命名工作区中路径失效，以及搜索结果重新查询。
+- 明确外部程序移动、改名或替换文件后的元数据处理。验证标签、目录后代、图标、撤销与重做保持一致。
+- 在磁盘写满、设备断开和应用异常退出后检查恢复提示。目标已变化或源文件缺失时，禁止直接覆盖。
 
-## 全项目后续执行计划
+### 5. 性能、跨平台和发布
 
-以下是执行顺序，不是已完成里程碑。每项均保留当前状态、已有证据与验收条件；缺少环境时维持待验收，不能以模拟调用或配置存在替代真实结果。
+- 对比同一批大小目录的启动、静置、地址跳转、连续选择和重新聚焦。记录响应耗时、进程树 CPU 时间和峰值内存，补充长时间运行与任务取消场景。
+- 分别在 macOS、Linux 构建和安装，验证窗口恢复、快捷键、回收站、终端及拖放。macOS 另需确认 Finder 替身和文件 URL 剪贴板。
+- 在已安装的测试版本上验证签名、更新检查、下载失败处理、升级和配置保留。
 
-### 1. 插件激活、重新启用及贡献点
+## 范围限制
 
-当前整体为**部分实现**。启动激活、命令调用和示例面板可运行；[真实进度核查](verification/project-progress-audit-2026-10-28.md)已在正式构建中复现以下激活缺口，尚未修复。
-
-| 工作 | 当前状态与依据 | 验收条件 |
-|---|---|---|
-| 按需激活 | 未实现；仅声明 `onCommand` 的插件调用返回 `Command not found`；`onFileSystem` 没有触发入口 | 命令首次调用先激活所属插件；文件系统事件按约定触发；失败明确反馈且能重试 |
-| 禁用后重新启用 | 部分实现；禁用 / 启用返回成功后命令仍不可用，已复现 | 同一会话完成激活、禁用、重新启用、再次调用及卸载；命令和面板注册正确恢复 / 清理 |
-| 贡献点接入 | 部分实现；命令目录 / 快捷键、配置、视图和预览器未全部闭环 | 逐项覆盖注册、查询、实际使用和注销；未接通的贡献点继续标为未实现 |
-| 扩展信任说明 | 部分实现；独立 Node 子进程可直接读取系统文件，不具备权限隔离 | 设计与安装说明明确本地扩展信任模型和权限边界，不再宣称已经隔离系统访问 |
-
-### 2. Windows 系统互通与真实环境
-
-| 工作 | 当前状态与依据 | 验收条件 |
-|---|---|---|
-| 原生文件剪贴板 | 未实现；当前 renderer 内存保存文件状态，系统只写路径文本 | 与资源管理器双向复制 / 剪切 / 粘贴真实文件，覆盖多文件、目录、中文、同名冲突和取消；应用内粘贴不回归 |
-| 多文件外部拖拽 | 已实现，环境待验收；`start-drag.test.ts` 验证全部路径参数 | 在真实外部接收应用中核对数量、目录、中文路径及取消结果，并记录接收应用和平台 |
-| 回收站异常与恢复 | 部分实现；Windows 枚举异常目前返回成功空列表，静态核查已确认 | 无权限 / 命令失败明确报错；使用可识别临时样本验证删除、枚举和恢复，不将失败当空回收站 |
-| SMB / NFS 连接 | 已实现，环境待验收；`network.test.ts` 使用命令替身 | 在测试服务器完成连接、浏览、错误凭据、盘符冲突、断线和会话内断开；记录系统客户端条件且不保存密码 |
-| 图标与默认应用入口 | 已实现，环境待验收；系统命令 / 图像 / 设置调用为受控测试 | 临时目录中验证系统图标展示及还原；在隔离环境验证扩展名对应设置入口与系统确认流程，并恢复测试关联 |
-
-### 3. 当前 Windows 安装包、内置扩展与升级
-
-当前为**部分实现**：NSIS 配置和历史 Windows 产物存在，最新提交未重包或安装；内置扩展没有完整进入生产发现路径。依据见[真实进度核查](verification/project-progress-audit-2026-10-28.md)及[设计文档](design.md)。
-
-- 补齐内置扩展资源与生产发现位置，生成明确对应提交与版本的 Windows 包，并记录产物校验值。
-- 在干净配置与保留已有配置两种条件下完成安装、启动、内置扩展、关键文件操作、升级和卸载；核对布局、收藏、标签与设置保留。
-- 安装验收与签名 / 自动更新分别记录。未经安装测试的构建目录、旧安装包不计作当前版本验收通过。
-
-### 4. 多窗口会话、公共布局接口与元数据
-
-| 工作 | 当前状态与依据 | 验收条件 |
-|---|---|---|
-| 逐窗口会话恢复 | 未实现；各 renderer 的运行时布局独立，但共用 `layoutV1` | 两个不同布局窗口重启后各自恢复，关闭顺序不覆盖彼此；已有单窗口配置可迁移 |
-| 公共标签 / 窗格桥接 | 未实现；正式构建 `tabs.list()` 返回空数组，`panes.getLayout()` 返回 null；真实 UI 由 renderer 管理 | 确定接口保留或收敛方案；保留接口须能读取并改变真实 UI，不能继续以占位响应宣称成功；分屏与导航回归通过 |
-| 路径元数据一致性 | 部分实现；应用内迁移已有 `metadata.integration.test.ts`，外部改名不保证自动迁移 | 验证目录后代、覆盖、路径大小写、复制 / 移动及撤销 / 重做；明确外部修改后的元数据处理规则与失效提示 |
-
-### 5. 性能、跨平台与更新发布
-
-| 工作 | 当前状态与依据 | 验收条件 |
-|---|---|---|
-| 性能基准与资源预算 | 未实现；已有虚拟列表、模块懒加载和采样，但没有基准门槛 | 为目录规模、启动耗时、扫描取消延迟、峰值内存及长时间运行建立可复测数据；评估整文件读取和归档展开的资源上限 |
-| macOS / Linux | 部分实现；Provider 与构建目标存在，本轮没有目标系统运行证据 | 分别构建、安装并验证浏览、布局、文件操作、回收站、终端、拖放和平台差异；Windows 专属功能有明确提示 |
-| 更新发布链路 | 部分实现；更新 IPC 与 UI 存在，启动自动检查已注释，发布源与安装未验收 | 在受控已安装版本中验证检查、无更新、下载、失败处理、安装与更新后配置保留；签名及发布源有独立记录 |
-
-文档站、社区扩展市场当前为**未实现**，不在上述五步内承诺排期；待插件 API、信任模型和发布基础验收后单独规划。全文索引、OCR 等未纳入本轮的能力也不因现有扫描工具而标记完成。
-
-## ⛔ 当前范围外 — 平台专属/成本过高
-
-- AirDrop, BitLocker, File History, Home Group, 3D Objects(Windows专属)
-- Versions, Spotlight集成, iCloud共享, Quick Look extensions(macOS专属)
-- Cloud providers(OAuth+各SDK)
-- 加密/密码解压(短期跳过,已有ArchiveEncrypted错误码占位)
-- ZIP64(>4GB单文件)
-- GBK文件名转码(WinRAR中文ZIP兼容) — 留v2
-
----
-
-## 实现与验证记录
-
-- 2026-10-28 文档同步：依据真实进度核查重标状态，补入全项目五步待办与验收条件；没有将未修复缺陷或待环境验收项标为完成。
-- `d76f7c8` 实现记录：修复 A01–A09，补齐原路线图功能实现；[实施与验证报告](verification/feature-roadmap-implementation-2026-10-28.md)保留具体范围和已有桌面证据。
-- `d76f7c8` 全项目复核：42 个文件 / 370 项测试、strict 检查、正式构建通过；6 项正向运行检查成功，2 个插件缺陷仍未修复。详见[真实进度核查](verification/project-progress-audit-2026-10-28.md)。
-- 修复前基线 `62d917d`：[修复前核查报告](verification/feature-roadmap-audit-2026-10-28.md)保留当时 28 行的逐项结论，不作为最新状态。
-- 更早的 ZIP 验证：[G001 历史运行记录](verification/g001-runtime-check.md)保留 75 项测试与 11 项往返检查；首次 Provider 接入提交为 `83b32f9`。历史测试数不替代当前基线。
-
-## 验证范围与后续环境验收
-
-- Windows 本机验证；macOS / Linux 的本轮改动未进行桌面实测。网络映射和默认应用管理目前提供 Windows 实现，其他平台返回明确提示。
-- SMB / NFS 的系统适配、参数、失败与断开逻辑通过受控测试；没有可用测试服务器，**真实连接验收待具备服务器后进行**。
-- 多文件原生拖拽的参数传递和校验已通过测试，**尚未验证外部接收应用的实际拖入结果**。
-- 文件关联通过系统设置页面确认；本轮未更改用户默认应用。文件夹图标文件写入 / 还原通过测试，Explorer 图标缓存刷新未做完整实测。
-- 全文搜索为递归内容扫描，不建立索引、不含 OCR；单文件上限 32 MB，默认深度 64，最多扫描 100000 项 / 返回 5000 处命中，跳过符号链接并报告无法读取的项目。
-- TAR / TGZ 为内存式处理；压缩原始数据和归档输入有 1 GB 检查，不能据此保证 gzip 展开后的峰值内存；不支持归档内链接条目。归档目标冲突、取消和中断不等同于核心文件操作的可撤销事务。
-- 撤销不包括永久删除、归档、权限、标签、网络映射和图标设置；时间线不等同于 Windows File History / macOS Versions。
-
-## 架构约束
-
-- Electron 33.4.11 + Vite 5.4.21 + React 18.3.1 + TypeScript 5.9.3 strict（本次已安装版本）
-- renderer 使用 `contextIsolation: true`、`nodeIntegration: false`，通过 `window.tabula.*` 访问系统服务；当前 `sandbox: false`。Node 扩展可直接访问系统，没有权限隔离。
-- `Result<T>` discriminated union: `{ ok: true, data } | { ok: false, error }`
-- Provider模式: `providers/{drive,trash,window,shell,archive}/`
-- 核心文件操作、新增工具及标签接口用 `Result<T>` 返回业务失败，界面显示错误；历史配置 / 窗口等接口沿用现有返回契约，不将其宣称为已全面迁移。
-- 标签 / 分屏真实状态由 renderer 管理，公共 tabs / panes 桥接仍为占位；后续变更需同步[设计文档](design.md)。
+全文搜索按需提取文字，不提供常驻全文索引和 OCR。云盘入口依赖本机同步客户端。系统级文件版本、ZIP64、加密 RAR、在线扩展市场及文档站暂未纳入上述交付范围。

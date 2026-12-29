@@ -1,96 +1,63 @@
-# Dependencies
+# Dependencies and generated output
 node_modules/
 .pnpm-store/
-
-# Build outputs
 dist/
 out/
 release/
 *.tsbuildinfo
+coverage/
+.nyc_output/
 
-# Editor
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-desktop.ini
-
-# Logs
+# Caches and logs
+.cache/
+.eslintcache
+.parcel-cache/
 *.log
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
 
-# Env
+# Local environment, editors and OS
 .env
 .env.local
 .env.*.local
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
 
-# Coverage
-coverage/
-.nyc_output/
-
-# Cache
-.cache/
-.eslintcache
-.parcel-cache/
-
-# Mavis daemon private state
-.mavis/
-
-# OpenCode workspace
-.opencode/
+# Local tools and agent workspaces
 .claude/
-
-# OMC (oh-my-claudecode) tool internal state
-.omc/
-
-# Local debug artifacts (build logs, pids, smoke-test output)
-.harness/*.log
-.harness/*.err
-.harness/*.out
-.harness/*.pid
-.harness/plans/
-.harness/*.log.*
-.harness/.verifier-*.log
-
-# Mavis team internal reports (worker/verifier deliverables)
-deliverable.md
-deliverable-*.md
-*.verifier.md
-.verifier-*.log
-
-# Temp / test files (never commit these)
-test-*.txt
-test-*.mjs
-test-plugin/
-.playwright-mcp/
-electron-builder-custom.json
-electron-builder.json
-
-# CodeGraph local index (per-machine SQLite + daemon state)
 .codegraph/
-docs/SHORTCUTS.md
-docs/PLAN.md
-docs/ICON.md
-docs/icon-preview.html
-CLAUDE.md
-AGENTS.md
-# Harness private workspace (agent plans, reins, docs).
-# Catch-all rule for anything new added under .harness/ in the future.
 .harness/
-.harness/reins/tester/agent.md
-.harness/reins/extension-architect/agent.md
-.harness/reins/electron-expert/agent.md
-.harness/reins/developer/agent.md
-.harness/reins/code-reviewer/agent.md
-.harness/docs/monorepo.md
-.harness/docs/ipc-contract.md
-.harness/docs/code-standards.md
-.harness/agent.md
-.harness/plan_p6_v2.yaml
-.harness/plan_p7_v1.yaml
+.mavis/
+.omc/
+.opencode/
+.playwright-mcp/
+.verifier/
+/openspec/
+AGENTS.md
+CLAUDE.md
+
+# Local reports, screenshots and working notes
+/deliverables/
+/deliverable.md
+/deliverable-*.md
+*.verifier.md
+/docs/verification/
+/docs/SHORTCUTS.md
+/docs/PLAN.md
+/docs/ICON.md
+/docs/icon-preview.html
+
+# One-off root scripts and local packaging overrides
+/debug-scroll.cjs
+/test-*.txt
+/test-*.mjs
+/test-plugin/
+/test-user-data/
+/electron-builder-custom.json
+/electron-builder.json
