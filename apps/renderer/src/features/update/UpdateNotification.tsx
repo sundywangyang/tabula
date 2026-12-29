@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { UpdateStatus } from '@tabula/bridge';
 import { X } from 'lucide-react';
 import { appIcon } from '../../components/app-icon';
@@ -64,6 +65,25 @@ export function UpdateSettings() {
   );
 }
 
+// showModal() makes everything outside the dialog inert, regardless of z-index.
+// Tabula also closes dialogs by unmounting them without a native close event.
+function UpdateLayer({ children }: { children: ReactNode }) {
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  useLayoutEffect(() => {
+    const sync = () => setDialog(document.activeElement?.closest<HTMLDialogElement>('dialog[open]')
+      ?? document.querySelector<HTMLDialogElement>('dialog[open]'));
+    const observer = new MutationObserver(records => {
+      if ((dialog && !dialog.isConnected) || records.some(r => r.type === 'attributes')) sync();
+    });
+    observer.observe(document.body, { subtree: true, attributeFilter: ['open'], childList: !!dialog });
+    sync();
+    return () => observer.disconnect();
+  }, [dialog]);
+
+  const notification = <div className="update-notif" role="dialog" aria-label="软件更新">{children}</div>;
+  return dialog ? createPortal(notification, dialog) : notification;
+}
+
 export function UpdateNotification() {
   const status = useUpdateStatus();
   const [dismissed, setDismissed] = useState(false);
@@ -74,7 +94,7 @@ export function UpdateNotification() {
   const transfer = status.transfer;
   const progress = Math.round(status.progress ?? 0);
   return (
-    <div className="update-notif" role="dialog" aria-label="软件更新">
+    <UpdateLayer>
       <div className="update-notif-card">
         <img src={appIcon} alt="" className="update-notif-icon" width={42} height={42} />
         <div className="update-notif-body">
@@ -102,7 +122,7 @@ export function UpdateNotification() {
           <X size={14} />
         </button>
       </div>
-    </div>
+    </UpdateLayer>
   );
 }
 

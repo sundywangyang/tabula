@@ -1,8 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { UpdateStatus } from '@tabula/bridge';
 import { UpdateNotification, UpdateSettings } from '../UpdateNotification';
+
+it('keeps update actions above settings and accessible across native dialog lifetimes', async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const previous = window.tabula;
+  const download = vi.fn();
+  const status: UpdateStatus = {
+    currentVersion: '0.1.1-preview.1', channel: 'preview', supported: true, devMode: false,
+    state: 'available', available: { version: '0.1.2-preview.1' },
+  };
+  const style = document.createElement('style');
+  style.textContent = ['../UpdateNotification.css', '../../settings/Settings.css', '../../settings/FolderDefault.css']
+    .map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
+  const host = document.createElement('div');
+  const dialog = document.createElement('dialog');
+  const root = createRoot(host);
+  document.head.append(style);
+  document.body.append(host, dialog);
+  window.tabula = { update: { getStatus: async () => status, onStatus: () => () => {}, download } } as unknown as typeof window.tabula;
+  try {
+    await act(async () => root.render(<>
+      <UpdateNotification />
+      <div className="settings-overlay" />
+      <div className="folder-default-overlay" />
+    </>));
+    const layer = (selector: string) => Number(getComputedStyle(host.querySelector(selector)!).zIndex);
+    expect(layer('.update-notif')).toBeGreaterThan(layer('.settings-overlay'));
+    expect(layer('.update-notif')).toBeGreaterThan(layer('.folder-default-overlay'));
+
+    await act(async () => { dialog.open = true; });
+    expect(host.querySelector('.update-notif')).toBeNull();
+    await act(() => dialog.querySelector<HTMLButtonElement>('.update-notif-primary')!.click());
+    expect(download).toHaveBeenCalledOnce();
+    await act(async () => { dialog.remove(); });
+    expect(host.querySelector('.update-notif-primary')?.textContent).toBe('立即下载');
+  } finally {
+    await act(() => root.unmount());
+    host.remove();
+    dialog.remove();
+    style.remove();
+    window.tabula = previous;
+  }
+});
 
 it('keeps settings usable after dismissal and announces a finished background download', async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;

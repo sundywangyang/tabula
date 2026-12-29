@@ -6,7 +6,10 @@
   position: fixed;
   top: calc(var(--titlebar-h, 32px) + 8px);
   right: 16px;
-  z-index: 9999;
+  /* Keep update actions above settings, tooltips and the default-folder prompt. */
+  z-index: 10002;
+  font: 13px/1.4 var(--font-sans);
+  color: var(--fg-primary);
   pointer-events: none;
   animation: update-slide-in 220ms ease-out;
 }
@@ -93,8 +96,13 @@
   margin-top: 4px;
 }
 
-.update-notif-primary,
-.update-notif-secondary {
+/* Native dialogs style their own buttons. Keep the card's controls unchanged there. */
+.update-notif .update-notif-card button {
+  margin: 0;
+  padding: 0;
+}
+
+.update-notif .update-notif-actions button {
   font-size: 12px;
   padding: 5px 10px;
   border-radius: 5px;
@@ -102,27 +110,27 @@
   border: 1px solid transparent;
 }
 
-.update-notif-primary {
+.update-notif .update-notif-actions .update-notif-primary {
   background: var(--accent);
   color: #fff;
 }
 
-.update-notif-primary:hover {
+.update-notif .update-notif-actions .update-notif-primary:hover {
   background: var(--accent-hover);
 }
 
-.update-notif-secondary {
+.update-notif .update-notif-actions .update-notif-secondary {
   background: transparent;
   color: var(--fg-secondary);
   border-color: var(--border);
 }
 
-.update-notif-secondary:hover {
+.update-notif .update-notif-actions .update-notif-secondary:hover {
   background: var(--bg-hover);
   color: var(--fg-primary);
 }
 
-.update-notif-close {
+.update-notif .update-notif-card .update-notif-close {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -139,7 +147,7 @@
   justify-content: center;
 }
 
-.update-notif-close:hover {
+.update-notif .update-notif-card .update-notif-close:hover {
   background: var(--bg-hover);
   color: var(--fg-primary);
 }
