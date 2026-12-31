@@ -13,9 +13,26 @@ export const fileRecordSize = 54;
 // The store replaces listing arrays on changes. Keep the original bytes only
 // while that array is live. Comparing all 27 words avoids reconstructing
 // paths, extensions and file IDs on every refresh, including after a shift.
-const localSnapshots = new WeakMap<FsEntry[], { prefix: string; words: Uint16Array }>();
+interface LocalSnapshot {
+  prefix: string;
+  words: Uint16Array;
+  edited?: ReadonlySet<number>;
+}
+const localSnapshots = new WeakMap<FsEntry[], LocalSnapshot>();
 export const isLocalListing = (entries: FsEntry[]) => localSnapshots.has(entries);
 const wordsPerFile = fileRecordSize / Uint16Array.BYTES_PER_ELEMENT;
+/** Watch batches replace rows in place by index and append new names. No
+ * previous array is retained. Edited slots must go through readLocalFile,
+ * even if the next on-disk record happens to match the original bytes. */
+export function inheritLocalSnapshot(previous: FsEntry[], next: FsEntry[], edited: Iterable<number>) {
+  const snapshot = localSnapshots.get(previous);
+  if (!snapshot) return;
+  const dirty = new Set(snapshot.edited);
+  const baseLength = snapshot.words.length / wordsPerFile;
+  for (const index of edited) if (index < baseLength) dirty.add(index);
+  localSnapshots.set(next, dirty.size ? { ...snapshot, edited: dirty } : snapshot);
+}
+
 function sameRecord(a: Uint16Array, i: number, b: Uint16Array, j: number): boolean {
   const start = i * wordsPerFile;
   const other = j * wordsPerFile;
@@ -30,7 +47,8 @@ export function readLocalFile(view: DataView, offset: number, name: string, path
   const atime = view.getFloat64(offset + 30, true);
   const mtime = view.getFloat64(offset + 38, true);
   const ctime = view.getFloat64(offset + 46, true);
-  const fileId = `${view.getUint32(offset + 2, true)}:${view.getFloat64(offset + 6, true)}:${ctime}`;
+  // Keep a flat ID instead of retaining a chain of intermediate number strings per row.
+  const fileId = [view.getUint32(offset + 2, true), view.getFloat64(offset + 6, true), ctime].join(':');
   // Input is a single Windows filename, never a directory, "." or "..".
   const dot = name.lastIndexOf('.');
   const ext = dot > 0 ? name.slice(dot).toLowerCase() : '';
@@ -82,7 +100,7 @@ export function packFilePages(entries: Iterable<FsEntry>): string[] {
 
 /** A refresh still receives fresh metadata. Share unchanged rows with the current
  * pane so two consecutive listings need not retain two full sets of objects. */
-export function unpackDirectory(list: DirectoryTransfer, previous?: FsEntry[]): ListDirResult {
+export function unpackDirectory(list: DirectoryTransfer, previous?: FsEntry[], options?: { transferRecords: boolean }): ListDirResult {
   if ('entries' in list) return list;
   const entries: FsEntry[] = [];
   let unchanged = !!previous;
@@ -120,21 +138,37 @@ export function unpackDirectory(list: DirectoryTransfer, previous?: FsEntry[]): 
     const words = new Uint16Array(records);
     const snapshot = previous && localSnapshots.get(previous);
     const old = snapshot?.prefix === prefix ? snapshot.words : undefined;
+    const baseLength = old ? old.length / wordsPerFile : 0;
+    const edited = snapshot?.edited;
+    // New files are provisionally appended, but on disk can interleave with
+    // the original names. Index only this tail and keep the base cursor in sync.
+    let appended: Map<string, FsEntry> | undefined;
+    if (old && previous && previous.length > baseLength) {
+      appended = new Map();
+      for (let i = baseLength; i < previous.length; i++) appended.set(previous[i].name, previous[i]);
+    }
+    entries.length = filenames.length;
     for (let i = 0; i < filenames.length; i++) {
       const name = filenames[i];
-      if (old && previous && previous[cursor]?.name === name && sameRecord(words, i, old, cursor)) {
-        entries.push(previous[cursor++]);
+      if (old && previous && cursor < baseLength && previous[cursor].name === name &&
+          !edited?.has(cursor) && sameRecord(words, i, old, cursor)) {
+        entries[i] = previous[cursor++];
         continue;
       }
-      const prior = matchPrevious(name);
+      const extra = previous?.[cursor]?.name !== name ? appended?.get(name) : undefined;
+      if (extra) unchanged = false;
+      const prior = extra ?? matchPrevious(name);
       const entry = readLocalFile(view, i * fileRecordSize, name, prefix + name, prior);
       if (entry !== prior) unchanged = false;
-      entries.push(entry);
+      entries[i] = entry;
     }
     const files = result();
-    // Own the snapshot so mutating or transferring the IPC buffer cannot
-    // make a later refresh compare the new data to itself.
-    if (files !== previous || !old) localSnapshots.set(files, { prefix, words: words.slice() });
+    // The pane consumes a private IPC response once. Move its buffer into
+    // the snapshot. Other callers keep their buffer and get an isolated copy.
+    if (files !== previous || !old || appended || edited) {
+      const owned = options?.transferRecords ? structuredClone(words, { transfer: [records] }) : words.slice();
+      localSnapshots.set(files, { prefix, words: owned });
+    }
     return { ...metadata, entries: files };
   }
   const { prefix, pages, ...metadata } = list;

@@ -66,9 +66,12 @@ describe('directory watch subscriptions', () => {
     }
     expect(notify.mock.calls[0][1].names).toEqual(['x', 'y']);
     change('change', 'z');
-    vi.advanceTimersByTime(180);
+    vi.advanceTimersByTime(130);
     expect(notify.mock.calls[1][1].names).toEqual(['z']);
-    vi.advanceTimersByTime(140);
+    vi.advanceTimersByTime(69);
+    expect(notify).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1);
+    expect(notify).toHaveBeenCalledTimes(3);
     expect(notify.mock.calls[2][1].names).toBeUndefined();
     for (let i = 0; i < 5; i++) {
       change('rename', '../escape');

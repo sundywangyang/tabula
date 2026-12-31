@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, type Dirent } from 'node:fs';
 import { promisify } from 'node:util';
 import { join, toNamespacedPath } from 'node:path';
@@ -48,6 +49,51 @@ export function decodeDirectoryFlags(output: string) {
 }
 
 const runReader = promisify(execFile);
+const maxOutput = 32 * 1024 * 1024;
+type NameOrder = readonly { name: string }[];
+
+// For regular files the length is known from readdir: a UTF-16 byte count,
+// name and stat per row, then a zero length and the three-byte terminator.
+// Fill one buffer instead of retaining and concatenating all stdout chunks.
+async function readFileRecords(pattern: string, order: NameOrder, signal?: AbortSignal) {
+  // Allow a small burst of new names without doubling the allocation.
+  let expected = 5 + 64 * 1024;
+  for (const item of order) expected += 2 + item.name.length * 2 + fileRecordSize;
+  const reader = spawn(helper, [pattern, '--metadata'], {
+    windowsHide: true, signal, timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let size = 0;
+  let buffer: Buffer | undefined;
+  let failed = false;
+  const fail = () => { failed = true; reader.kill(); };
+  reader.stdout.on('error', fail);
+  reader.stdout.on('data', (chunk: Buffer) => {
+    if (failed) return;
+    const end = size + chunk.length;
+    if (end > maxOutput) return fail();
+    // A race or special file can change the length. The decoder still
+    // checks every name, mode and flag independently of the estimate.
+    if (!buffer || end > buffer.length) {
+      const capacity = buffer ? 2 * buffer.length : expected;
+      const next = Buffer.allocUnsafe(Math.min(maxOutput, Math.max(end, capacity)));
+      buffer?.copy(next, 0, 0, size);
+      buffer = next;
+    }
+    chunk.copy(buffer, size);
+    size = end;
+  });
+  const [code] = await once(reader, 'close');
+  if (code !== 0 || failed || !buffer) throw new Error('Incomplete file metadata');
+  return decodeListing(buffer.subarray(0, size), order);
+}
+
+function sameName(output: Buffer, start: number, bytes: number, name: string | undefined) {
+  if (!name || bytes !== name.length * 2) return false;
+  for (let i = 0; i < name.length; i++) {
+    if (output.readUInt16LE(start + 2 * i) !== name.charCodeAt(i)) return false;
+  }
+  return true;
+}
 
 // WindowsDirectoryFlags writes a name and a fixed-size record for each
 // ordinary file. Mixed listings need random access by name.
@@ -59,7 +105,7 @@ type DirectoryMetadata = {
 
 // Track offsets in readdir order until the first mismatched name. Only build
 // a name index for different orders, incomplete batches or mixed listings.
-export function decodeListing(output: Buffer, order?: readonly { name: string }[]): DirectoryMetadata {
+export function decodeListing(output: Buffer, order?: NameOrder): DirectoryMetadata {
   const offsets = new Map<string, number>();
   let aligned = order && new Uint32Array(order.length);
   let count = 0;
@@ -74,13 +120,14 @@ export function decodeListing(output: Buffer, order?: readonly { name: string }[
     pos += 2;
     if (!length) break;
     if (length % 2 || length > 510 || pos + length + fileRecordSize > output.length) throw new Error('Invalid file metadata');
-    const name = output.toString('utf16le', pos, pos + length);
+    const nameStart = pos;
     pos += length;
     const mode = output.readUInt16LE(pos);
     if (mode !== 0o100666 && mode !== 0o100444) throw new Error('Invalid file mode');
-    if (aligned && order?.[count]?.name === name) aligned[count] = pos;
+    if (aligned && sameName(output, nameStart, length, order?.[count]?.name)) aligned[count] = pos;
     else {
       indexByName();
+      const name = output.toString('utf16le', nameStart, pos);
       if (offsets.has(name)) throw new Error('Duplicate file metadata');
       offsets.set(name, pos);
     }
@@ -88,16 +135,19 @@ export function decodeListing(output: Buffer, order?: readonly { name: string }[
     pos += fileRecordSize;
   }
   const flags = decodeDirectoryFlags(output.toString('ascii', pos));
-  if (order && !flags.size && count === order.length) {
+  // readdir defines the inventory for both transports. Files that appeared
+  // during the native read do not invalidate the earlier rows. Require an
+  // exact name match for every requested file, including when counts differ.
+  if (order && !flags.size && count >= order.length) {
     const records = new ArrayBuffer(order.length * fileRecordSize);
     const target = Buffer.from(records);
     let i = 0;
-    for (; i < count; i++) {
+    for (; i < order.length; i++) {
       const offset = aligned ? aligned[i] : offsets.get(order[i].name);
       if (offset === undefined) break;
       output.copy(target, i * fileRecordSize, offset, offset + fileRecordSize);
     }
-    if (i === count) return { flags, records };
+    if (i === order.length) return { flags, records };
   }
   indexByName();
   for (const name of flags.keys()) if (offsets.has(name)) throw new Error('Conflicting file metadata');
@@ -120,12 +170,15 @@ export async function listingMetadata(path: string, raw: Dirent[], signal?: Abor
   if (process.platform === 'win32' && raw.length >= largeDirectory && existsSync(helper)) {
     const pattern = toNamespacedPath(join(path, '*'));
     try {
+      if (!foldersOnly && compact && raw.every(item => item.isFile())) {
+        return await readFileRecords(pattern, raw, signal);
+      }
       const args = foldersOnly ? [pattern] : [pattern, '--metadata'];
       const { stdout } = await runReader(helper, args, {
-        signal, windowsHide: true, timeout: 15000, maxBuffer: 32 * 1024 * 1024, encoding: 'buffer',
+        signal, windowsHide: true, timeout: 15000, maxBuffer: maxOutput, encoding: 'buffer',
       });
       if (foldersOnly) return { flags: decodeDirectoryFlags(stdout.toString('ascii')) };
-      return decodeListing(stdout, compact && raw.every(item => item.isFile()) ? raw : undefined);
+      return decodeListing(stdout);
     } catch {
       // Never let a failed or truncated native query bypass cloud-file detection.
       signal?.throwIfAborted();

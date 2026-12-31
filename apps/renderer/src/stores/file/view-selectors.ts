@@ -130,7 +130,38 @@ export function groupEntries(entries: FsEntry[], mode: GroupByMode): GroupSectio
 
 // A listing is replaced on load, refresh and edits. Retain at most one view per
 // live listing so keyboard navigation and rendering share the same ordering.
-const lastView = new WeakMap<FsEntry[], { key: string; items: FsEntry[] }>();
+type FilterOptions = Parameters<typeof computeFilteredSorted>[1];
+const lastView = new WeakMap<FsEntry[], { key: string; items: FsEntry[]; options?: FilterOptions }>();
+
+/** Reuse an ungrouped view after an append-only watch batch. Filtering just
+ * the new names also covers search, dot files and file-type filters. */
+export function extendSortedView(previous: FsEntry[], next: FsEntry[]) {
+  const view = lastView.get(previous);
+  const opts = view?.options;
+  if (!view || !opts?.sortDir) return;
+  const added = computeFilteredSorted(next.slice(previous.length), opts);
+  if (!added.length) {
+    lastView.set(next, view);
+    return;
+  }
+  const old = view.items;
+  const items = new Array<FsEntry>(old.length + added.length);
+  let read = 0, write = 0;
+  for (const entry of added) {
+    // Upper bound keeps the original rows first on equal sort keys, just
+    // like a stable sort of the entire concatenated listing.
+    let lo = read, hi = old.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (compareEntries(old[mid], entry, opts.sortBy, opts.sortDir) <= 0) lo = mid + 1;
+      else hi = mid;
+    }
+    while (read < lo) items[write++] = old[read++];
+    items[write++] = entry;
+  }
+  while (read < old.length) items[write++] = old[read++];
+  lastView.set(next, { ...view, items });
+}
 
 export function displayEntries(data: PaneFileData, opts: { sortBy: SortField; sortDir: SortDir; showHidden: boolean; showSystem?: boolean; showDotFiles?: boolean; }): FsEntry[] {
   const { entries, searchQuery, fileType, groupBy } = data;
@@ -138,10 +169,11 @@ export function displayEntries(data: PaneFileData, opts: { sortBy: SortField; so
     opts.showDotFiles ?? opts.showHidden, searchQuery, fileType, groupBy]);
   let view = lastView.get(entries);
   if (view?.key !== key) {
-    const sorted = computeFilteredSorted(entries, { ...opts, searchQuery, fileType });
+    const options = { ...opts, searchQuery, fileType };
+    const sorted = computeFilteredSorted(entries, options);
     const items = groupBy && groupBy !== 'none' && groupBy !== 'date'
       ? groupEntries(sorted, groupBy).flatMap(section => section.entries) : sorted;
-    view = { key, items };
+    view = { key, items, options: !groupBy || groupBy === 'none' ? options : undefined };
     lastView.set(entries, view);
   }
   // Relative date buckets can expire while the directory is open.

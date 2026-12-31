@@ -1,4 +1,5 @@
-import { isLocalListing, type FsEntry } from '@tabula/bridge';
+import { inheritLocalSnapshot, isLocalListing, type FsEntry } from '@tabula/bridge';
+import { extendSortedView } from './view-selectors';
 
 const provisional = new WeakSet<FsEntry[]>();
 export const canPatchListing = (entries: FsEntry[]) => isLocalListing(entries) || provisional.has(entries);
@@ -13,7 +14,7 @@ export function mergeWatchBatch(entries: FsEntry[], changes: FsEntry[]): FsEntry
         !entry.isFile || entry.isSymlink || !entry.fileId) return null;
     pending.set(key, entry);
   }
-  const next = entries.slice();
+  const replacements = new Map<number, FsEntry>();
   for (let i = 0; i < entries.length; i++) {
     const prior = entries[i];
     const key = prior.name.toLowerCase();
@@ -21,11 +22,18 @@ export function mergeWatchBatch(entries: FsEntry[], changes: FsEntry[]): FsEntry
     if (!change) continue;
     if (prior.path !== change.path || stableId(prior) !== stableId(change) ||
         prior.birthtime !== change.birthtime) return null;
-    next[i] = change;
+    replacements.set(i, change);
     pending.delete(key);
+    if (!pending.size) break;
   }
-  next.push(...pending.values());
-  // Never attach the previous listing's record offsets to a modified array.
+  // Appending to a full-size copy would grow its backing store once more.
+  const next = new Array<FsEntry>(entries.length + pending.size);
+  for (let i = 0; i < entries.length; i++) next[i] = entries[i];
+  for (const [index, entry] of replacements) next[index] = entry;
+  let offset = entries.length;
+  for (const entry of pending.values()) next[offset++] = entry;
+  inheritLocalSnapshot(entries, next, replacements.keys());
+  if (!replacements.size) extendSortedView(entries, next);
   provisional.add(next);
   return next;
 }

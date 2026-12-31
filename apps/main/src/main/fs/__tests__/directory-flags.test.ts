@@ -78,6 +78,14 @@ describe('large directory metadata', () => {
     expect(ordered).toStrictEqual(attributes(Buffer.concat([second, first, complete])));
     expect(ordered[0]).toMatchObject({ name, ext: '.txt', mode: 0o100444 });
     expect(ordered[1]).toMatchObject({ name: files[1].name, mode: 0o100666 });
+    // Concurrent appends can land before, between or after the requested
+    // rows. Missing originals and special entries still require fallback.
+    const extra = record('000-new.txt');
+    expect(attributes(Buffer.concat([extra, first, second, complete]))).toStrictEqual(ordered);
+    expect(attributes(Buffer.concat([first, extra, second, complete]))).toStrictEqual(ordered);
+    expect(attributes(Buffer.concat([first, second, extra, complete]))).toStrictEqual(ordered);
+    expect(decodeListing(Buffer.concat([extra, first, record('newer'), complete]), files).records).toBeUndefined();
+    expect(decodeListing(Buffer.concat([first, second, extra, end]), files).records).toBeUndefined();
     const raced = decodeListing(native, [{ name: 'renamed' }, files[1]]);
     expect(raced.records).toBeUndefined();
     expect(raced.localFile?.('renamed', 'C:/renamed')).toBeUndefined();

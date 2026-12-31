@@ -314,11 +314,10 @@ function matchesFileType(name: string, fileType?: FileTypeFilter): boolean {
  * - 子串匹配: 50
  * - 模糊匹配(字符顺序): 10
  */
-function computeMatchScore(name: string, query: string): { score: number; matchType: SearchHit['matchType'] } {
-  const lowerName = name.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-
+function computeMatchScore(name: string, query: string, lowerQuery: string): { score: number; matchType: SearchHit['matchType'] } | undefined {
   if (name === query) return { score: 1000, matchType: 'exact' };
+  const lowerName = name.toLowerCase();
+  if (lowerName.length < lowerQuery.length) return;
   if (lowerName === lowerQuery) return { score: 500, matchType: 'exact' };
   if (lowerName.startsWith(lowerQuery)) return { score: 100, matchType: 'prefix' };
   if (lowerName.includes(lowerQuery)) return { score: 50, matchType: 'substring' };
@@ -332,7 +331,7 @@ function computeMatchScore(name: string, query: string): { score: number; matchT
     return { score: 10, matchType: 'fuzzy' };
   }
 
-  return { score: -1, matchType: 'fuzzy' };
+  return undefined;
 }
 
 /**
@@ -410,6 +409,7 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
   };
   const criteria = req;
   const needle = query.trim();
+  const lowerNeedle = needle.toLowerCase();
   const visibility = req.visibility ?? { showHidden: false, showDotFiles: false, showSystem: false };
 
   async function scanTurn(i: number) {
@@ -451,13 +451,17 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
       remaining--;
       progress.scanned++;
       coverage.scanned++;
-      const fullPath = join(dirPath, entry.name);
       if (!isVisible(entry, visibility)) {
-        skip('hidden', fullPath);
+        skip('hidden', join(dirPath, entry.name));
         continue;
       }
-      const matchResult = computeMatchScore(entry.name, needle);
-      if (matchResult.score > 0 && matchesFileType(entry.name, fileType)) {
+      // Most indexed names miss. Only hits, links and traversed directories
+      // need a full path. Keep reading metadata from disk for every hit.
+      const matchResult = computeMatchScore(entry.name, needle, lowerNeedle);
+      const hit = matchResult && matchesFileType(entry.name, fileType);
+      if (!hit && !entry.directory && !entry.link) continue;
+      const fullPath = join(dirPath, entry.name);
+      if (hit) {
         let isDirectory = entry.directory;
         let stats: { size: number; mtime: number; fileId: string } | null = null;
         try {

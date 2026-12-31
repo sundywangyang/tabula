@@ -3,6 +3,8 @@ import { watch, type FSWatcher } from 'node:fs';
 import type { DirectoryWatchEvent } from '@tabula/bridge';
 
 export const MAX_WATCH_NAMES = 64;
+const IDLE_MS = 200;
+const DRAIN_MS = 130;
 export const validWatchName = (name: unknown): name is string =>
   typeof name === 'string' && name.length > 0 && name.length <= 255 && !/[\\/:*?"<>|\x00-\x1f\ufffd]|[. ]$/.test(name);
 
@@ -54,14 +56,14 @@ export class DirectoryWatchManager {
       };
       clearTimeout(entry.timer);
       if (entry.streaming && incremental) {
-        // Drain the last short batch during the quiet interval. Keep a single
-        // full read at 320 ms even if the 500 ms deadline was just missed.
+        // Give the last partial batch a head start within the normal quiet
+        // interval. The queue serializes a slow batch with the full read.
         entry.timer = setTimeout(() => {
           if (this.entries.get(key) !== entry) return;
           if (entry.batch && !entry.uncertain && entry.names.size) flush();
-          entry.timer = setTimeout(reconcile, 140);
-        }, 180);
-      } else entry.timer = setTimeout(reconcile, 200);
+          entry.timer = setTimeout(reconcile, IDLE_MS - DRAIN_MS);
+        }, DRAIN_MS);
+      } else entry.timer = setTimeout(reconcile, IDLE_MS);
     });
     this.entries.set(key, { owner, paneId, path, token, watcher, incremental, names: new Set() });
     watcher.on('error', (error) => {

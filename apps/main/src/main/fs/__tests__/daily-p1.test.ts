@@ -38,6 +38,29 @@ it('07 searches independent roots, deduplicates overlapping paths and refreshes 
   expect(index.folders).toBeUndefined();
 });
 
+it('keeps ranking, traversal and fresh stats when reusing names in the index', async () => {
+  const inner = join(from, 'folder');
+  await fs.mkdir(inner);
+  const target = join(inner, 'cat');
+  for (const name of ['cat', 'CAtalog', 'bobCAT', 'coat', 'İ']) await fs.writeFile(join(inner, name), 'a');
+  const index: SearchIndex = {};
+  const req = { path: from, indexed: true, maxResults: 20, query: 'cat' };
+  expect(await search(req, undefined, index)).toMatchObject({ data: { entries: [
+    { name: 'cat', score: 1000 }, { name: 'CAtalog', score: 100 },
+    { name: 'bobCAT', score: 50 }, { name: 'coat', score: 10 },
+  ] } });
+  await fs.writeFile(target, 'updated');
+  expect(await search({ ...req, query: 'CAT', minSize: 2 }, undefined, index)).toMatchObject({
+    data: { total: 1, entries: [{ path: target, score: 500, size: 7 }] },
+  });
+  expect(await search({ ...req, query: 'i\u0307' }, undefined, index)).toMatchObject({
+    data: { total: 1, entries: [{ name: 'İ', score: 500 }] },
+  });
+  expect(await search({ ...req, query: 'no-match' }, undefined, index)).toMatchObject({
+    data: { total: 0, coverage: { scanned: 6 } },
+  });
+});
+
 it('rotates roots and continues a matching directory exactly once across hit pages', async () => {
   const child = join(from, 'result');
   await fs.mkdir(child);

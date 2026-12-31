@@ -64,7 +64,7 @@ async function listPaneDirectory(path: string, request: number, previous?: FsEnt
   const fs = window.tabula.fs;
   if (!fs.listPaneDirectory) return fs.cancelList ? fs.listDir(path, request) : fs.listDir(path);
   const result = await fs.listPaneDirectory(path, request);
-  return result.ok ? { ok: true, data: unpackDirectory(result.data, previous) } : result;
+  return result.ok ? { ok: true, data: unpackDirectory(result.data, previous, { transferRecords: true }) } : result;
 }
 const SORTBY_KEY = 'sortBy';
 const SORTDIR_KEY = 'sortDir';
@@ -536,6 +536,9 @@ export const useFileStore = create<FileStore>((set, get, store) => {
                 if (pane.selectedPaths.has(entry.path)) present.add(entry.path);
                 if (entry.path === pane.cursorPath) cursorPath = entry.path;
                 if (entry.path === pane.lastClickedPath) lastClickedPath = entry.path;
+                // Avoid hashing the rest of a large listing once all tracked paths are accounted for.
+                if (present.size === pane.selectedPaths.size && cursorPath === pane.cursorPath &&
+                    lastClickedPath === pane.lastClickedPath) break;
               }
               const selectedPaths = new Set([...pane.selectedPaths].filter(path => present.has(path)));
               return { ...updated, selectedPaths, cursorPath, lastClickedPath };

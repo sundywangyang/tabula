@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { packDirectory, unpackDirectory, type ListDirResult, type LocalFileTransfer } from '@tabula/bridge';
 import { entry, listing, seedFiles } from './file-fixtures';
 import { useFileStore } from '../file-store';
+import { mergeWatchBatch } from '../file/live-directory';
 
 function large(prefix: string): ListDirResult {
   const entries = Array.from({ length: 513 }, (_, i) => entry(prefix + '中文 🐣 ' + i + '.txt'));
@@ -46,6 +47,55 @@ describe('large directory transport', () => {
     const moved = unpackDirectory(binary(names, 'E:\\'), first);
     expect(moved.entries[0].path).toBe('E:\\' + names[0]);
     expect(moved.entries[0]).not.toBe(first[0]);
+  });
+
+  it('reconciles interleaved appends and provisional edits that revert to the original bytes', () => {
+    const names = ['B.txt', 'D.txt', 'F.txt'];
+    const base = unpackDirectory(binary(names)).entries;
+    const [a, c, e] = unpackDirectory(binary(['A.txt', 'C.txt', 'E.txt'])).entries;
+    const first = mergeWatchBatch(base, [c, { ...base[1], size: 12 }])!;
+    const second = mergeWatchBatch(first, [e, a, { ...base[2], mtime: 13 }])!;
+    const wire = binary(['A.txt', 'B.txt', 'C.txt', 'D.txt', 'E.txt', 'F.txt']);
+    // The appends moved. Both interim edits reverted, and an unnoticed
+    // on-disk change to an appended file must still be picked up.
+    new DataView(wire.records).setFloat64(54 * 2 + 14, 55, true);
+    const rows = unpackDirectory(wire, second).entries;
+    expect(rows).toStrictEqual(unpackDirectory(wire).entries);
+    expect(rows[0]).toBe(a);
+    expect(rows[1]).toBe(base[0]);
+    expect(rows[2]).not.toBe(c);
+    expect(rows[3]).not.toBe(first[1]);
+    expect(rows[5]).not.toBe(second[2]);
+    expect(unpackDirectory(wire, rows).entries).toBe(rows);
+    expect(unpackDirectory(binary(names), base).entries).toBe(base);
+    expect(first[1].size).toBe(12);
+  });
+
+  it('can transfer a private pane buffer without sharing mutable metadata', () => {
+    const wire = binary(['A', 'B']);
+    const rows = unpackDirectory(wire, undefined, { transferRecords: true }).entries;
+    expect(wire.records.byteLength).toBe(0);
+    expect(unpackDirectory(binary(['A', 'B']), rows).entries).toBe(rows);
+    const next = binary(['A', 'B']);
+    new DataView(next.records).setFloat64(14, 10, true);
+    const updated = unpackDirectory(next, rows, { transferRecords: true }).entries;
+    expect(next.records.byteLength).toBe(0);
+    expect(updated[0].size).toBe(10);
+    expect(updated[1]).toBe(rows[1]);
+  });
+
+  it('renews the binary snapshot even when every provisional value is confirmed', () => {
+    const base = unpackDirectory(binary(['B', 'C'])).entries;
+    const added = unpackDirectory(binary(['D'])).entries[0];
+    const next = mergeWatchBatch(base, [{ ...base[0], size: 21 }, added])!;
+    const wire = binary(['B', 'C', 'D']);
+    new DataView(wire.records).setFloat64(14, 21, true);
+    expect(unpackDirectory(wire, next).entries).toBe(next);
+    const reverted = binary(['B', 'C', 'D']);
+    const rows = unpackDirectory(reverted, next).entries;
+    expect(rows).toStrictEqual(unpackDirectory(reverted).entries);
+    expect(rows[0]).not.toBe(next[0]);
+    expect(rows[2]).toBe(added);
   });
 
   it('checks every field before reusing a binary row and rejects truncated transfers', () => {
