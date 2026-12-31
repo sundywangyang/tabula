@@ -154,7 +154,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
 
     const run = async () => {
       try {
-        if (['.7z','.rar'].includes(ext.toLowerCase()) || (initialKind === 'image' && typeof window.tabula.fs.previewImage === 'function')) {
+        if (['.7z','.rar','.bz2'].includes(ext.toLowerCase()) || (initialKind === 'image' && typeof window.tabula.fs.previewImage === 'function')) {
           setPreviewData({ text: '' });
           return;
         }
@@ -421,7 +421,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
               {kind === 'font' && preview.blobUrl && (
                 <FontView url={preview.blobUrl} name={entry.name} />
               )}
-              {kind === 'archive' && ['.7z','.rar'].includes(entry.ext.toLowerCase()) && <SevenView key={entry.path} path={entry.path} />}
+              {kind === 'archive' && ['.7z','.rar','.bz2'].includes(entry.ext.toLowerCase()) && <SevenView key={entry.path} path={entry.path} />}
               {kind === 'archive' && preview.blobUrl && (
                 <ArchiveView url={preview.blobUrl} name={entry.name} ext={entry.ext} />
               )}

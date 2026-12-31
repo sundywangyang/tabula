@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"compress/bzip2"
 	"errors"
 	"hash/crc32"
 	"io"
@@ -133,6 +134,21 @@ func decodeRAR(job js.Value, raw []byte) error {
 	}
 }
 
+// A .bz2 stream has no directory or stored file name. Count the output
+// without buffering it for listing, then decode only when selected.
+func decodeBzip2(job js.Value, raw []byte) error {
+	open := func() io.Reader { return bzip2.NewReader(bytes.NewReader(raw)) }
+	size, err := io.Copy(io.Discard, io.LimitReader(open(), limit+1))
+	if err != nil || size > limit {
+		return invalid
+	}
+	read, err := want(job, job.Get("member").String(), size, int64(len(raw)), false)
+	if err != nil || !read {
+		return err
+	}
+	return copyFile(job, open(), size, 0)
+}
+
 func main() {
 	job := js.Global().Get("archiveJob")
 	defer func() {
@@ -144,7 +160,9 @@ func main() {
 	raw := make([]byte, input.Length())
 	js.CopyBytesToGo(raw, input)
 	var err error
-	if job.Get("format").String() == "rar" {
+	if job.Get("format").String() == "bz2" {
+		err = decodeBzip2(job, raw)
+	} else if job.Get("format").String() == "rar" {
 		err = decodeRAR(job, raw)
 	} else {
 		err = decode7z(job, raw)

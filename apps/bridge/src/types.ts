@@ -899,7 +899,7 @@ export type ArchiveApplicationOpenResult = { method: 'application' | 'system-cho
 export interface ArchiveExtractCommand { id: string; tool: string; label: string }
 
 /** 当前支持的归档格式 (v1: 仅 zip) */
-export type ArchiveFormat = 'zip' | 'tar' | 'tgz' | '7z' | 'rar';
+export type ArchiveFormat = 'zip' | 'tar' | 'tgz' | '7z' | 'rar' | 'bz2';
 
 /** 归档中的一个 entry */
 export interface ArchiveEntry {

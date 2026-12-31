@@ -3,7 +3,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
 const { join } = require('node:path');
 const { archive, selected, password, engine } = workerData;
-const format = /\.rar$/i.test(archive) ? 'rar' : '7z';
+const format = /\.bz2$/i.test(archive) ? 'bz2' : /\.rar$/i.test(archive) ? 'rar' : '7z';
 const maxBytes = 256 * 1024 * 1024;
 function fail(message, code = 'ARCHIVE_INVALID') {
   throw Object.assign(new Error(message), { code });
@@ -32,7 +32,7 @@ async function main() {
   const data = [];
   let failure, totalSize = 0, totalEntries = 0, outputSize = 0;
   const job = globalThis.archiveJob = {
-    bytes, format, password: password || '',
+    bytes, format, member: require('node:path').basename(archive).slice(0,-4) || 'content', password: password || '',
     entry(path, size, compressedSize, isDirectory) {
       try {
         const parts = safe(path);

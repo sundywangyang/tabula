@@ -144,7 +144,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
   // =============== 公共 API ===============
 
   async list(archivePath: string, password?: string): Promise<Result<ArchiveInfo, ArchiveError>> {
-    if (/\.7z$/i.test(archivePath)) {
+    if (/\.(?:7z|bz2)$/i.test(archivePath)) {
       const result = await readSeven(archivePath, password);
       return result.ok ? { ok: true, data: result.data.info } : result;
     }
@@ -477,7 +477,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
 
   private async runExtract(job: ArchiveJobInternal, req: ExtractRequest): Promise<void> {
     if (job.cancelled) return this.broadcast(job, 'cancelled');
-    if (/\.7z$/i.test(req.archive)) {
+    if (/\.(?:7z|bz2)$/i.test(req.archive)) {
       this.broadcast(job, 'reading');
       const decoded = await readSeven(req.archive, req.password, req.selectedEntries ?? [], job);
       if (job.cancelled) return this.broadcast(job, 'cancelled');
