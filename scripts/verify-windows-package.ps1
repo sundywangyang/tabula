@@ -29,7 +29,30 @@ foreach ($document in 'PRIVACY.md','CODE_SIGNING.md') {
   }
 }
 
+foreach ($script in 'ext-host-bootstrap.mjs','sdk/@tabula/ext-api.js') {
+  $runtime = Join-Path $helpers "ext-host/$script"
+  if (!(Test-Path -LiteralPath $runtime -PathType Leaf) -or (Get-Item -LiteralPath $runtime).Length -eq 0) {
+    throw "Missing extension runtime file $script"
+  }
+}
 $decoder = Join-Path $resources 'seven'
+foreach ($extension in 'sample-file-stats','recent-files') {
+  foreach ($file in 'package.json','extension.js') {
+    $relative = "extensions/$extension/$file"
+    if ((Get-FileHash -LiteralPath (Join-Path $resources $relative)).Hash -ne (Get-FileHash -LiteralPath $relative).Hash) {
+      throw "Packaged extension file differs from $relative"
+    }
+  }
+}
+$catalog = Join-Path $resources 'extension-store/catalog.json'
+if ((Get-FileHash -LiteralPath $catalog).Hash -ne (Get-FileHash -LiteralPath 'extension-store/catalog.json').Hash) {
+  throw 'Packaged extension catalog does not match the source'
+}
+foreach ($entry in (Get-Content -Raw -Encoding UTF8 -LiteralPath $catalog | ConvertFrom-Json)) {
+  $file = Join-Path $resources "extension-store/$($entry.name)/extension.js"
+  if ((Get-FileHash -LiteralPath $file).Hash -ne $entry.sha256) { throw "Unexpected checksum for $file" }
+  Write-Output "Verified store extension $($entry.name) $($entry.version)"
+}
 $expected = 'archive.wasm','seven-worker.cjs','THIRD-PARTY-NOTICES.txt','wasm_exec.cjs'
 $actual = (Get-ChildItem -LiteralPath $decoder -File -Recurse).Name
 if (Compare-Object $expected $actual) { throw "Unexpected decoder files in $decoder" }

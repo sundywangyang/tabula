@@ -110,11 +110,15 @@ Windows 预设可用 `Alt+←`、`Alt+→`、`Alt+↑` 后退、前进或返回�
 
 Windows 大目录按需批量读取文件属性，列表只渲染可见区域附近的项目。默认按 `Ctrl+Alt+P` 可查看启动耗时、帧率和内存。按 `Esc` 关闭后，面板停止采集帧率和渲染进程堆内存。
 
-## 扩展开发
+## 使用和开发扩展
 
-从[文件统计示例](extensions/sample-file-stats)开始。开发模式会扫描 `extensions/`，用户扩展放在 Electron 的 `userData/extensions/` 目录下。扩展用 `package.json` 声明名称、CommonJS 入口和 `onStartup` 激活事件，通过 `activate(context)` 获取[扩展 API](packages/ext-api/src/index.ts)。
+在「设置 → 扩展」管理工具，回到左侧边栏展开「扩展」即可使用。内置「文件统计」和「最近修改」随应用更新。商店提供「大文件排行」「空文件夹」「标签概览」，这三项无需联网即可安装。点击「检查更新」才会向 GitHub 刷新商店目录。更新和卸载均需确认，卸载会把用户扩展目录移入回收站。
 
-扩展在独立 Node.js 子进程中运行，可以直接访问文件系统。**仅加载可信扩展。** 使用 `context.tabs` 和 `context.panes` 还需在清单中声明 `"permissions": ["layout"]`，并获得本次运行的授权。可以读取布局、操作标签和拆分窗格，暂不支持整体覆盖布局。
+「从 ZIP 安装」支持根目录或单层子目录中的 `package.json` 与入口文件，最多 1024 项，压缩包和解压后的文件总量各不超过 32 MB。同一名称的更高版本可替换整个扩展目录，启用中的扩展若启动失败会恢复旧版。直接复制进用户目录的新扩展需重启并手动启用。
+
+从[文件统计示例](extensions/sample-file-stats)开始。开发模式会扫描 `extensions/`，用户扩展放在 Electron 的 `userData/extensions/` 目录下。清单中声明 `name`、语义化版本 `version`、CommonJS 入口 `main`，通过 `activate(context)` 获取[扩展 API](packages/ext-api/src/index.ts)。[扩展开发与测试示例](docs/extensions.md)介绍文件事件、命令、快捷键、配置、主题、自定义视图和预览器。可声明 `onStartup`，或在 `contributes.panels` 声明面板并用 `onCommand:面板ID` 延迟到点击时加载。
+
+**仅加载可信扩展。** 每个运行中的扩展都有独立的 Node.js 子进程，可访问文件和网络、运行程序。使用 `context.tabs` 和 `context.panes` 还需在清单中声明 `"permissions": ["layout"]`。在「权限与详情」可设为「使用时询问」「本次允许」或「始终拒绝」。停用、更新或退出会撤销临时授权。布局权限只控制 Tabula 接口，不限制 Node.js 的系统访问。
 
 ## 反馈与贡献
 

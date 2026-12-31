@@ -114,7 +114,11 @@ Tabula batches file attribute reads for large Windows folders and renders list i
 
 ## Extensions
 
-Start with the [file statistics example](extensions/sample-file-stats). Development builds scan `extensions/`. User extensions live under Electron’s `userData/extensions/` directory. Declare a name, a CommonJS entry point and an `onStartup` activation event in `package.json`. The host supplies the [extension API](packages/ext-api/src/index.ts) through `activate(context)`.
+Open **Settings → Extensions** to manage tools and expand **Extensions** in the sidebar to use them. File statistics and recent files ship with Tabula. The store offers a largest-files list, an empty folder finder and a tab overview offline. Checking the store for updates contacts GitHub only on request. Uninstalling moves the extension folder to the trash.
+
+Install a ZIP containing a manifest and a CommonJS entry at the root or under one top-level folder. Both compressed and extracted sizes must be at most 32 MB, with at most 1,024 entries. A higher semantic version replaces the entire extension directory after confirmation. Failed activation of an enabled update restores the previous version. Manually copied user extensions need a restart and explicit enablement. Layout access can be set to ask, allow for the session or always deny.
+
+Start with the [file statistics example](extensions/sample-file-stats). Development builds scan `extensions/`. User extensions live under Electron’s `userData/extensions/` directory. Declare a name, semantic version, CommonJS entry point and an `onStartup` or `onCommand:panel-id` activation event in `package.json`. The host supplies the [extension API](packages/ext-api/src/index.ts) through `activate(context)` or `require("@tabula/ext-api")`. The [example](docs/extensions.md) covers `onFileSystem:file`, commands, shortcuts, settings, themes, custom views and preview providers.
 
 **Only load trusted extensions.** Extensions run in a separate Node.js process with direct file system access. Using `context.tabs` or `context.panes` also requires `"permissions": ["layout"]` in the manifest and user approval for the session. Extensions can read the layout, manage tabs and split panes. Replacing the entire layout is unsupported.
 
