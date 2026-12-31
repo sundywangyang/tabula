@@ -15,7 +15,7 @@ import { join, basename, extname, isAbsolute, sep } from 'node:path';
 import type { DriveInfo, FsEntry, ListDirResult, LocalFileTransfer, Result, SearchRequest, SearchResult, SearchHit, SearchCoverage, FileTypeFilter } from '@tabula/bridge';
 import { pathKey } from './path-safety';
 import { folderShortcut } from './open-path';
-import { fileFlags, listingMetadata, ordinaryWatchFile } from './attributes';
+import { fileFlags, listingMetadata, ordinaryWatchFile, refreshLocalFiles } from './attributes';
 import { isVisible } from '@tabula/core/visibility';
 import { getDriveProvider } from '../providers/drive';
 export { move } from './move';
@@ -55,32 +55,41 @@ export async function checkDirectory(path: string, shell?: Pick<Electron.Shell, 
 // Only IPC pane listings can consume a lazy sequence. Keep the array contract
 // for callers that sort, filter or otherwise retain the results.
 type LocalFiles = LocalFileTransfer & { entries: Iterable<{ name: string; path: string }> };
+
+function localListing(path: string, prefix: string, names: string[], records: ArrayBuffer): LocalFiles {
+  // Tags and rename tracking only need paths. Build them on demand.
+  const entries = {
+    *[Symbol.iterator]() {
+      for (const name of names) yield { name, path: prefix + name };
+    },
+  };
+  return { path, prefix, total: names.length, entries, names: JSON.stringify(names), records };
+}
+
 export function listDir(path: string, signal?: AbortSignal, scope?: 'folders'): Promise<Result<ListDirResult>>;
 export function listDir(path: string, signal: AbortSignal, scope: 'folders' | undefined, streamFiles: boolean): Promise<Result<ListDirResult | LocalFiles>>;
 export async function listDir(path: string, signal?: AbortSignal, scope?: 'folders', streamFiles = false): Promise<Result<ListDirResult | LocalFiles>> {
   try {
     signal?.throwIfAborted();
+    const prefix = isAbsolute(path) ? join(path, sep) : null;
+    const compact = streamFiles && !scope && !!prefix;
+    if (compact) {
+      const files = await refreshLocalFiles(path, signal);
+      signal?.throwIfAborted();
+      if (files) return ok(localListing(path, prefix, files.names, files.records));
+    }
     const raw = await fs.readdir(path, { withFileTypes: true });
     signal?.throwIfAborted();
     // Follow links only when needed to decide whether the target is a directory.
     const entries = scope === 'folders' ? raw.filter(item => item.isDirectory() || item.isSymbolicLink()) : raw;
     if (!entries.length) return ok({ path, entries: [], total: 0 });
-    // readdir supplies single names. Normalize the shared parent once.
-    const prefix = isAbsolute(path) ? join(path, sep) : null;
-    const metadata = await listingMetadata(path, raw, signal, scope === 'folders', streamFiles && !!prefix);
+    const metadata = await listingMetadata(path, raw, signal, scope === 'folders', compact);
     const attributes = metadata.flags;
     signal?.throwIfAborted();
     // No folder-icon enrichment or link resolution is needed in this case.
     // Avoid retaining an entire second array of metadata during IPC packing.
-    if (streamFiles && prefix && metadata.records) {
-      const names = entries.map(item => item.name);
-      // Tags and rename tracking only need paths. Build them on demand.
-      const paths = {
-        *[Symbol.iterator]() {
-          for (const name of names) yield { name, path: prefix + name };
-        },
-      };
-      return ok({ path, prefix, total: names.length, entries: paths, names: JSON.stringify(names), records: metadata.records });
+    if (compact && metadata.records) {
+      return ok(localListing(path, prefix, entries.map(item => item.name), metadata.records));
     }
     const items = new Array<FsEntry>(entries.length);
     let next = 0;

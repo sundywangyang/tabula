@@ -52,14 +52,11 @@ const runReader = promisify(execFile);
 const maxOutput = 32 * 1024 * 1024;
 type NameOrder = readonly { name: string }[];
 
-// For regular files the length is known from readdir: a UTF-16 byte count,
-// name and stat per row, then a zero length and the three-byte terminator.
-// Fill one buffer instead of retaining and concatenating all stdout chunks.
-async function readFileRecords(pattern: string, order: NameOrder, signal?: AbortSignal) {
-  // Allow a small burst of new names without doubling the allocation.
-  let expected = 5 + 64 * 1024;
-  for (const item of order) expected += 2 + item.name.length * 2 + fileRecordSize;
-  const reader = spawn(helper, [pattern, '--metadata'], {
+// Bound the allocation for both layouts and tolerate a burst of new files.
+// The size is only a hint. Always read through the terminator and process exit.
+async function readRecords(pattern: string, format: '--metadata' | '--files', estimate: number, signal?: AbortSignal) {
+  const expected = estimate + 64 * 1024;
+  const reader = spawn(helper, [pattern, format], {
     windowsHide: true, signal, timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'],
   });
   let size = 0;
@@ -84,7 +81,68 @@ async function readFileRecords(pattern: string, order: NameOrder, signal?: Abort
   });
   const [code] = await once(reader, 'close');
   if (code !== 0 || failed || !buffer) throw new Error('Incomplete file metadata');
-  return decodeListing(buffer.subarray(0, size), order);
+  return buffer.subarray(0, size);
+}
+
+// Keep only a byte estimate for recently confirmed large local listings.
+// No inventory or file metadata is reused, even on a watcher refresh.
+const recentListings = new Map<string, number>();
+function rememberListing(path: string, size: number) {
+  recentListings.delete(path);
+  if (recentListings.size >= 32) recentListings.delete(recentListings.keys().next().value!);
+  recentListings.set(path, size);
+}
+
+async function readFileRecords(path: string, pattern: string, order: NameOrder, signal?: AbortSignal) {
+  let expected = 5;
+  for (const item of order) expected += 2 + item.name.length * 2 + fileRecordSize;
+  const buffer = await readRecords(pattern, '--metadata', expected, signal);
+  const listing = decodeListing(buffer, order);
+  if (listing.records && listing.aligned) rememberListing(path, buffer.length);
+  return listing;
+}
+
+// --files: contiguous stats, NUL-terminated UTF-16 names, count and "TFL1".
+// The helper emits the footer only after a complete enumeration and stat pass.
+export function decodeFileRefresh(output: Buffer) {
+  const end = output.length - 8;
+  if (end < 2 || end % 2 || output.toString('latin1', end + 4) !== 'TFL1') throw new Error('Incomplete file listing');
+  const count = output.readUInt32LE(end);
+  const size = count * fileRecordSize;
+  if (!count || size + 4 * count > end || output.readUInt16LE(end - 2)) throw new Error('Invalid file count');
+  const names = output.toString('utf16le', size, end - 2).split('\0');
+  if (names.length !== count) throw new Error('Invalid file names');
+  // Strictly increasing names are unique. Windows collation can differ from
+  // JS ordering, so use an exact set whenever the ordering cannot prove it.
+  let increasing = true;
+  for (let i = 0; i < count; i++) {
+    const name = names[i];
+    if (increasing && i && name <= names[i - 1]) increasing = false;
+    const mode = output.readUInt16LE(i * fileRecordSize);
+    if (!name || name.length > 255 || name === '.' || name === '..' || /[\\/:]/.test(name) ||
+        (mode !== 0o100666 && mode !== 0o100444)) throw new Error('Invalid file metadata');
+  }
+  if (!increasing && new Set(names).size !== count) throw new Error('Duplicate file name');
+  const records = new ArrayBuffer(size);
+  output.copy(Buffer.from(records), 0, 0, size);
+  return { names, records };
+}
+
+export async function refreshLocalFiles(path: string, signal?: AbortSignal) {
+  const estimate = recentListings.get(path);
+  if (!estimate) return;
+  try {
+    const buffer = await readRecords(toNamespacedPath(join(path, '*')), '--files', estimate, signal);
+    const files = decodeFileRefresh(buffer);
+    if (files.names.length >= largeDirectory) {
+      rememberListing(path, buffer.length);
+      return files;
+    }
+  } catch {
+    // A new folder, cloud file, missing stat or partial response needs readdir.
+    signal?.throwIfAborted();
+  }
+  recentListings.delete(path);
 }
 
 function sameName(output: Buffer, start: number, bytes: number, name: string | undefined) {
@@ -100,6 +158,7 @@ function sameName(output: Buffer, start: number, bytes: number, name: string | u
 type DirectoryMetadata = {
   flags: Map<string, Flags>;
   records?: ArrayBuffer;
+  aligned?: boolean;
   localFile?: (name: string, path: string) => FsEntry | undefined;
 };
 
@@ -147,7 +206,7 @@ export function decodeListing(output: Buffer, order?: NameOrder): DirectoryMetad
       if (offset === undefined) break;
       output.copy(target, i * fileRecordSize, offset, offset + fileRecordSize);
     }
-    if (i === order.length) return { flags, records };
+    if (i === order.length) return { flags, records, aligned: !!aligned && count === order.length };
   }
   indexByName();
   for (const name of flags.keys()) if (offsets.has(name)) throw new Error('Conflicting file metadata');
@@ -171,7 +230,7 @@ export async function listingMetadata(path: string, raw: Dirent[], signal?: Abor
     const pattern = toNamespacedPath(join(path, '*'));
     try {
       if (!foldersOnly && compact && raw.every(item => item.isFile())) {
-        return await readFileRecords(pattern, raw, signal);
+        return await readFileRecords(path, pattern, raw, signal);
       }
       const args = foldersOnly ? [pattern] : [pattern, '--metadata'];
       const { stdout } = await runReader(helper, args, {

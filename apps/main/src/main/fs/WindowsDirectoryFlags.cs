@@ -88,12 +88,23 @@ static class TabulaDirectoryFlags
             && file.Created > 0 && file.Changed > 0 && file.Modified > 0 && file.Accessed > 0;
     }
 
-    static void WriteStat(BinaryWriter output, string name, ref FileStat file, byte[] bytes)
+    static readonly Encoding StrictUnicode = new UnicodeEncoding(false, false, true);
+
+    static void WriteStat(BinaryWriter output, string name, ref FileStat file, byte[] bytes, MemoryStream names)
     {
-        // UTF-16 name byte length and name, then a fixed 54-byte record.
-        int length = Encoding.Unicode.GetBytes(name, 0, name.Length, bytes, 0);
-        output.Write((ushort)length);
-        output.Write(bytes, 0, length);
+        if (names == null)
+        {
+            int length = Encoding.Unicode.GetBytes(name, 0, name.Length, bytes, 0);
+            output.Write((ushort)length);
+            output.Write(bytes, 0, length);
+        }
+        else
+        {
+            // Preserve the same order as the records, including across batches.
+            int length = StrictUnicode.GetBytes(name, 0, name.Length, bytes, 0);
+            bytes[length] = bytes[length + 1] = 0;
+            names.Write(bytes, 0, length + 2);
+        }
         output.Write((ushort)(((file.Attributes & FileAttributes.ReadOnly) != 0) ? 33060 : 33206));
         output.Write((uint)file.Volume);
         output.Write((double)file.Id);
@@ -133,12 +144,18 @@ static class TabulaDirectoryFlags
             });
         }
 
-        public void Write(BinaryWriter output, byte[] bytes)
+        public int Write(BinaryWriter output, byte[] bytes, MemoryStream fileNames)
         {
             query.Wait();
+            int written = 0;
             for (int i = 0; i < count; ++i)
-                if (files[i].Id != 0) WriteStat(output, names[i], ref files[i], bytes);
+            {
+                if (files[i].Id == 0) continue;
+                WriteStat(output, names[i], ref files[i], bytes, fileNames);
+                written++;
+            }
             count = 0;
+            return written;
         }
     }
 
@@ -149,8 +166,15 @@ static class TabulaDirectoryFlags
             new DriveInfo(parent.Substring(4, 3)).DriveType == DriveType.Fixed;
     }
 
-    static int ReadListing(Stream stream, IntPtr search, ref FindData data, string parent)
+    // 54-byte records, UTF-16 names and 8-byte footer. Match the IPC reader limit.
+    static bool TooLarge(int count, MemoryStream names)
     {
+        return names != null && count * 54L + names.Length + 8 > 32 * 1024 * 1024;
+    }
+
+    static int ReadListing(Stream stream, IntPtr search, ref FindData data, string parent, bool filesOnly)
+    {
+        using (var names = filesOnly ? new MemoryStream() : null)
         using (var flags = new StringWriter(System.Globalization.CultureInfo.InvariantCulture))
         using (var output = new BinaryWriter(stream))
         {
@@ -158,17 +182,27 @@ static class TabulaDirectoryFlags
             var pending = new Queue<StatBatch>();
             var bytes = new byte[520];
             var batch = IsLocalDrive(parent) ? new StatBatch() : null;
+            int expected = 0, written = 0;
+            if (filesOnly && batch == null) return 1;
             do
             {
-                if (batch == null || (data.Attributes & ~Ordinary) != 0) WriteFlags(flags, ref data);
-                else if (batch.Add(data.Name))
+                if (data.Name == "." || data.Name == "..") continue;
+                if (batch == null || (data.Attributes & ~Ordinary) != 0)
+                {
+                    if (filesOnly) return 1;
+                    WriteFlags(flags, ref data);
+                    continue;
+                }
+                expected++;
+                if (batch.Add(data.Name))
                 {
                     batch.Start(parent);
                     pending.Enqueue(batch);
                     if (pending.Count == limit)
                     {
                         batch = pending.Dequeue();
-                        batch.Write(output, bytes);
+                        written += batch.Write(output, bytes, names);
+                        if (TooLarge(written, names)) return 1;
                     }
                     else batch = new StatBatch();
                 }
@@ -179,7 +213,17 @@ static class TabulaDirectoryFlags
                 batch.Start(parent);
                 pending.Enqueue(batch);
             }
-            while (pending.Count != 0) pending.Dequeue().Write(output, bytes);
+            while (pending.Count != 0) written += pending.Dequeue().Write(output, bytes, names);
+            if (filesOnly)
+            {
+                // A successful exit certifies that EVERY enumerated name had
+                // a fresh ordinary file stat, including the final partial batch.
+                if (written != expected || TooLarge(written, names)) return 1;
+                names.WriteTo(stream);
+                output.Write(written);
+                output.Write(0x314C4654); // TFL1
+                return 0;
+            }
             output.Write((ushort)0);
             flags.WriteLine(".");
             output.Write(Encoding.ASCII.GetBytes(flags.ToString()));
@@ -189,7 +233,8 @@ static class TabulaDirectoryFlags
 
     static int Main(string[] args)
     {
-        if (args.Length != 1 && (args.Length != 2 || args[1] != "--metadata")) return 1;
+        bool filesOnly = args.Length == 2 && args[1] == "--files";
+        if (args.Length != 1 && !filesOnly && (args.Length != 2 || args[1] != "--metadata")) return 1;
         FindData data;
         // FindExInfoBasic skips short names, FIND_FIRST_EX_LARGE_FETCH batches enumeration.
         IntPtr search = FindFirstFileEx(args[0], 1, out data, 0, IntPtr.Zero, 2);
@@ -198,7 +243,7 @@ static class TabulaDirectoryFlags
         {
             if (args.Length == 2)
                 return ReadListing(new BufferedStream(Console.OpenStandardOutput(), 65536), search,
-                    ref data, args[0].Substring(0, args[0].Length - 1));
+                    ref data, args[0].Substring(0, args[0].Length - 1), filesOnly);
             using (var output = new StreamWriter(Console.OpenStandardOutput(), Encoding.ASCII, 16384))
             {
                 do { WriteFlags(output, ref data); } while (FindNextFile(search, out data));

@@ -21,6 +21,61 @@ function record(name: string, id: number) {
   return result;
 }
 
+function refreshBuffer(names: string[]) {
+  const stats = names.map((name, i) => record(name, i + 1).subarray(-54));
+  const footer = Buffer.from('\0\0\0\0TFL1');
+  footer.writeUInt32LE(names.length);
+  return Buffer.concat([...stats, Buffer.from(names.join('\0') + '\0', 'utf16le'), footer]);
+}
+
+it('decodes fresh ordered file records and rejects partial, ambiguous or unsafe refreshes', () => {
+  const names = ['β 🐣.txt', 'a.txt', '项目.txt'];
+  const buffer = refreshBuffer(names);
+  const decoded = attributes.decodeFileRefresh(buffer);
+  expect(decoded.names).toEqual(names);
+  expect(Buffer.from(decoded.records)).toEqual(Buffer.concat(names.map((name, i) => record(name, i + 1).subarray(-54))));
+  const wrongMode = Buffer.from(buffer);
+  wrongMode.writeUInt16LE(0, 54);
+  const wrongCount = Buffer.from(buffer);
+  wrongCount.writeUInt32LE(2, buffer.length - 8);
+  const missingTerminator = Buffer.from(buffer);
+  missingTerminator.writeUInt16LE(65, buffer.length - 10);
+  for (const bad of [buffer.subarray(0, -1), buffer.subarray(2), wrongMode, wrongCount, missingTerminator,
+    refreshBuffer(['a', 'a']), refreshBuffer(['z', 'a', 'z']), refreshBuffer(['', 'b']), refreshBuffer(['..']), refreshBuffer(['..\\other']),
+    refreshBuffer(['a/b']), refreshBuffer(['a:b']), refreshBuffer(['a'.repeat(256)])]) {
+    expect(() => attributes.decodeFileRefresh(bad)).toThrow();
+  }
+});
+
+it('uses one fresh scan for a pane refresh, retains lazy paths and honors cancellation and folder scope', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'tabula-refresh-'));
+  try {
+    const names = ['文.txt', 'new.txt'];
+    const refresh = vi.spyOn(attributes, 'refreshLocalFiles').mockResolvedValue(attributes.decodeFileRefresh(refreshBuffer(names)));
+    const scan = vi.spyOn(fs, 'readdir');
+    const controller = new AbortController();
+    const pane = () => listDir(root, controller.signal, undefined, true);
+    const result = await pane();
+    if (!result.ok || !('records' in result.data)) throw new Error('Expected a fresh local listing');
+    expect(scan).not.toHaveBeenCalled();
+    const { entries, ...transfer } = result.data;
+    expect(Array.from(entries, e => e.path)).toEqual(names.map(n => join(root, n)));
+    expect(Array.from(entries, e => e.name)).toEqual(names);
+    expect(unpackDirectory(transfer).entries.map(e => [e.name, e.size])).toEqual([['文.txt', 124], ['new.txt', 125]]);
+    await listDir(root);
+    await listDir(root, controller.signal, 'folders', true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(scan).toHaveBeenCalledTimes(2);
+    refresh.mockResolvedValueOnce(undefined);
+    expect(await pane()).toMatchObject({ ok: true, data: { total: 0, entries: [] } });
+    refresh.mockImplementationOnce(async () => { controller.abort(); return undefined; });
+    expect((await pane()).ok).toBe(false);
+    expect(scan).toHaveBeenCalledTimes(3);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 it('streams complete local pane listings in readdir order and falls back for missing, online or mixed entries', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'tabula-transfer-'));
   try {
