@@ -17,13 +17,14 @@ async function setup(isPackaged = true, version = '1.0.0') {
   });
   const load = vi.fn(() => ({ autoUpdater: client }));
   const app = Object.assign(new EventEmitter(), { getVersion: () => version, isPackaged, getPath: () => profile });
+  const send = vi.fn();
   vi.doMock('electron', () => ({
     app,
-    BrowserWindow: { getAllWindows: () => [] },
+    BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send } }] },
   }));
   vi.doMock('electron-updater', load);
   const api = await import('../updater');
-  return { api, client, load, app, profile };
+  return { api, client, load, app, profile, send };
 }
 
 afterEach(() => {
@@ -91,6 +92,18 @@ it('checks preview releases after the first frame and periodically, stopping on 
   expect(client.checkForUpdates).toHaveBeenCalledTimes(2);
 });
 
+it('does not flash a network error while the first release on this channel is still building', async () => {
+  const { api, client, send } = await setup(true, '0.1.2-preview.2');
+  const pending = Object.assign(new Error('pending'), { code: 'ERR_UPDATER_NO_PUBLISHED_VERSIONS' });
+  client.checkForUpdates.mockImplementationOnce(async () => {
+    client.emit('error', pending);
+    throw pending;
+  }).mockImplementationOnce(() => client.emit('update-available', { version: '0.1.2-preview.3' }));
+  expect(await api.checkForUpdates()).toMatchObject({ state: 'not-available', error: undefined });
+  expect(send.mock.calls.map(([, data]) => data?.state).filter(Boolean)).toEqual(['checking', 'not-available']);
+  expect(await api.checkForUpdates()).toMatchObject({ state: 'available', available: { version: '0.1.2-preview.3' } });
+});
+
 it('respects the installer opt-out and runtime changes while keeping manual checks available', async () => {
   vi.useFakeTimers();
   const {api, client, load, app, profile} = await setup();
@@ -113,10 +126,15 @@ it('respects the installer opt-out and runtime changes while keeping manual chec
 });
 
 it('recovers from errors without disclosing the remote response or interrupting an active download', async () => {
-  const { api, client } = await setup();
-  client.checkForUpdates.mockRejectedValueOnce(new Error('raw feed'))
+  const { api, client, send } = await setup();
+  client.checkForUpdates.mockImplementationOnce(async () => {
+    const offline = new Error('raw feed');
+    client.emit('error', offline);
+    throw offline;
+  })
     .mockImplementation(() => client.emit('update-available', { version:'1.1.0' }));
   expect((await api.checkForUpdates()).error).not.toContain('raw feed');
+  expect(send.mock.calls.map(([, data]) => data?.state).filter(Boolean)).toEqual(['checking', 'error']);
   expect(await api.checkForUpdates()).toMatchObject({state:'available', error:undefined});
   client.downloadUpdate.mockImplementationOnce(() => client.emit('download-progress',
     {percent:45, bytesPerSecond:12, transferred:45, total:100}));

@@ -56,6 +56,11 @@ function transition(state: UpdateStatus['state'], extra: Partial<UpdateStatus> =
   broadcast(IpcChannels.UPDATE_GET_STATUS, getStatus());
 }
 
+function notAvailable() {
+  transition('not-available');
+  broadcast(IpcChannels.UPDATE_NOT_AVAILABLE);
+}
+
 function failed(error: unknown) {
   if (status.state === 'error') return; // electron-updater may emit and reject for one request.
   const message = error instanceof Error ? error.message : String(error);
@@ -101,10 +106,7 @@ export async function initUpdater(): Promise<void> {
     transition('available', { available });
     broadcast(IpcChannels.UPDATE_AVAILABLE, available);
   });
-  autoUpdater.on('update-not-available', () => {
-    transition('not-available');
-    broadcast(IpcChannels.UPDATE_NOT_AVAILABLE);
-  });
+  autoUpdater.on('update-not-available', notAvailable);
   autoUpdater.on('download-progress', (p: ProgressInfo) => {
     if (status.state !== 'downloading') return;
     const percent = Number.isFinite(p.percent) ? Math.max(0, Math.min(100, p.percent)) : 0;
@@ -117,7 +119,10 @@ export async function initUpdater(): Promise<void> {
     transition('downloaded', { available });
     broadcast(IpcChannels.UPDATE_DOWNLOADED, available);
   });
-  autoUpdater.on('error', failed);
+  // Checks both emit and reject. Handle their result once, before notifying any windows.
+  autoUpdater.on('error', error => {
+    if (status.state !== 'checking') failed(error);
+  });
   autoUpdater.on('update-cancelled', () => transition('idle'));
   client = autoUpdater;
   log.info('[updater] ' + status.currentVersion + ' (' + status.channel + ')');
@@ -134,7 +139,13 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
     await initUpdater();
     await client!.checkForUpdates();
     if (status.state === 'checking') failed(new Error('Missing update result'));
-  } catch (error) { failed(error); }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ERR_UPDATER_NO_PUBLISHED_VERSIONS') {
+      notAvailable();
+    } else {
+      failed(error);
+    }
+  }
   return getStatus();
 }
 

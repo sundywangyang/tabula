@@ -16,7 +16,7 @@
     "@tabula/ext-api": "workspace:*",
     "electron-log": "^5.4.4",
     "electron-store": "^8.2.0",
-    "electron-updater": "^6.8.3",
+    "electron-updater": "6.8.3",
     "fflate": "^0.8.3",
     "fswin": "3.25.1108",
     "jszip": "^3.10.1",

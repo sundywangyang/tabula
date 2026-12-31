@@ -1,0 +1,60 @@
+diff --git a/out/providers/GitHubProvider.js b/out/providers/GitHubProvider.js
+--- a/out/providers/GitHubProvider.js
++++ b/out/providers/GitHubProvider.js
+@@ -116,22 +116,30 @@
+                 throw e;
+             }
+         };
+-        try {
+-            let channel = this.channel;
+-            if (this.updater.allowPrerelease && ((_d = semver.prerelease(tag)) === null || _d === void 0 ? void 0 : _d[0])) {
+-                channel = this.getCustomChannelName(String((_e = semver.prerelease(tag)) === null || _e === void 0 ? void 0 : _e[0]));
+-            }
+-            rawData = await fetchData(channel);
+-        }
+-        catch (e) {
+-            if (this.updater.allowPrerelease) {
+-                // Allow fallback to `latest.yml`
+-                rawData = await fetchData(this.getDefaultChannelName());
+-            }
+-            else {
+-                throw e;
+-            }
+-        }
++        // A pushed tag can appear in releases.atom while its release is still a draft.
++        // Keep the selected channel and bind notes and downloads to the manifest that succeeded.
++        const candidates = new Map([[tag, latestRelease]]);
++        const channel = semver.prerelease(tag)?.[0];
++        for (const entry of feed.getElements("entry")) {
++            const older = hrefRegExp.exec(entry.element("link").attribute("href"))?.[1];
++            if (older === tag || (semver.valid(older) && semver.lt(older, tag) && semver.prerelease(older)?.[0] === channel)) {
++                candidates.set(older, entry);
++            }
++        }
++        for ([tag, latestRelease] of candidates) {
++            try {
++                rawData = await fetchData(this.channel);
++                break;
++            }
++            catch (e) {
++                if (e.code !== "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND") {
++                    throw e;
++                }
++            }
++        }
++        if (rawData === undefined) {
++            throw (0, builder_util_runtime_1.newError)("No published manifests on this channel", "ERR_UPDATER_NO_PUBLISHED_VERSIONS");
++        }
+         const result = (0, Provider_1.parseUpdateInfo)(rawData, channelFile, channelFileUrl);
+         if (result.releaseName == null) {
+             result.releaseName = latestRelease.elementValueOrEmpty("title");
+@@ -159,6 +167,9 @@
+             return releaseInfo.tag_name;
+         }
+         catch (e) {
++            if (e instanceof builder_util_runtime_1.HttpError && e.statusCode === 404) {
++                return null;
++            }
+             throw (0, builder_util_runtime_1.newError)(`Unable to find latest version on GitHub (${url}), please ensure a production release exists: ${e.stack || e.message}`, "ERR_UPDATER_LATEST_VERSION_NOT_FOUND");
+         }
+     }
