@@ -68,7 +68,8 @@ import { getShellProvider } from '../providers/shell';
 import * as tagsStore from '../store/tags-store';
 import { undoManager } from '../undo/undo-manager';
 import { recordActivity } from '../store/activity-store';
-import { folderIcons, migrateFolderIcons } from '../services/folder-icons';
+import { FileMetadata } from '../store/file-metadata';
+import { folderIcons } from '../services/folder-icons';
 import { DragIconCache, fitDragIcon } from './drag-icon-cache';
 
 import type { IpcContext } from './context';
@@ -78,11 +79,14 @@ export type { IpcContext } from './context';
 
 export function registerIpcHandlers(ctx: IpcContext) {
   const watchedSenders = new Set<number>();
+  const metadata = new FileMetadata(() => {
+    for (const win of ctx.windowManager.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcChannels.LIBRARY_CHANGED);
+  });
   const directoryWatch = new DirectoryWatchManager((id, event) => {
     const target = ctx.windowManager.getAllWindows().find((window) => !window.isDestroyed() && window.webContents.id === id);
     if (target && !event.error && !event.names) void extensionHost.fileSystem(event.path,'change');
     target?.webContents.send(IpcChannels.FS_DIRECTORY_CHANGED, event);
-  });
+  }, undefined, (path, name) => metadata.note(path, name));
   ipcMain.handle(IpcChannels.FS_WATCH_DIRECTORY, (event, paneId: string, path: string, token: string, incremental?: boolean) => {
     const id = event.sender.id;
     if (!watchedSenders.has(id)) {
@@ -110,7 +114,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
         if (await runAppKit({action:'alias',source,destination})!==true) throw Error(uiText('创建替身失败'));
       } else throw Error(uiText('当前系统不支持快捷方式，可使用符号链接'));
     },
-    migrate: (mappings, copy) => { tagsStore.migrateTags(mappings, copy); migrateFolderIcons(mappings, copy); }, record: recordActivity,
+    migrate: (mappings, copy) => metadata.migrate(mappings, copy), record: recordActivity,
   });
   const macClipboard=macFileClipboard();
   const transfers = new TransferJobs(fileOperations, (job) => {
@@ -187,6 +191,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     const listing = result.data;
     let tagsByPath: Record<string, string[]> | undefined;
     try {
+      await metadata.reconcile(p, listing.entries, () => undoManager.busy).catch(error => console.warn('[metadata]', error));
       tagsByPath = tagsStore.getDirectoryTags(listing.entries);
     } catch (error) {
       // A broken tag file must not block browsing or clear known tags.
@@ -527,9 +532,13 @@ export function registerIpcHandlers(ctx: IpcContext) {
 
   // =================== Config ===================
   ipcMain.handle(IpcChannels.CFG_GET, (_e, key: keyof AppConfig) => getConfig(key));
-  ipcMain.handle(IpcChannels.CFG_SET, (_e, key: keyof AppConfig, value: unknown) =>
-    setConfig(key, value as never),
-  );
+  ipcMain.handle(IpcChannels.CFG_SET, async (_e, key: keyof AppConfig, value: unknown) => {
+    setConfig(key, value as never);
+    if ((key === 'pinnedFiles' || key === 'favorites') && Array.isArray(value)) {
+      const paths = value.map(v => typeof v === 'string' ? v : v?.path).filter(p => typeof p === 'string');
+      await metadata.track(paths).catch(error => console.warn('[metadata]',error));
+    }
+  });
   ipcMain.handle(IpcChannels.CFG_ALL, () => getAllConfig());
   // Window sessions can include thousands of selected paths. Keep those out
   // of the sidebar's focus-time refresh.
@@ -610,7 +619,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
 
   registerArchiveHandlers();
 
-  registerTagHandlers();
+  registerTagHandlers(path => metadata.remember(path));
 
   // =================== Undo / Redo (G012) ===================
   // 弹栈 → 执行 op.undo() → 推到 redo 栈。

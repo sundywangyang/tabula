@@ -23,7 +23,7 @@ async function matchesSearch(path: string, versions: SearchVersion[]) {
 
 export interface OperationHooks {
   shortcut?: (source:string, destination:string) => Promise<void>;
-  migrate?: (mappings: Array<{ source: string; destination: string }>, copy?: boolean) => void;
+  migrate?: (mappings: Array<{ source: string; destination: string }>, copy?: boolean) => unknown;
   record?: (event: { operation: string; phase: 'do' | 'undo' | 'redo'; paths: string[]; destinations?: string[] }) => void;
 }
 
@@ -101,6 +101,7 @@ export class FileOperations {
 
   private async transfer(request: MoveOrCopyRequest, mode: 'copy' | 'move', control?: TransferControl): Promise<Result<void>> {
     let firstExecution = true;
+    let restoreMetadata: unknown;
     const backup = join(this.backupRoot, randomUUID());
     const plans = request.sources.map((source, index) => ({
       source, destination: request.destinations?.[index] ?? join(request.destination, basename(source)),
@@ -239,7 +240,7 @@ export class FileOperations {
             if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error;
           }
         }
-        this.hooks.migrate?.(plans.map(p => ({ source: p.source, destination: p.destination })), mode === 'copy');
+        restoreMetadata = this.hooks.migrate?.(plans.map(p => ({ source: p.source, destination: p.destination })), mode === 'copy');
       } catch (error) {
         const rollbackErrors: string[] = [];
         try { await restoreDirectories(); } catch (error) { rollbackErrors.push(String(error)); }
@@ -267,6 +268,7 @@ export class FileOperations {
       await restoreDirectories();
       for (const plan of [...plans].reverse()) await undoPlan(plan);
       if (mode === 'move') this.hooks.migrate?.(plans.map(p => ({ source: p.destination, destination: p.source })));
+      if (typeof restoreMetadata === 'function') restoreMetadata();
     }, backup, plans.map(p => p.source), plans.map(p => p.destination));
   }
 

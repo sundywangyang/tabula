@@ -4,6 +4,7 @@
  * electron-store 持久化，key = 文件路径，value = 标签数组。
  * 设计简洁：path → string[]
  */
+import { migrateRecords, type Mapping } from '../store/path-metadata';
 import Store from 'electron-store';
 
 interface TagsSchema {
@@ -65,16 +66,6 @@ export function getAllTags(): Record<string, string[]> {
 }
 
 /** Apply all mappings from the same snapshot: cycles and directory descendants are safe. */
-export function migrateTags(mappings: Array<{ source: string; destination: string }>, copy = false): void {
-  const current = getAllTags();
-  const next = { ...current };
-  const key = (p: string) => /^[a-z]:|^\\\\/i.test(p) ? p.replace(/\\/g, '/').toLowerCase() : p.replace(/\\/g, '/');
-  const updates: Record<string, string[]> = {};
-  for (const [path, tags] of Object.entries(current)) {
-    const mapping = mappings.find(({ source }) => key(path) === key(source) || key(path).startsWith(key(source).replace(/\/$/, '') + '/'));
-    if (!mapping) continue;
-    if (!copy) delete next[path];
-    updates[mapping.destination + path.slice(mapping.source.length)] = tags;
-  }
-  getStore().set('tags', { ...next, ...updates });
+export function migrateTags(mappings: Mapping[], copy = false) {
+  return migrateRecords(getAllTags, tags => getStore().set('tags', tags), mappings, copy);
 }

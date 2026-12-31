@@ -1,4 +1,5 @@
 import { uiText,language } from '@tabula/core/locale';
+import { useSettingsStore } from '../settings-store';
 import { useFileStore } from '../file-store';
 import { useLayoutStore } from '../layout-store';
 import { useUiDialogsStore, type DeleteConfirmation } from '../ui-dialogs-store';
@@ -46,7 +47,8 @@ export function requestDeletion(paneId: string, permanent: boolean, menuPaths?: 
   const data: DeleteConfirmation = { paneId, paths };
   if (bin) data.bin = { tabId: tab.id, items: files.trashItems };
   if (bin || permanent) dialogs.setConfirmPermanentDelete(data);
-  else dialogs.setConfirmDelete(data);
+  else if (useSettingsStore.getState().confirmDelete) dialogs.setConfirmDelete(data);
+  else void confirmDeletion(data, false).catch(error => files.showToast(String(error), 'error'));
   return true;
 }
 

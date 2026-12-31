@@ -20,6 +20,7 @@ export const IpcChannels = {
   FS_CHECK_DIRECTORY: 'fs:check-directory',
   FS_LIST_DIR: 'fs:list-dir',
   FS_CANCEL_LIST: 'fs:cancel-list',
+  LIBRARY_CHANGED: 'library:changed',
   FS_CHANGED: 'fs:changed',
   FS_READ_WATCH_BATCH: 'fs:read-watch-batch',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',

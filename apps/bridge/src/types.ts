@@ -586,6 +586,7 @@ export interface AppConfig {
   namedWorkspaces?: NamedWorkspace[];
   pinyinJump?: boolean;
   recentFiles?: string[];
+  favorites?: { id: string; path: string; label: string; addedAt: number }[];
   pinnedFiles?: string[];
   recordRecent?: boolean;
   searchRoots?: string[];

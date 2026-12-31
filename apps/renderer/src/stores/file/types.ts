@@ -128,6 +128,7 @@ export interface PaneFileData {
   slideshow?: boolean;
   viewMode: ViewMode;
   iconSize?: number;
+  customSort?: boolean;
   sortBy?: SortField;
   sortDir?: SortDir;
   columnWidths?: FolderViewSettings['columnWidths'];
@@ -310,6 +311,7 @@ export interface FileStore {
   setGroupBy: (paneId: string, mode: GroupByMode) => void;
   cycleSort: (field: SortField, paneId?: string) => void;
   toggleShowHidden: () => void;
+  setDefaultSort: (field: SortField, direction: SortDir) => void;
   toggleShowExtensions: () => void;
   hydrateFromConfig: (snapshot?: AppConfig) => Promise<void>;
 

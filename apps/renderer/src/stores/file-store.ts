@@ -429,6 +429,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId],
           viewMode: rememberedView?.viewMode ?? fallbackView,
           iconSize: rememberedView?.iconSize,
+          customSort: rememberedView?.sortBy !== undefined || rememberedView?.sortDir !== undefined,
           sortBy: rememberedView?.sortBy ?? s.sortBy,
           sortDir: rememberedView?.sortDir !== undefined ? rememberedView.sortDir : s.sortDir,
           columnWidths: rememberedView?.columnWidths ?? {},
@@ -583,6 +584,18 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }));
     },
 
+    setDefaultSort: (sortBy, sortDir) => {
+      const { activePaneId } = useLayoutStore.getState();
+      const pane = get().panes[activePaneId];
+      const patch = { sortBy, sortDir };
+      // Folders with no local override inherit defaults. Respect overrides in other panes.
+      set(s => ({ ...patch, panes: Object.fromEntries(Object.entries(s.panes).map(([id,data])=>
+        [id, id===activePaneId || !data.customSort ? { ...data,...patch } : data])) }));
+      if (pane?.customSort) saveFolderView(activePaneId, patch);
+      void persistConfig(SORTBY_KEY, sortBy);
+      void persistConfig(SORTDIR_KEY, sortDir);
+    },
+
     cycleSort: (field, paneId) => {
       const pane = paneId ? get().panes[paneId] : undefined;
       const sortBy = pane?.sortBy ?? get().sortBy;
@@ -596,7 +609,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         else nextDir = 'asc';
       }
       if (paneId && pane) {
-        set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId], sortBy: field, sortDir: nextDir } } }));
+        set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId], customSort: true, sortBy: field, sortDir: nextDir } } }));
         saveFolderView(paneId, { sortBy: field, sortDir: nextDir });
       } else {
         set({ sortBy: field, sortDir: nextDir });
@@ -690,7 +703,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       // POSIX rename(2) 在目标已存在时静默覆盖 — 必须 stat 预检
       // 注意:排除"自己改自己名"的情况(trimmed === oldName 已上面拦截,但 basename
       // 大小写敏感的 FS 上 case-only rename 是允许的,这里也放过)
-      if (newPath !== oldPath) {
+      if (!sameFilePath(newPath, oldPath)) {
         const exists = await window.tabula.fs.stat(newPath);
         if (exists.ok) {
           const msg = uiText`重命名失败: 已存在同名项 "${trimmed}"`;

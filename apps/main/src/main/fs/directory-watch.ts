@@ -18,16 +18,17 @@ type WatchEntry = {
 /** One watcher per window and pane. Tokens prevent stale cleanup removing a newer watcher. */
 export class DirectoryWatchManager {
   private entries = new Map<string, WatchEntry>();
-  constructor(private readonly notify: (owner: number, event: DirectoryWatchEvent) => void, private readonly createWatcher = watch) {}
+  constructor(private readonly notify: (owner: number, event: DirectoryWatchEvent) => void, private readonly createWatcher = watch, private readonly onName?: (path:string, name:string) => void) {}
 
   start(owner: number, paneId: string, path: string, token: string, incremental = false): void {
     if (!paneId || !path || !token) throw new Error(uiText('目录监听参数无效'));
     const key = `${owner}:${paneId}`;
     this.close(key);
     const event = { paneId, path, token };
-    const watcher = this.createWatcher(path, { persistent: false }, (_kind, name) => {
+    const watcher = this.createWatcher(path, { persistent: false }, (kind, name) => {
       const entry = this.entries.get(key);
       if (!entry || entry.watcher !== watcher) return;
+      if (kind === 'rename' && name) this.onName?.(path, String(name));
       if (incremental && !entry.uncertain) {
         if (validWatchName(name)) entry.names.add(name);
         else entry.uncertain = true;

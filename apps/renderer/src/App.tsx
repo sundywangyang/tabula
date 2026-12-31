@@ -376,6 +376,10 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
     const offArchiveUpdate = window.tabula.archive.onJobUpdate((progress) => {
       useFileStore.getState().updateArchiveJob(progress);
     });
+    const offLibrary = window.tabula.events.on(IpcChannels.LIBRARY_CHANGED, () => {
+      window.dispatchEvent(new Event('tabula-library-changed'));
+      void useFavoritesStore.getState().hydrate();
+    });
     const offFileChange = window.tabula.events.on(IpcChannels.FS_CHANGED, () => {
       const file = useFileStore.getState();
       for (const paneId of Object.keys(file.panes)) void file.refresh(paneId);
@@ -394,6 +398,7 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
       window.removeEventListener('tabula:batch-rename', onBatchRename);
       offRunCommand();
       offArchiveUpdate();
+      offLibrary();
       offFileChange();
       offPeerDrag();
     };

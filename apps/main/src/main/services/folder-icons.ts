@@ -1,4 +1,5 @@
 import { uiText } from '@tabula/core/locale';
+import { migrateRecords, type Mapping } from '../store/path-metadata';
 import Store from 'electron-store';
 import { nativeImage } from 'electron';
 import { promises as fs } from 'node:fs';
@@ -7,18 +8,13 @@ import { runCommand, type CommandRunner } from './network';
 interface IconRecord { data: string; originalIni: string | null; writable: boolean }
 let store: Store<{ icons: Record<string, IconRecord> }> | undefined;
 const storage = (): Store<{ icons: Record<string, IconRecord> }> => store ??= new Store<{ icons: Record<string, IconRecord> }>({ name: 'tabula-folder-icons', defaults: { icons: {} } });
+export function iconPaths() { return Object.keys(storage().get('icons', {})); }
 export function folderIcons(paths: string[]): Record<string, string> {
   const icons = storage().get('icons', {});
   return Object.fromEntries(paths.filter(p => icons[p]).map(p => [p, icons[p].data]));
 }
-export function migrateFolderIcons(mappings: Array<{ source: string; destination: string }>, copy = false) {
-  const icons = storage().get('icons', {}); const next = { ...icons };
-  const updates: Record<string, IconRecord> = {};
-  for (const [path, value] of Object.entries(icons)) {
-    const mapping = mappings.find(m => path === m.source || path.startsWith(m.source + '\\') || path.startsWith(m.source + '/'));
-    if (mapping) { if (!copy) delete next[path]; updates[mapping.destination + path.slice(mapping.source.length)] = value; }
-  }
-  storage().set('icons', { ...next, ...updates });
+export function migrateFolderIcons(mappings: Mapping[], copy = false) {
+  return migrateRecords(() => storage().get('icons', {}), icons => storage().set('icons', icons), mappings, copy);
 }
 export async function setFolderIcon(path: string, image?: string, reset = false, run: CommandRunner = runCommand): Promise<string | null> {
   const stat = await fs.stat(path);

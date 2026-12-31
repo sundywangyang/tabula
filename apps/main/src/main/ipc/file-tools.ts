@@ -16,18 +16,21 @@ export function registerFileToolsHandlers(ctx: IpcContext, operations: FileOpera
 
 }
 
-export function registerTagHandlers() {
+export function registerTagHandlers(remember?: (path:string)=>Promise<void>) {
   // =================== Tags (G008: 文件标记) ===================
   const tagsResult = (operation: () => unknown) => { try { return ok(operation()); } catch (error) { return mapError(error); } };
   ipcMain.handle(IpcChannels.TAGS_GET, (_e, path: string) => tagsResult(() => tagsStore.getTags(path)));
   ipcMain.handle(IpcChannels.TAGS_SET, (_e, path: string, tags: string[]) => {
-    return tagsResult(() => tagsStore.setTags(path, tags));
+    const result = tagsResult(() => tagsStore.setTags(path, tags));
+    return result.ok && remember ? remember(path).then(() => result) : result;
   });
   ipcMain.handle(IpcChannels.TAGS_ADD, (_e, path: string, tag: string) => {
-    return tagsResult(() => tagsStore.addTag(path, tag));
+    const result = tagsResult(() => tagsStore.addTag(path, tag));
+    return result.ok && remember ? remember(path).then(() => result) : result;
   });
   ipcMain.handle(IpcChannels.TAGS_REMOVE, (_e, path: string, tag: string) => {
-    return tagsResult(() => tagsStore.removeTag(path, tag));
+    const result = tagsResult(() => tagsStore.removeTag(path, tag));
+    return result.ok && remember ? remember(path).then(() => result) : result;
   });
 
 }

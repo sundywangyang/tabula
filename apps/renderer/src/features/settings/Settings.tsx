@@ -192,15 +192,15 @@ export function Settings({ onClose }: SettingsProps) {
   const showDotFiles = useFileStore(s => s.showDotFiles);
   const showSystem = useFileStore(s => s.showSystem);
   const showHidden = useFileStore((s) => s.showHidden);
-  const showExtensions = useSettingsStore((s) => s.showExtensions);
-  const sortBy = useSettingsStore((s) => s.sortBy);
-  const sortDir = useSettingsStore((s) => s.sortDir);
+  const showExtensions = useFileStore(s => s.showExtensions);
+  const paneId = useLayoutStore(s => s.activePaneId);
+  const sortBy = useFileStore(s => s.panes[paneId]?.sortBy ?? s.sortBy);
+  const sortDir = useFileStore(s => s.panes[paneId]?.sortDir !== undefined ? s.panes[paneId].sortDir : s.sortDir);
   const confirmDelete = useSettingsStore((s) => s.confirmDelete);
   const language = useSettingsStore((s) => s.language);
   const setVisibility = useFileStore(s => s.setVisibility);
-  const setShowExtensions = useSettingsStore((s) => s.setShowExtensions);
-  const setSortBy = useSettingsStore((s) => s.setSortBy);
-  const setSortDir = useSettingsStore((s) => s.setSortDir);
+  const setShowExtensions = useFileStore(s => s.toggleShowExtensions);
+  const setDefaultSort = useFileStore(s => s.setDefaultSort);
   const setConfirmDelete = useSettingsStore((s) => s.setConfirmDelete);
   const setLanguage = useSettingsStore((s) => s.setLanguage);
   const setTheme = useSettingsStore((s) => s.setTheme);
@@ -350,13 +350,13 @@ export function Settings({ onClose }: SettingsProps) {
                   label={uiText("排序方式")}
                   value={sortBy}
                   options={SORT_OPTIONS}
-                  onChange={(v) => setSortBy(v as SortField)}
+                  onChange={(v) => setDefaultSort(v as SortField, sortDir ?? 'asc')}
                 />
                 <Select
-                  label="排序方向"
-                  value={sortDir}
-                  options={SORT_DIR_OPTIONS}
-                  onChange={(v) => setSortDir(v as SortDir)}
+                  label={uiText("排序方向")}
+                  value={sortDir ?? 'none'}
+                  options={[...SORT_DIR_OPTIONS, {value: 'none', label: uiText('不排序')}]}
+                  onChange={(v) => setDefaultSort(sortBy, v === 'none' ? null : v as SortDir)}
                 />
               </SettingsSection>
             )}
@@ -368,8 +368,8 @@ export function Settings({ onClose }: SettingsProps) {
                   description={message || (changing ? uiText('正在读取资源管理器设置…') : uiText('添加到当前用户的文件夹和目录空白处右键菜单，可在“显示更多选项”中找到。'))}
                   checked={explorer} onChange={value => { if (!changing) void updateMenu(value); }} />}
                 <Toggle
-                  label="确认删除"
-                  description="删除文件前显示确认对话框"
+                  label={uiText("确认删除")}
+                  description={uiText("移到回收站前询问。永久删除始终需要确认。")}
                   checked={confirmDelete}
                   onChange={setConfirmDelete}
                 />

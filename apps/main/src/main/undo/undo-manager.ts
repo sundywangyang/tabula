@@ -131,6 +131,8 @@ export class UndoManager {
   private stack: UndoOperation[] = [];
   private redoStack: UndoOperation[] = [];
   private readonly maxSize: number;
+  private mutations = 0;
+  get busy() { return this.mutations !== 0; }
   private pending: Promise<unknown> = Promise.resolve();
   private disposals = new Set<Promise<void>>();
 
@@ -176,7 +178,8 @@ export class UndoManager {
 
   /** Serialize file mutations with undo/redo, including irreversible operations. */
   enqueue<T>(action: () => Promise<T>): Promise<T> {
-    const next = this.pending.then(action);
+    this.mutations++;
+    const next = this.pending.then(action).finally(() => { this.mutations--; });
     this.pending = next.catch(() => undefined);
     return next;
   }
