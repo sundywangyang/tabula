@@ -11,6 +11,7 @@
  * - 语言
  * - 快捷键
  */
+import { uiText } from '@tabula/core/locale';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Palette, Files, MousePointer2, Globe2, Keyboard, Puzzle, Info, Check, X } from 'lucide-react';
 import { appIcon } from '../../components/app-icon';
@@ -26,25 +27,25 @@ import { UpdateSettings } from '../update/UpdateNotification';
 import './Settings.css';
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; desc: string }[] = [
-  { value: 'light', label: '浅色', desc: '明亮的浅色主题' },
-  { value: 'dark', label: '深色', desc: '深色主题,适合夜间使用' },
-  { value: 'system', label: '跟随系统', desc: '自动跟随操作系统的外观设置' },
+  { value: 'light', label: uiText('浅色'), desc: uiText('明亮的浅色主题') },
+  { value: 'dark', label: uiText('深色'), desc: uiText('深色主题,适合夜间使用') },
+  { value: 'system', label: uiText('跟随系统'), desc: uiText('自动跟随操作系统的外观设置') },
 ];
 
 const SORT_OPTIONS: { value: SortField; label: string }[] = [
-  { value: 'name', label: '名称' },
-  { value: 'size', label: '大小' },
-  { value: 'mtime', label: '修改时间' },
-  { value: 'type', label: '类型' },
+  { value: 'name', label: uiText('名称') },
+  { value: 'size', label: uiText('大小') },
+  { value: 'mtime', label: uiText('修改时间') },
+  { value: 'type', label: uiText('类型') },
 ];
 
 const SORT_DIR_OPTIONS: { value: SortDir; label: string }[] = [
-  { value: 'asc', label: '升序 ↑' },
-  { value: 'desc', label: '降序 ↓' },
+  { value: 'asc', label: uiText('升序 ↑') },
+  { value: 'desc', label: uiText('降序 ↓') },
 ];
 
 const LANG_OPTIONS: { value: Language; label: string }[] = [
-  { value: 'zh-CN', label: '简体中文' },
+  { value: 'zh-CN', label: uiText('简体中文') },
   { value: 'en-US', label: 'English' },
 ];
 
@@ -57,13 +58,13 @@ interface TabDef {
 }
 
 const TABS: TabDef[] = [
-  { id: 'appearance', label: '外观', icon: <Palette size={16} /> },
-  { id: 'filelist', label: '文件列表', icon: <Files size={16} /> },
-  { id: 'operations', label: '操作', icon: <MousePointer2 size={16} /> },
-  { id: 'language', label: '语言', icon: <Globe2 size={16} /> },
-  { id: 'shortcuts', label: '快捷键', icon: <Keyboard size={16} /> },
-  { id: 'extensions', label: '扩展', icon: <Puzzle size={16} /> },
-  { id: 'about', label: '关于', icon: <Info size={16} /> },
+  { id: 'appearance', label: uiText('外观'), icon: <Palette size={16} /> },
+  { id: 'filelist', label: uiText('文件列表'), icon: <Files size={16} /> },
+  { id: 'operations', label: uiText('操作'), icon: <MousePointer2 size={16} /> },
+  { id: 'language', label: uiText('语言'), icon: <Globe2 size={16} /> },
+  { id: 'shortcuts', label: uiText('快捷键'), icon: <Keyboard size={16} /> },
+  { id: 'extensions', label: uiText('扩展'), icon: <Puzzle size={16} /> },
+  { id: 'about', label: uiText('关于'), icon: <Info size={16} /> },
 ];
 
 interface ToggleProps {
@@ -85,7 +86,7 @@ function Toggle({ checked, onChange, label, description }: ToggleProps) {
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        title={checked ? '点击关闭' : '点击开启'}
+        title={checked ? uiText('点击关闭') : uiText('点击开启')}
       >
         <span className="settings-toggle-thumb" />
       </button>
@@ -145,7 +146,7 @@ export function Settings({ onClose }: SettingsProps) {
       pane.openTab(activePaneId, makeFolderTab(dir));
       onClose();
     } catch (error) {
-      useFileStore.getState().showToast(`无法打开日志目录：${String(error)}`, 'error');
+      useFileStore.getState().showToast(uiText`无法打开日志目录：${String(error)}`, 'error');
     }
   }
 
@@ -235,11 +236,11 @@ export function Settings({ onClose }: SettingsProps) {
 
   return (
     <div className="ui-overlay settings-overlay" onMouseDown={handleBackdropClick}>
-      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="设置" className="ui-surface settings-panel settings-panel-wide" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={uiText("设置")} className="ui-surface settings-panel settings-panel-wide" onMouseDown={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="settings-header">
-          <span className="settings-title">设置</span>
-          <button className="settings-close" aria-label="关闭设置" onClick={onClose} title="关闭 (Esc)">
+          <span className="settings-title">{uiText("设置")}</span>
+          <button className="settings-close" aria-label={uiText("关闭设置")} onClick={onClose} title={uiText("关闭 (Esc)")}>
             <X size={15} />
           </button>
         </div>
@@ -263,9 +264,9 @@ export function Settings({ onClose }: SettingsProps) {
 
           <div className="settings-content">
             {activeTab === 'appearance' && (
-              <SettingsSection title="外观">
+              <SettingsSection title={uiText("外观")}>
                 <div className="settings-group">
-                  <div className="settings-group-label">主题</div>
+                  <div className="settings-group-label">{uiText("主题")}</div>
                   <div className="settings-radio-group">
                     {THEME_OPTIONS.map((opt) => (
                       <label
@@ -290,7 +291,7 @@ export function Settings({ onClose }: SettingsProps) {
                 </div>
 
                 <div className="settings-group">
-                  <div className="settings-group-label">重点色</div>
+                  <div className="settings-group-label">{uiText("重点色")}</div>
                   <div className="settings-accent-row">
                     {ACCENT_PRESETS.map((p) => (
                       <button
@@ -313,32 +314,32 @@ export function Settings({ onClose }: SettingsProps) {
             )}
 
             {activeTab === 'filelist' && (
-              <SettingsSection title="文件列表">
-                <label className="settings-select-row">缩略图尺寸：{thumbnailSize}px <input aria-label="缩略图尺寸" type="range" min="40" max="160" step="8" value={thumbnailSize} onChange={event => useFileStore.getState().setThumbnailSize(Number(event.target.value))} /></label>
-                <Toggle label="拼音首字母定位" description="在文件列表键入名称前缀或拼音首字母，如输入 xm 定位“项目”。"
+              <SettingsSection title={uiText("文件列表")}>
+                <label className="settings-select-row">{uiText("缩略图尺寸：")}{thumbnailSize}px <input aria-label={uiText("缩略图尺寸")} type="range" min="40" max="160" step="8" value={thumbnailSize} onChange={event => useFileStore.getState().setThumbnailSize(Number(event.target.value))} /></label>
+                <Toggle label={uiText("拼音首字母定位")} description={uiText("在文件列表键入名称前缀或拼音首字母，如输入 xm 定位“项目”。")}
                   checked={pinyinJump} onChange={v => useFileStore.getState().setPinyinJump(v)} />
                 <Toggle
-                  label="显示隐藏文件"
-                  description="显示带有隐藏属性的项目"
+                  label={uiText("显示隐藏文件")}
+                  description={uiText("显示带有隐藏属性的项目")}
                   checked={showHidden}
                   onChange={v => setVisibility('showHidden', v)}
                 />
                 <Toggle
-                  label="显示系统文件" description="系统保护项同时带有隐藏属性时，需开启两个选项"
+                  label={uiText("显示系统文件")} description={uiText("系统保护项同时带有隐藏属性时，需开启两个选项")}
                   checked={showSystem} onChange={v => setVisibility('showSystem', v)}
                 />
                 <Toggle
-                  label="显示点文件" description="显示名称以 . 开头的文件和目录"
+                  label={uiText("显示点文件")} description={uiText("显示名称以 . 开头的文件和目录")}
                   checked={showDotFiles} onChange={v => setVisibility('showDotFiles', v)}
                 />
                 <Toggle
-                  label="显示文件扩展名"
-                  description="在文件列表中显示扩展名"
+                  label={uiText("显示文件扩展名")}
+                  description={uiText("在文件列表中显示扩展名")}
                   checked={showExtensions}
                   onChange={setShowExtensions}
                 />
                 <Select
-                  label="排序方式"
+                  label={uiText("排序方式")}
                   value={sortBy}
                   options={SORT_OPTIONS}
                   onChange={(v) => setSortBy(v as SortField)}
@@ -353,10 +354,10 @@ export function Settings({ onClose }: SettingsProps) {
             )}
 
             {activeTab === 'operations' && (
-              <SettingsSection title="操作">
+              <SettingsSection title={uiText("操作")}>
                 {getCachedPlatform() === 'windows' && <FolderDefault />}
-                {getCachedPlatform() === 'windows' && <Toggle label="在 Tabula 中打开"
-                  description={message || (changing ? '正在读取资源管理器设置…' : '添加到当前用户的文件夹和目录空白处右键菜单，可在“显示更多选项”中找到。')}
+                {getCachedPlatform() === 'windows' && <Toggle label={uiText("在 Tabula 中打开")}
+                  description={message || (changing ? uiText('正在读取资源管理器设置…') : uiText('添加到当前用户的文件夹和目录空白处右键菜单，可在“显示更多选项”中找到。'))}
                   checked={explorer} onChange={value => { if (!changing) void updateMenu(value); }} />}
                 <Toggle
                   label="确认删除"
@@ -368,14 +369,14 @@ export function Settings({ onClose }: SettingsProps) {
             )}
 
             {activeTab === 'language' && (
-              <SettingsSection title="语言">
+              <SettingsSection title={uiText("语言")}>
                 <Select
-                  label="界面语言"
+                  label={uiText("界面语言")}
                   value={language}
                   options={LANG_OPTIONS}
                   onChange={(v) => setLanguage(v as Language)}
                 />
-                <div className="settings-hint">重启应用后生效</div>
+                <div className="settings-hint">{uiText("重启应用后生效")}</div>
               </SettingsSection>
             )}
 
@@ -388,13 +389,13 @@ export function Settings({ onClose }: SettingsProps) {
             )}
 
             {activeTab === 'about' && (
-              <SettingsSection title="关于与诊断">
+              <SettingsSection title={uiText("关于与诊断")}>
                 <div className="settings-row">
                   <img src={appIcon} className="settings-app-icon" alt="" width="52" height="52" />
                   <div className="settings-row-label">
                     <div className="settings-row-title">Tabula</div>
                     <div className="settings-row-desc">
-                      多标签文件管理器
+                      {uiText("多标签文件管理器")}
                     </div>
                   </div>
                   <div className="settings-row-value">
@@ -403,9 +404,9 @@ export function Settings({ onClose }: SettingsProps) {
                 </div>
                 <div className="settings-row">
                   <div className="settings-row-label">
-                    <div className="settings-row-title">日志目录</div>
+                    <div className="settings-row-title">{uiText("日志目录")}</div>
                     <div className="settings-row-desc">
-                      查看主进程与渲染进程的运行日志
+                      {uiText("查看主进程与渲染进程的运行日志")}
                     </div>
                   </div>
                   <div className="settings-row-value">
@@ -413,16 +414,16 @@ export function Settings({ onClose }: SettingsProps) {
                       className="settings-link-button"
                       onClick={() => void openLogs()}
                     >
-                      打开日志目录
+                      {uiText("打开日志目录")}
                     </button>
                   </div>
                 </div>
                 <div className="settings-row">
                   <div className="settings-row-label">
-                    <div className="settings-row-title">开发者工具</div>
+                    <div className="settings-row-title">{uiText("开发者工具")}</div>
                   </div>
                   <button className="settings-link-button" onClick={() => void window.tabula.app.openDevTools()}>
-                    打开 DevTools
+                    {uiText("打开 DevTools")}
                   </button>
                 </div>
                 <UpdateSettings />

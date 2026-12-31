@@ -4,6 +4,7 @@
  * 替代 window.confirm —— 用于批量删除等危险操作确认。
  * 渲染一个简单的模态框。
  */
+import { uiText } from '@tabula/core/locale';
 import { useCallback, useEffect, useRef } from 'react';
 import { useModal } from './use-modal';
 import { Trash2, TriangleAlert } from 'lucide-react';
@@ -32,8 +33,8 @@ function OpenDialog({
   title,
   message,
   warning,
-  okLabel = '确定',
-  cancelLabel = '取消',
+  okLabel = uiText('确定'),
+  cancelLabel = uiText('取消'),
   danger = false,
   checking = false,
   onOk,
@@ -72,7 +73,7 @@ function OpenDialog({
             className={`ui-control-button confirm-btn ${danger ? 'confirm-btn-danger' : 'confirm-btn-primary'}`}
             onClick={onOk}
           >
-            {checking ? '正在检查…' : okLabel}
+            {checking ? uiText('正在检查…') : okLabel}
           </button>
         </div>
       </div>

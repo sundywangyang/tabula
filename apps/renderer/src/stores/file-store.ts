@@ -11,6 +11,7 @@
  * (currentPath / entries / selectedPaths / cursorPath / renameTarget / pathBar*)
  * 走 panes[paneId] 分片。
  */
+import { uiText } from '@tabula/core/locale';
 import { create } from 'zustand';
 import { unpackDirectory, type FsEntry, type AppConfig, type FolderViewSettings, type ListDirResult, type Result } from '@tabula/bridge';
 import { useLayoutStore } from './layout-store';
@@ -92,23 +93,23 @@ export const useFileStore = create<FileStore>((set, get, store) => {
   const nativeClipboard = () => ['windows','macos'].includes(getCachedPlatform()) && typeof window.tabula.fs.readFileClipboard === 'function';
   const setFileClipboard = (paneId: string, mode: 'copy' | 'cut', explicit?: string[], results?: ClipboardState['results']) => {
     const data = get().panes[paneId];
-    if (!(explicit?.length ?? data?.selectedPaths.size)) { get().showToast('未选中任何项', 'warn'); return; }
+    if (!(explicit?.length ?? data?.selectedPaths.size)) { get().showToast(uiText('未选中任何项'), 'warn'); return; }
     const paths = explicit ?? Array.from(data.selectedPaths);
     const generation = ++clipboardGeneration;
     set({ clipboard: { mode, paths, sourcePaneId: paneId, results } });
     if (!nativeClipboard()) {
       void navigator.clipboard?.writeText(paths.join('\n')).catch(() => null);
-      get().showToast(`已${mode === 'copy' ? '复制' : '剪切'} ${paths.length} 项`, 'info', 2000);
+      get().showToast(uiText`已${mode === 'copy' ? uiText('复制') : uiText('剪切')} ${paths.length} 项`, 'info', 2000);
       return;
     }
     pendingClipboardWrite = pendingClipboardWrite.then(async () => {
       const result = await window.tabula.fs.writeFileClipboard(paths, mode);
       if (!result.ok) throw new Error(result.error.message);
       if (generation === clipboardGeneration) set({ clipboard: { ...result.data, sourcePaneId: paneId, results } });
-      get().showToast(`已${mode === 'copy' ? '复制' : '剪切'} ${paths.length} 项`, 'info', 2000);
+      get().showToast(uiText`已${mode === 'copy' ? uiText('复制') : uiText('剪切')} ${paths.length} 项`, 'info', 2000);
     }).catch((error) => {
       if (generation === clipboardGeneration) set({ clipboard: null });
-      get().showToast(`系统剪贴板写入失败: ${String(error)}`, 'error', 4000);
+      get().showToast(uiText`系统剪贴板写入失败: ${String(error)}`, 'error', 4000);
     });
   };
   const completeCut = async (sources: string[]) => {
@@ -117,9 +118,9 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     if (nativeClipboard() && cb.sequence !== undefined) {
       try {
         const result = await window.tabula.fs.clearFileClipboard(cb.sequence);
-        if (!result.ok) { get().showToast(`文件已移动，但剪贴板清理失败: ${result.error.message}`, 'warn', 4000); return; }
+        if (!result.ok) { get().showToast(uiText`文件已移动，但剪贴板清理失败: ${result.error.message}`, 'warn', 4000); return; }
         if (!result.data) { void get().syncFileClipboard(); return; }
-      } catch (error) { get().showToast(`文件已移动，但剪贴板清理失败: ${String(error)}`, 'warn', 4000); return; }
+      } catch (error) { get().showToast(uiText`文件已移动，但剪贴板清理失败: ${String(error)}`, 'warn', 4000); return; }
     }
     if (get().clipboard === cb) set({ clipboard: null });
   };
@@ -144,7 +145,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     const save = rememberDefault
       ? window.tabula.config.setFolderView(path, patch, true)
       : window.tabula.config.setFolderView(path, patch);
-    void save.catch(error => get().showToast(`保存目录视图失败: ${String(error)}`, 'warn'));
+    void save.catch(error => get().showToast(uiText`保存目录视图失败: ${String(error)}`, 'warn'));
   };
   const refreshAffected = async (sources: string[], destination: string) => {
     const normalize = (path: string) => {
@@ -168,7 +169,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     if (!data || data.loading || data.error || !tab || tab.path !== data.currentPath ||
       paths.length !== data.selectedPaths.size || new Set(paths).size !== paths.length ||
       paths.some(path => !data.selectedPaths.has(path) || !entries.has(path) || sameFilePath(path, data.currentPath))) {
-      const error = '删除目标已变化，请重新选择并确认';
+      const error = uiText('删除目标已变化，请重新选择并确认');
       get().showToast(error, 'warn', 4000);
       return { ok: false, error, count: 0 };
     }
@@ -186,11 +187,11 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       // The modal already shows the owner and retry action. A second toast
       // could otherwise outlive a successful retry and still report a lock.
       if (!items.some(item => item.lock)) {
-        get().showToast(`已删除 ${count} 项，失败 ${items.filter(i => i.status === 'failed').length || 1} 项 · ${fileErrorMessage(result.error)}`, 'error', 4000);
+        get().showToast(uiText`已删除 ${count} 项，失败 ${items.filter(i => i.status === 'failed').length || 1} 项 · ${fileErrorMessage(result.error)}`, 'error', 4000);
       }
       return { ok: false, error: result.error.message, count };
     }
-    if (!useTrash) get().showToast(`已永久删除 ${count} 项`, 'success', 2500);
+    if (!useTrash) get().showToast(uiText`已永久删除 ${count} 项`, 'success', 2500);
     return { ok: true, count };
   };
 
@@ -220,7 +221,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         active.tabs.find(tab => tab.id === active.activeTabId)?.path !== parent) return;
       const entry = data.entries.find(item => sameFilePath(item.path, path));
       if (!entry) {
-        get().showToast('目标已不存在，请重新搜索', 'warn');
+        get().showToast(uiText('目标已不存在，请重新搜索'), 'warn');
         return;
       }
       set(s => ({
@@ -233,8 +234,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         ...(entry.name.startsWith('.') ? { showDotFiles: true } : {}),
       }));
       if (entry.isHidden || entry.isSystem || entry.name.startsWith('.')) {
-        const kinds = [entry.isHidden && '隐藏', entry.isSystem && '系统', entry.name.startsWith('.') && '点'].filter(Boolean);
-        get().showToast('已定位到' + kinds.join('、') + (entry.isDirectory ? '文件夹' : '文件') + '，当前会话已显示该类别', 'info', 4200);
+        const kinds = [entry.isHidden && uiText('隐藏'), entry.isSystem && uiText('系统'), entry.name.startsWith('.') && uiText('点')].filter(Boolean);
+        get().showToast(uiText('已定位到') + kinds.join('、') + (entry.isDirectory ? uiText('文件夹') : uiText('文件')) + uiText('，当前会话已显示该类别'), 'info', 4200);
       }
       current.pane.focusPane(paneId);
     },
@@ -356,7 +357,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     cancelLoading: paneId => {
       if (!get().panes[paneId]?.loading) return;
       abortListing(paneId);
-      set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId], loading: false, error: '已取消连接' } } }));
+      set(s => ({ panes: { ...s.panes, [paneId]: { ...s.panes[paneId], loading: false, error: uiText('已取消连接') } } }));
     },
     loadDir: async (paneId, path) => {
       abortListing(paneId);
@@ -669,7 +670,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     renameEntry: async (paneId, oldPath, newName) => {
       const trimmed = newName.trim();
       if (!trimmed) {
-        const msg = '重命名失败: 名称不能为空';
+        const msg = uiText('重命名失败: 名称不能为空');
         get().showToast(msg, 'error', 4000);
         return { ok: false, error: msg };
       }
@@ -692,14 +693,14 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       if (newPath !== oldPath) {
         const exists = await window.tabula.fs.stat(newPath);
         if (exists.ok) {
-          const msg = `重命名失败: 已存在同名项 "${trimmed}"`;
+          const msg = uiText`重命名失败: 已存在同名项 "${trimmed}"`;
           get().showToast(msg, 'error', 4000);
           return { ok: false, error: msg };
         }
       }
       const res = await window.tabula.fs.rename(oldPath, newPath);
       if (!res.ok) {
-        const msg = `重命名失败: ${fileErrorMessage(res.error)}`;
+        const msg = uiText`重命名失败: ${fileErrorMessage(res.error)}`;
         get().showToast(msg, 'error', 4000);
         return { ok: false, error: msg };
       }
@@ -777,7 +778,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         try {
           res = await window.tabula.fs.listDir(base, undefined, 'folders');
         } catch (error) {
-          if (generation === pathBarGeneration) set({ pathBarError: error instanceof Error ? error.message : '无法读取目录' });
+          if (generation === pathBarGeneration) set({ pathBarError: error instanceof Error ? error.message : uiText('无法读取目录') });
           return;
         }
         if (generation !== pathBarGeneration) return;
@@ -789,7 +790,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           .filter((e) => e.isDirectory && isVisible(e, get()) && (prefix === '' || e.name.toLowerCase().startsWith(prefix)))
           .map((e) => joinPath(base, e.name));
         if (dirs.length === 0) {
-          set({ pathBarError: '没有匹配的目录', pathBarCompletions: [] });
+          set({ pathBarError: uiText('没有匹配的目录'), pathBarCompletions: [] });
           return;
         }
         if (dirs.length === 1) {
@@ -819,7 +820,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       const generation = ++pathBarGeneration;
       let target = pathBarValue.trim();
       if (!target) {
-        set({ pathBarError: '路径不能为空' });
+        set({ pathBarError: uiText('路径不能为空') });
         return;
       }
       if (pathBarCompletions.length > 0 && target.endsWith('\\') === false && target.endsWith('/') === false) {
@@ -836,7 +837,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         target=addressPath(target,current??'',special);
         res = await window.tabula.fs.checkDirectory(target);
       } catch (error) {
-        if (generation === pathBarGeneration) set({ pathBarError: error instanceof Error ? error.message : '无法打开此目录' });
+        if (generation === pathBarGeneration) set({ pathBarError: error instanceof Error ? error.message : uiText('无法打开此目录') });
         return;
       }
       if (generation !== pathBarGeneration) return;
@@ -845,7 +846,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         return;
       }
       if (!pathBarTargetPaneId || !findPaneInLayout(useLayoutStore.getState().rootLayout, pathBarTargetPaneId)) {
-        set({ pathBarError: '目标窗格已关闭，请重新打开转到路径' });
+        set({ pathBarError: uiText('目标窗格已关闭，请重新打开转到路径') });
         return;
       }
       set({ pathBarOpen: false, pathBarValue: '', pathBarError: null, pathBarCompletions: [] });
@@ -897,7 +898,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         } catch (error) {
           if (generation === clipboardGeneration) {
             set({ clipboard: null });
-            get().showToast(`读取系统剪贴板失败: ${String(error)}`, 'warn', 4000);
+            get().showToast(uiText`读取系统剪贴板失败: ${String(error)}`, 'warn', 4000);
           }
         }
       });
@@ -915,18 +916,18 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       if (nativeClipboard()) await get().syncFileClipboard();
       const cb = get().clipboard;
       if (!cb || cb.paths.length === 0) {
-        get().showToast('剪贴板为空', 'warn');
+        get().showToast(uiText('剪贴板为空'), 'warn');
         return;
       }
       const destDir = get().getPanePath(paneId) || get().getPanePathByLayout(paneId) || '';
       if (!destDir) {
-        get().showToast('无法确定目标目录', 'error');
+        get().showToast(uiText('无法确定目标目录'), 'error');
         return;
       }
       const node=findPaneInLayout(useLayoutStore.getState().rootLayout,paneId);
       const active=node?.type==='pane' && node.tabs.find(tab=>tab.id===node.activeTabId);
       if (moveHere && (!target || target !== destDir || !active || !sameFilePath(active.path ?? '',target) || /^(tabula|trash):/.test(target))) {
-        get().showToast('目标位置已变化，请在文件夹中重新操作', 'warn');
+        get().showToast(uiText('目标位置已变化，请在文件夹中重新操作'), 'warn');
         return;
       }
       const mode: 'copy' | 'move' = moveHere || cb.mode === 'cut' ? 'move' : 'copy';
@@ -935,7 +936,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           const { sources, skipped } = await moveResults(cb.results, destDir);
           await completeCut(cb.paths);
           if (sources.length) await refreshAffected(sources, destDir);
-          get().showToast(`已移动 ${sources.length} 项，跳过 ${skipped.length} 项`, skipped.length ? 'warn' : 'success');
+          get().showToast(uiText`已移动 ${sources.length} 项，跳过 ${skipped.length} 项`, skipped.length ? 'warn' : 'success');
         } catch (error) { get().showToast(String(error), 'error'); }
         return;
       }
@@ -964,49 +965,49 @@ export const useFileStore = create<FileStore>((set, get, store) => {
     // ============ P3: 新建 / 批量打开 ============
     createFolder: async (paneId, name) => {
       const trimmed = name.trim();
-      if (!trimmed) return { ok: false, error: '名称不能为空' };
+      if (!trimmed) return { ok: false, error: uiText('名称不能为空') };
       const destDir = get().getPanePath(paneId);
-      if (!destDir) return { ok: false, error: '当前目录未加载' };
+      if (!destDir) return { ok: false, error: uiText('当前目录未加载') };
       // 目标已存在 → 拒绝(POSIX mkdir 目录已存在会返回 EEXIST,但写文件式的 fs.mkdir
       // 实现可能直接当 OK 处理;统一用 stat 预检避免覆盖/歧义)
       const target = joinPath(destDir, trimmed);
       const exists = await window.tabula.fs.stat(target);
       if (exists.ok) {
-        const msg = `已存在同名项: ${trimmed}`;
+        const msg = uiText`已存在同名项: ${trimmed}`;
         get().showToast(msg, 'error', 4000);
         return { ok: false, error: msg };
       }
       const res = await window.tabula.fs.mkdir(destDir, trimmed);
       if (!res.ok) {
-        get().showToast(`新建文件夹失败: ${res.error.message}`, 'error', 4000);
+        get().showToast(uiText`新建文件夹失败: ${res.error.message}`, 'error', 4000);
         return { ok: false, error: res.error.message };
       }
-      get().showToast(`已新建文件夹: ${trimmed}`, 'success', 2000);
+      get().showToast(uiText`已新建文件夹: ${trimmed}`, 'success', 2000);
       await get().refresh(paneId);
       return { ok: true, path: res.data };
     },
 
     createFile: async (paneId, name) => {
       const trimmed = name.trim();
-      if (!trimmed) return { ok: false, error: '名称不能为空' };
+      if (!trimmed) return { ok: false, error: uiText('名称不能为空') };
       const destDir = get().getPanePath(paneId);
-      if (!destDir) return { ok: false, error: '当前目录未加载' };
+      if (!destDir) return { ok: false, error: uiText('当前目录未加载') };
       const target = joinPath(destDir, trimmed);
       // 预检只用于提前提示，最终由主进程独占创建。
       const exists = await window.tabula.fs.stat(target);
       if (exists.ok || exists.error.code !== 'ENOENT') {
-        const error = exists.ok ? `已存在同名项: ${trimmed}` : exists.error.message;
+        const error = exists.ok ? uiText`已存在同名项: ${trimmed}` : exists.error.message;
         get().showToast(error, 'error', 4000);
         return { ok: false, error };
       }
       const res = await window.tabula.fs.createFile(target);
       if (!res.ok) {
         const error = res.error.code === 'EEXIST' || res.error.code === 'EISDIR'
-          ? `已存在同名项: ${trimmed}` : res.error.message;
-        get().showToast(`新建文件失败: ${error}`, 'error', 4000);
+          ? uiText`已存在同名项: ${trimmed}` : res.error.message;
+        get().showToast(uiText`新建文件失败: ${error}`, 'error', 4000);
         return { ok: false, error };
       }
-      get().showToast(`已新建文件: ${trimmed}`, 'success', 2000);
+      get().showToast(uiText`已新建文件: ${trimmed}`, 'success', 2000);
       await get().refresh(paneId);
       return { ok: true, path: target };
     },
@@ -1073,7 +1074,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       if (!pending) return;
       if (resolution === 'cancelAll') {
         set({ pendingConflicts: null });
-        get().showToast('已取消粘贴', 'info', 2000);
+        get().showToast(uiText('已取消粘贴'), 'info', 2000);
         return;
       }
       if (!pending.queue.length) return;
@@ -1089,14 +1090,14 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         const allOps = [...pc.autoResolved, ...pc.resolved];
         set({ pendingConflicts: null });
         if (!allOps.length && !(pc.mode === 'move' && pc.reviews.some(review => review.merge))) {
-          get().showToast('无文件需要处理', 'info', 1500);
+          get().showToast(uiText('无文件需要处理'), 'info', 1500);
           return;
         }
-        const verb = pc.mode === 'copy' ? '复制' : '移动';
+        const verb = pc.mode === 'copy' ? uiText('复制') : uiText('移动');
         get().setProgress({
           operation: pc.mode,
           count: allOps.length,
-          message: `正在${verb} ${allOps.length} 项…`,
+          message: uiText`正在${verb} ${allOps.length} 项…`,
         });
         try {
           let success = 0;
@@ -1115,7 +1116,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           const result = await window.tabula.fs[pc.mode === 'copy' ? 'copy' : 'move'](request);
           if (!result.ok && result.error.code === 'ABORT_ERR') {
             get().setProgress(null);
-            get().showToast('操作已取消，文件已回滚', 'info', 2500);
+            get().showToast(uiText('操作已取消，文件已回滚'), 'info', 2500);
             await refreshAffected(pc.sources, pc.destinationDir);
             return;
           }
@@ -1125,17 +1126,17 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           if (pc.mode === 'move' && !firstError) await completeCut(completedSources);
           if (firstError) {
             get().showToast(
-              `${verb}失败: ${firstError} (成功 ${success}/${allOps.length})`,
+              uiText`${verb}失败: ${firstError} (成功 ${success}/${allOps.length})`,
               'error',
               4000,
             );
           } else {
-            get().showToast(`已${verb} ${success} 项`, 'success', 2500);
+            get().showToast(uiText`已${verb} ${success} 项`, 'success', 2500);
           }
           await refreshAffected(pc.sources, pc.destinationDir);
         } catch (e) {
           get().setProgress(null);
-          get().showToast(`${verb}失败: ${String(e)}`, 'error', 4000);
+          get().showToast(uiText`${verb}失败: ${String(e)}`, 'error', 4000);
         }
         return;
       }
@@ -1209,17 +1210,17 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           const dotIdx = srcName.lastIndexOf('.');
           const base = dotIdx > 0 ? srcName.slice(0, dotIdx) : srcName;
           const ext = dotIdx > 0 ? srcName.slice(dotIdx) : '';
-          let copyName = base + ' - 副本' + ext;
+          let copyName = base + uiText(' - 副本') + ext;
           let copyDest = joinPath(destDir, copyName);
           let counter = 2;
           while ((await window.tabula.fs.exists(copyDest)) && counter <= 99) {
-            copyName = base + ' - 副本 (' + counter + ')' + ext;
+            copyName = base + uiText(' - 副本 (') + counter + ')' + ext;
             copyDest = joinPath(destDir, copyName);
             counter++;
           }
           const exists = await window.tabula.fs.exists(copyDest);
           if (exists) {
-            get().showToast('无法生成不重名的副本', 'error', 3000);
+            get().showToast(uiText('无法生成不重名的副本'), 'error', 3000);
             continue;
           }
           autoResolved.push({ source: src, dest: copyDest, overwrite: false });
@@ -1230,7 +1231,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           // 收集 stat
           const [from, to] = await Promise.all([window.tabula.fs.stat(src), window.tabula.fs.stat(dest)]);
           if (!from.ok || !to.ok) {
-            const error = !from.ok ? from.error.message : !to.ok ? to.error.message : '无法读取冲突项目';
+            const error = !from.ok ? from.error.message : !to.ok ? to.error.message : uiText('无法读取冲突项目');
             get().showToast(error, 'error');
             return { ok: false, moved: 0, error };
           }
@@ -1243,7 +1244,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           if (item.isDirectory && item.sourceIsDirectory && !item.special) {
             const preview = await window.tabula.fs.previewMerge(src, dest);
             if (!preview.ok) {
-              get().showToast('无法生成合并预览 · ' + preview.error.message, 'error');
+              get().showToast(uiText('无法生成合并预览 · ') + preview.error.message, 'error');
               return { ok: false, moved: 0, error: preview.error.message };
             }
             item.preview = preview.data;
@@ -1271,8 +1272,8 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       // move or present a conflict/success message for an operation that did nothing.
       if (autoResolved.length === 0) return { ok: true, moved: 0 };
       // 无冲突,直接执行
-      const verb = mode === 'copy' ? '复制' : '移动';
-      get().setProgress({ operation: mode, count: autoResolved.length, message: `正在${verb} ${autoResolved.length} 项…` });
+      const verb = mode === 'copy' ? uiText('复制') : uiText('移动');
+      get().setProgress({ operation: mode, count: autoResolved.length, message: uiText`正在${verb} ${autoResolved.length} 项…` });
       try {
         let success = 0;
         let firstError: string | null = null;
@@ -1287,7 +1288,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         const result = await window.tabula.fs[mode === 'copy' ? 'copy' : 'move'](request);
         if (!result.ok && result.error.code === 'ABORT_ERR') {
           get().setProgress(null);
-          get().showToast('操作已取消，文件已回滚', 'info', 2500);
+          get().showToast(uiText('操作已取消，文件已回滚'), 'info', 2500);
           await refreshAffected(sources, destDir);
           return { ok: false, moved: 0, error: result.error.message };
         }
@@ -1295,17 +1296,17 @@ export const useFileStore = create<FileStore>((set, get, store) => {
         else firstError = fileErrorMessage(result.error);
         get().setProgress(null);
         if (firstError) {
-          get().showToast(`${verb}失败: ${firstError} (成功 ${success}/${autoResolved.length})`, 'error', 4000);
+          get().showToast(uiText`${verb}失败: ${firstError} (成功 ${success}/${autoResolved.length})`, 'error', 4000);
           return { ok: false, moved: success, error: firstError };
         } else {
-          get().showToast(`已${verb} ${success} 项`, 'success', 2500);
+          get().showToast(uiText`已${verb} ${success} 项`, 'success', 2500);
           if (mode === 'move') await completeCut(autoResolved.map((op) => op.source));
           await refreshAffected(sources, destDir);
           return { ok: true, moved: success };
         }
       } catch (e) {
         get().setProgress(null);
-        get().showToast(`${verb}失败: ${String(e)}`, 'error', 4000);
+        get().showToast(uiText`${verb}失败: ${String(e)}`, 'error', 4000);
         return { ok: false, moved: 0, error: String(e) };
       }
     },

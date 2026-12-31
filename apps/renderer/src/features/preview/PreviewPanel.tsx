@@ -11,6 +11,7 @@
  * 数据流:从 window.tabula.fs.readFile 取一次,数据缓存在 file-store.previewState。
  * 大文件(>1MB 文本)截断到 100 行;图片 >5MB 拒绝加载。
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, ChevronLeft, ChevronRight, Lightbulb, Minus, Plus, TriangleAlert, X } from 'lucide-react';
 import { FileGlyph } from '../../components/FileGlyph';
@@ -69,12 +70,12 @@ export function DockedPreview({ paneId }: { paneId: string }) {
   const path = data?.selectedPaths.size === 1 ? [...data.selectedPaths][0] : data?.cursorPath;
   const entry = data?.entries.find(item => item.path === path && data.selectedPaths.has(item.path));
   const close = () => useFileStore.setState({ sidePreviewPane: null });
-  return <aside className="pane-side-preview" aria-label="预览窗格">
+  return <aside className="pane-side-preview" aria-label={uiText("预览窗格")}>
     {entry && !entry.isDirectory && entry.cloudState !== 'online' && entry.size <= 32 * 1024 ** 2
       ? <PreviewPanel key={JSON.stringify([entry.path, entry.mtime, entry.size])} side={{ entry, close }} />
       : <div className="preview-placeholder">
-          <button className="ui-control-button" onClick={close}>关闭预览窗格</button>
-          {entry ? entry.name + (entry.isDirectory ? ' · 文件夹' : entry.cloudState === 'online' ? ' · 仅在线，打开时下载' : ' · 按空格预览大文件') : '选择文件以预览'}
+          <button className="ui-control-button" onClick={close}>{uiText("关闭预览窗格")}</button>
+          {entry ? entry.name + (entry.isDirectory ? uiText(' · 文件夹') : entry.cloudState === 'online' ? uiText(' · 仅在线，打开时下载') : uiText(' · 按空格预览大文件')) : uiText('选择文件以预览')}
         </div>}
   </aside>;
 }
@@ -138,7 +139,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
 
     // 目录不预览
     if (entry.isDirectory) {
-      setPreviewError('不能预览文件夹');
+      setPreviewError(uiText('不能预览文件夹'));
       return;
     }
 
@@ -183,17 +184,17 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
                           : MEDIA_MAX_BYTES;
           if (entry.size > maxBytes) {
             const label =
-              initialKind === 'image' ? '图片'
-                : initialKind === 'video' ? '视频'
-                  : initialKind === 'audio' ? '音频'
-                    : initialKind === 'font' ? '字体'
-                      : initialKind === 'archive' ? '压缩包'
-                        : initialKind === 'docx' ? 'Word 文档'
-                          : initialKind === 'xlsx' ? 'Excel 表格'
-                            : initialKind === 'pptx' ? 'PowerPoint 演示'
+              initialKind === 'image' ? uiText('图片')
+                : initialKind === 'video' ? uiText('视频')
+                  : initialKind === 'audio' ? uiText('音频')
+                    : initialKind === 'font' ? uiText('字体')
+                      : initialKind === 'archive' ? uiText('压缩包')
+                        : initialKind === 'docx' ? uiText('Word 文档')
+                          : initialKind === 'xlsx' ? uiText('Excel 表格')
+                            : initialKind === 'pptx' ? uiText('PowerPoint 演示')
                               : 'PDF';
             setPreviewError(
-              `${label}过大 (${formatSize(entry.size)}),无法预览(>${formatSize(maxBytes)} 拒绝加载)。`,
+              uiText`${label}过大 (${formatSize(entry.size)}),无法预览(>${formatSize(maxBytes)} 拒绝加载)。`,
             );
             return;
           }
@@ -201,7 +202,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
           if (cancelled) return;
           if (!res.ok) {
             setPreviewError(res.error.message);
-            showToast(`预览失败: ${res.error.message}`, 'error', 3500);
+            showToast(uiText`预览失败: ${res.error.message}`, 'error', 3500);
             return;
           }
           const ab = res.data as ArrayBuffer;
@@ -215,16 +216,16 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
         // 文本 / 代码 / Markdown / 无扩展名嗅探:读 utf-8
         if (entry.size > TEXT_TRUNCATE_BYTES * 5) {
           setPreviewError(
-            `文件过大 (${formatSize(entry.size)}),无法预览。`,
+            uiText`文件过大 (${formatSize(entry.size)}),无法预览。`,
           );
-          showToast(`预览失败: 文件过大`, 'error', 3500);
+          showToast(uiText(`预览失败: 文件过大`), 'error', 3500);
           return;
         }
         const res = await window.tabula.fs.readFile(entry.path, 'utf-8');
         if (cancelled) return;
         if (!res.ok) {
           setPreviewError(res.error.message);
-          showToast(`预览失败: ${res.error.message}`, 'error', 3500);
+          showToast(uiText`预览失败: ${res.error.message}`, 'error', 3500);
           return;
         }
         const text = res.data as string;
@@ -250,7 +251,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
       } catch (e) {
         if (cancelled) return;
         setPreviewError(String(e));
-        showToast(`预览失败: ${String(e)}`, 'error', 3500);
+        showToast(uiText`预览失败: ${String(e)}`, 'error', 3500);
       }
     };
 
@@ -313,8 +314,8 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
           <button
             className="preview-close"
             onClick={closePreview}
-            title={side ? '关闭预览窗格' : '关闭 (Esc)'}
-            aria-label="关闭预览"
+            title={side ? uiText('关闭预览窗格') : uiText('关闭 (Esc)')}
+            aria-label={uiText("关闭预览")}
           >
             <X size={16} aria-hidden="true" />
           </button>
@@ -322,10 +323,10 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
             <span className="preview-icon"><FileGlyph size={22} ext={entry.ext} /></span>
             <span className="preview-filename" title={entry.path}>{entry.name}</span>
             <span className="preview-meta">
-              {formatSize(entry.size)} · {formatDate(entry.mtime)} · {entry.ext || '文件'}
+              {formatSize(entry.size)} · {formatDate(entry.mtime)} · {entry.ext || uiText('文件')}
             </span>
             {navInfo && navInfo.total > 1 && (
-              <span className="preview-position" title="同目录位置">
+              <span className="preview-position" title={uiText("同目录位置")}>
                 {navInfo.index + 1} / {navInfo.total}
               </span>
             )}
@@ -337,8 +338,8 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
                   className="preview-nav preview-nav-prev"
                   onClick={() => previewNavigate(-1)}
                   disabled={!navInfo.canPrev}
-                  title="上一个 (←)"
-                  aria-label="上一个文件"
+                  title={uiText("上一个 (←)")}
+                  aria-label={uiText("上一个文件")}
                 >
                   <ChevronLeft size={16} aria-hidden="true" />
                 </button>
@@ -346,8 +347,8 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
                   className="preview-nav preview-nav-next"
                   onClick={() => previewNavigate(1)}
                   disabled={!navInfo.canNext}
-                  title="下一个 (→)"
-                  aria-label="下一个文件"
+                  title={uiText("下一个 (→)")}
+                  aria-label={uiText("下一个文件")}
                 >
                   <ChevronRight size={16} aria-hidden="true" />
                 </button>
@@ -361,8 +362,8 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
             <button
               className="preview-fab preview-fab-prev"
               onClick={() => previewNavigate(-1)}
-              title="上一个 (←)"
-              aria-label="上一个文件"
+              title={uiText("上一个 (←)")}
+              aria-label={uiText("上一个文件")}
             >
               <ChevronLeft size={22} aria-hidden="true" />
             </button>
@@ -371,8 +372,8 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
             <button
               className="preview-fab preview-fab-next"
               onClick={() => previewNavigate(1)}
-              title="下一个 (→)"
-              aria-label="下一个文件"
+              title={uiText("下一个 (→)")}
+              aria-label={uiText("下一个文件")}
             >
               <ChevronRight size={22} aria-hidden="true" />
             </button>
@@ -380,7 +381,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
           {preview.loading && !preview.error && (
             <div className="preview-loading">
               <div className="loading-spinner" />
-              <div>加载中…</div>
+              <div>{uiText("加载中…")}</div>
             </div>
           )}
 
@@ -389,9 +390,9 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
               <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
               <div className="error-message">{preview.error}</div>
               <div className="preview-error-meta">
-                路径: <code>{entry.path}</code>
+                {uiText("路径:")} <code>{entry.path}</code>
                 <br />
-                大小: {formatSize(entry.size)} · 修改时间: {formatDate(entry.mtime)}
+                {uiText("大小:")} {formatSize(entry.size)} {uiText("· 修改时间:")} {formatDate(entry.mtime)}
               </div>
             </div>
           )}
@@ -446,16 +447,16 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
               {kind === 'unsupported' && (
                 <div className="preview-unsupported">
                   <div className="unsupported-icon"><Ban size={42} strokeWidth={1.25} aria-hidden="true" /></div>
-                  <div className="unsupported-title">此文件类型暂不支持预览</div>
+                  <div className="unsupported-title">{uiText("此文件类型暂不支持预览")}</div>
                   <div className="preview-error-meta">
-                    扩展名: <code>{entry.ext || '(无)'}</code>
+                    {uiText("扩展名:")} <code>{entry.ext || uiText('(无)')}</code>
                     <br />
-                    大小: {formatSize(entry.size)} · 修改时间: {formatDate(entry.mtime)}
+                    {uiText("大小:")} {formatSize(entry.size)} {uiText("· 修改时间:")} {formatDate(entry.mtime)}
                     <br />
-                    路径: <code>{entry.path}</code>
+                    {uiText("路径:")} <code>{entry.path}</code>
                     {suggestConversionFor(entry.ext) && (
                       <div className="preview-error-hint">
-                        <Lightbulb size={14} aria-hidden="true" /> 提示: {suggestConversionFor(entry.ext)}
+                        <Lightbulb size={14} aria-hidden="true" /> {uiText("提示:")} {suggestConversionFor(entry.ext)}
                       </div>
                     )}
                   </div>
@@ -466,7 +467,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
 
           {preview.truncated && (
             <div className="preview-truncated-banner">
-              <TriangleAlert size={14} aria-hidden="true" /> 文件过大,仅显示前 {TEXT_TRUNCATE_LINES} 行(共 {preview.totalLines} 行)
+              <TriangleAlert size={14} aria-hidden="true" /> {uiText("文件过大,仅显示前")} {TEXT_TRUNCATE_LINES} {uiText("行(共")} {preview.totalLines} {uiText("行)")}
             </div>
           )}
         </div>
@@ -579,7 +580,7 @@ function PdfView({ url }: { url: string; }) {
           className="preview-pdf-btn"
           onClick={() => setPageNum((p) => Math.max(1, p - 1))}
           disabled={pageNum <= 1}
-          title="上一页 (←)"
+          title={uiText("上一页 (←)")}
         ><ChevronLeft size={16} aria-hidden="true" /></button>
         <span className="preview-pdf-pageinfo">
           {pageNum} / {totalPages}
@@ -588,31 +589,31 @@ function PdfView({ url }: { url: string; }) {
           className="preview-pdf-btn"
           onClick={() => setPageNum((p) => Math.min(totalPages, p + 1))}
           disabled={pageNum >= totalPages}
-          title="下一页 (→)"
+          title={uiText("下一页 (→)")}
         ><ChevronRight size={16} aria-hidden="true" /></button>
         <span className="preview-pdf-sep" />
         <button
           className="preview-pdf-btn"
           onClick={() => setScale((s) => Math.max(0.5, s - 0.25))}
-          title="缩小 (-)"
+          title={uiText("缩小 (-)")}
         ><Minus size={16} aria-hidden="true" /></button>
         <span className="preview-pdf-pageinfo">{Math.round(scale * 100)}%</span>
         <button
           className="preview-pdf-btn"
           onClick={() => setScale((s) => Math.min(3, s + 0.25))}
-          title="放大 (+)"
+          title={uiText("放大 (+)")}
         ><Plus size={16} aria-hidden="true" /></button>
         <button
           className="preview-pdf-btn"
           onClick={() => setScale(1.0)}
-          title="重置缩放 (0)"
+          title={uiText("重置缩放 (0)")}
         >100%</button>
       </div>
       <div className="preview-pdf-canvas-wrap">
         {loadError ? (
           <div className="preview-error">
             <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
-            <div className="error-message">PDF 加载失败: {loadError}</div>
+            <div className="error-message">{uiText("PDF 加载失败:")} {loadError}</div>
           </div>
         ) : (
           <canvas

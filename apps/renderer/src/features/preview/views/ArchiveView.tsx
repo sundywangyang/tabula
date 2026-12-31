@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useState } from 'react';
 import { decodeTar } from '@tabula/core/tar';
 import { createZipNameReader } from '@tabula/core/zip-names';
@@ -35,7 +36,7 @@ export const TEXT_PREVIEW_EXTS = new Set([
  */
 export async function parseArchive(ab: ArrayBuffer, ext: string): Promise<ArchiveEntry[]> {
   const { unzipSync, strFromU8, gunzipSync } = await import('fflate');
-  if (['.7z', '.rar', '.bz2'].includes(ext)) throw new Error('当前不支持此归档格式');
+  if (['.7z', '.rar', '.bz2'].includes(ext)) throw new Error(uiText('当前不支持此归档格式'));
   if (ext === '.tar' || ext === '.tgz' || ext === '.gz') {
     const bytes = ext === '.tar' ? new Uint8Array(ab) : gunzipSync(new Uint8Array(ab));
     if (ext === '.gz' && !(bytes.length >= 512 && new TextDecoder().decode(bytes.subarray(257, 262)) === 'ustar')) return [{ name: nameFromGz(ab), size: bytes.length, isDir: false, preview: bytes.length < 8192 ? strFromU8(bytes) : null }];
@@ -52,7 +53,7 @@ export async function parseArchive(ab: ArrayBuffer, ext: string): Promise<Archiv
       return !name.endsWith('/') && file.originalSize < 8 * 1024;
     } });
   } catch (err) {
-    throw new Error(`压缩包解析失败: ${(err as Error).message}`);
+    throw new Error(uiText`压缩包解析失败: ${(err as Error).message}`);
   }
 
   const entries: ArchiveEntry[] = [];
@@ -119,16 +120,16 @@ export function ArchiveView({ url, name, ext }: { url: string; name: string; ext
     return (
       <div className="preview-error">
         <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
-        <div className="error-message">压缩包解析失败: {error}</div>
+        <div className="error-message">{uiText("压缩包解析失败:")} {error}</div>
         <div className="preview-error-meta">
-          {ext === '.rar' && <span>暂不支持预览此格式，可尝试通过右键菜单解压或使用其他应用打开</span>}
+          {ext === '.rar' && <span>{uiText("暂不支持预览此格式，可尝试通过右键菜单解压或使用其他应用打开")}</span>}
 
         </div>
       </div>
     );
   }
   if (entries === null) {
-    return <div className="preview-loading"><div className="loading-spinner" /><div>解压中…</div></div>;
+    return <div className="preview-loading"><div className="loading-spinner" /><div>{uiText("解压中…")}</div></div>;
   }
 
   const dirCount = entries.filter((e) => e.isDir).length;
@@ -138,7 +139,7 @@ export function ArchiveView({ url, name, ext }: { url: string; name: string; ext
     <div className="preview-archive-wrap">
       <div className="preview-archive-summary">
         <strong>{name}</strong>
-        <span> · {entries.length} 项 ({dirCount} 目录 / {fileCount} 文件)</span>
+        <span> · {entries.length} {uiText("项 (")}{dirCount} {uiText("目录 /")} {fileCount} {uiText("文件)")}</span>
       </div>
       <div className="preview-archive-list">
         {entries.map((e, i) => (

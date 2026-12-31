@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { memo, useRef } from 'react';
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
 import type { FsEntry } from '@tabula/bridge';
@@ -162,7 +163,7 @@ const FileRow = memo(function FileRow({
     >
       <div className={details ? 'col col-name' : 'col col-name-full'}>
         <FileThumb entry={entry} variant="row" />
-        {details && entry.cloudState && <span className="cloud-label">{entry.cloudState === 'online' ? '仅在线' : '本地'}</span>}
+        {details && entry.cloudState && <span className="cloud-label">{entry.cloudState === 'online' ? uiText('仅在线') : uiText('本地')}</span>}
         {tags.length > 0 && (
           <span className="row-tags">
             {tags.map(tag => <span key={tag} className="row-tag-chip">{tag}</span>)}
@@ -186,7 +187,7 @@ const FileRow = memo(function FileRow({
           {entry.isDirectory ? '—' : formatSize(entry.size)}
         </div>
         <div className="col col-mtime">{formatDate(entry.mtime)}</div>
-        <div className="col col-type">{entry.isDirectory ? '文件夹' : entry.ext || '文件'}</div>
+        <div className="col col-type">{entry.isDirectory ? uiText('文件夹') : entry.ext || uiText('文件')}</div>
       </>}
     </div>
   );

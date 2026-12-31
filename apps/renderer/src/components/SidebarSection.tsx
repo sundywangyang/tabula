@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useId, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 
@@ -20,7 +21,7 @@ export function SidebarSection({ title, expanded, onToggle, action, children, cl
           type="button"
           className="sidebar-collapse-btn"
           onClick={onToggle}
-          title={`${expanded ? '折叠' : '展开'}${title}`}
+          title={`${expanded ? uiText('折叠') : uiText('展开')}${title}`}
           aria-expanded={expanded}
           aria-controls={id}
         >

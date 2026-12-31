@@ -10,6 +10,7 @@
  * 3. 按 Esc 取消;按 Backspace 视作「解绑」
  * 4. 按其它键:调用 shortcuts.setBinding,失败时显示冲突信息
  */
+import { uiText } from '@tabula/core/locale';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CommandSpec, KeyCombo } from '@tabula/bridge';
 import { useKeymapStore } from '../../stores/keymap-store';
@@ -47,7 +48,7 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
       else {
         await useKeymapStore.getState().refresh();
         setPreset(undefined); onChanged?.();
-        setToast({ msg: (style === 'finder' ? 'Finder' : 'Windows')+' 快捷键已生效', kind: 'success' });
+        setToast({ msg: (style === 'finder' ? 'Finder' : 'Windows')+uiText(' 快捷键已生效'), kind: 'success' });
       }
     } catch (error) {
       setPreset(undefined); setToast({ msg: String(error), kind: 'error' });
@@ -99,7 +100,7 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
       if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
         e.preventDefault();
         e.stopPropagation();
-        void doSet(capturing.commandId, null, '已解绑');
+        void doSet(capturing.commandId, null, uiText('已解绑'));
         setCapturing(null);
         return;
       }
@@ -107,7 +108,7 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
       if (!combo) return;
       e.preventDefault();
       e.stopPropagation();
-      void doSet(capturing.commandId, combo, `已绑定到「${capturing.title}」`);
+      void doSet(capturing.commandId, combo, uiText`已绑定到「${capturing.title}」`);
       setCapturing(null);
     };
     window.addEventListener('keydown', onKey, true);
@@ -150,32 +151,32 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
     <div className="shortcuts-root">
       <div className="shortcuts-toolbar">
         <div className="shortcuts-toolbar-hint">
-          {commands.length} 个可自定义命令 · 修改后会立即生效
+          {commands.length} {uiText("个可自定义命令 · 修改后会立即生效")}
         </div>
-        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void previewPreset(false)}>Windows 预设</button>
-        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void previewPreset(false,undefined,'finder')}>Finder 预设</button>
+        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void previewPreset(false)}>{uiText("Windows 预设")}</button>
+        <button className="shortcuts-reset-btn" disabled={!hydrated || busy} onClick={() => void previewPreset(false,undefined,'finder')}>{uiText("Finder 预设")}</button>
         <button
           className="shortcuts-reset-btn"
           onClick={() => {
             void resetAll();
-            setToast({ msg: '已恢复所有默认快捷键', kind: 'info' });
+            setToast({ msg: uiText('已恢复所有默认快捷键'), kind: 'info' });
             onChanged?.();
           }}
           disabled={customized.size === 0}
         >
-          ↺ 全部恢复默认
+          {uiText("↺ 全部恢复默认")}
         </button>
       </div>
 
       {preset && <section className="shortcuts-preset">
-        <strong>切换到 {preset.style==='finder'?'Finder':'Windows'} 快捷键</strong>
-        <p>确认后替换下列绑定，其他自定义快捷键保持不变。</p>
-        {preset.changes.length ? <ul>{preset.changes.map(line => <li key={line}>{getCachedPlatform()==='macos' ? line.replaceAll('Ctrl+Meta+','Control+Command+').replaceAll('Ctrl+','Command+').replaceAll('Alt+','Option+') : line}</li>)}</ul> : <p>这些快捷键已启用。</p>}
-        {preset.style==='finder' ? <p>{getCachedPlatform()==='macos'?'按回车重命名，按 Command+O 打开。':'本机以 Ctrl 代替 Command，以 Alt 代替 Option。按回车重命名，按 Ctrl+O 打开。'}</p> : <label><input type="checkbox" checked={preset.trash} disabled={busy} onChange={e => void previewPreset(e.target.checked)} />
-          将 Ctrl+D 改为移到回收站，仍需确认。此操作会替换原有的同目录复制快捷键。</label>}
-        <div><button className="ui-control-button" disabled={busy} onClick={() => setPreset(undefined)}>取消</button>
+        <strong>{uiText("切换到")} {preset.style==='finder'?'Finder':'Windows'} {uiText("快捷键")}</strong>
+        <p>{uiText("确认后替换下列绑定，其他自定义快捷键保持不变。")}</p>
+        {preset.changes.length ? <ul>{preset.changes.map(line => <li key={line}>{getCachedPlatform()==='macos' ? line.replaceAll('Ctrl+Meta+','Control+Command+').replaceAll('Ctrl+','Command+').replaceAll('Alt+','Option+') : line}</li>)}</ul> : <p>{uiText("这些快捷键已启用。")}</p>}
+        {preset.style==='finder' ? <p>{getCachedPlatform()==='macos'?uiText('按回车重命名，按 Command+O 打开。'):uiText('本机以 Ctrl 代替 Command，以 Alt 代替 Option。按回车重命名，按 Ctrl+O 打开。')}</p> : <label><input type="checkbox" checked={preset.trash} disabled={busy} onChange={e => void previewPreset(e.target.checked)} />
+          {uiText("将 Ctrl+D 改为移到回收站，仍需确认。此操作会替换原有的同目录复制快捷键。")}</label>}
+        <div><button className="ui-control-button" disabled={busy} onClick={() => setPreset(undefined)}>{uiText("取消")}</button>
           <button className="ui-control-button" disabled={busy || !preset.changes.length}
-            onClick={() => void previewPreset(preset.trash, preset.changes,preset.style)}>确认应用</button></div>
+            onClick={() => void previewPreset(preset.trash, preset.changes,preset.style)}>{uiText("确认应用")}</button></div>
       </section>}
 
       {toast && (
@@ -183,9 +184,9 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
       )}
 
       {!hydrated ? (
-        <div className="shortcuts-loading">加载中…</div>
+        <div className="shortcuts-loading">{uiText("加载中…")}</div>
       ) : commands.length === 0 ? (
-        <div className="shortcuts-empty">没有可自定义的命令</div>
+        <div className="shortcuts-empty">{uiText("没有可自定义的命令")}</div>
       ) : (
         <div className="shortcuts-list">
           {Array.from(grouped.entries()).map(([category, items]) => (
@@ -212,9 +213,9 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
                     <div className="shortcuts-row-controls">
                       {isCapturing ? (
                         <div className="shortcuts-capture-hint">
-                          请按键…
+                          {uiText("请按键…")}
                           <span className="shortcuts-capture-hint-sub">
-                            (Esc 取消 · Backspace 解绑)
+                            {uiText("(Esc 取消 · Backspace 解绑)")}
                           </span>
                         </div>
                       ) : (
@@ -223,9 +224,9 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
                             className={`shortcuts-key-pill ${
                               current ? '' : 'unbound'
                             } ${isCustom ? 'modified' : ''}`}
-                            title={isCustom ? '已自定义' : '默认'}
+                            title={isCustom ? uiText('已自定义') : uiText('默认')}
                           >
-                            {shortcutLabel(current,getCachedPlatform()) ?? '未绑定'}
+                            {shortcutLabel(current,getCachedPlatform()) ?? uiText('未绑定')}
                           </div>
                           <button
                             className="shortcuts-action-btn"
@@ -233,16 +234,16 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
                               setCapturing({ commandId: cmd.id, title: cmd.title })
                             }
                           >
-                            重绑定
+                            {uiText("重绑定")}
                           </button>
                           <button
                             className="shortcuts-action-btn subtle"
                             onClick={() =>
-                              void doSet(cmd.id, null, '已解绑')
+                              void doSet(cmd.id, null, uiText('已解绑'))
                             }
                             disabled={current === null}
                           >
-                            解绑
+                            {uiText("解绑")}
                           </button>
                           {isCustom && (
                             <button
@@ -252,14 +253,14 @@ export function Shortcuts({ onChanged }: ShortcutsProps) {
                                   void doSet(
                                     cmd.id,
                                     cmd.defaultCombo,
-                                    `已恢复「${cmd.title}」的默认绑定`,
+                                    uiText`已恢复「${cmd.title}」的默认绑定`,
                                   );
                                 } else {
-                                  void doSet(cmd.id, null, '已恢复默认');
+                                  void doSet(cmd.id, null, uiText('已恢复默认'));
                                 }
                               }}
                             >
-                              恢复默认
+                              {uiText("恢复默认")}
                             </button>
                           )}
                         </>

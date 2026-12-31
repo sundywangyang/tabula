@@ -11,6 +11,7 @@
  * 通过 Ctrl+Alt+P 打开/关闭(冲突说明:全局搜索用 Ctrl+P,命令面板用 Ctrl+Shift+P,
  * 本面板用 Ctrl+Alt+P 避免与上述两者冲突)
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useState } from 'react';
 import { usePerfStore } from '../../stores/perf-store';
 import { startFpsSampling, getFps } from '../../perf/perf-client';
@@ -88,16 +89,16 @@ export function PerfPanel() {
     : [];
 
   return (
-    <div className="perf-panel-overlay" role="dialog" aria-modal="true" aria-label="性能面板">
+    <div className="perf-panel-overlay" role="dialog" aria-modal="true" aria-label={uiText("性能面板")}>
       <div className="perf-panel">
         <div className="perf-panel-header">
-          <h2>性能面板</h2>
+          <h2>{uiText("性能面板")}</h2>
           <div className="perf-panel-actions">
             <button
               type="button"
               className="perf-btn"
               onClick={() => setRefreshNonce((n) => n + 1)}
-              title="刷新"
+              title={uiText("刷新")}
             >
               ↻
             </button>
@@ -105,7 +106,7 @@ export function PerfPanel() {
               type="button"
               className="perf-btn"
               onClick={closePanel}
-              title="关闭 (Esc)"
+              title={uiText("关闭 (Esc)")}
             >
               ×
             </button>
@@ -115,7 +116,7 @@ export function PerfPanel() {
         <div className="perf-panel-body">
           {/* 启动计时 */}
           <section className="perf-section">
-            <h3>启动计时 (ms)</h3>
+            <h3>{uiText("启动计时 (ms)")}</h3>
             <div className="perf-grid">
               <div className="perf-cell">
                 <div className="perf-cell-label">whenReady</div>
@@ -142,7 +143,7 @@ export function PerfPanel() {
 
           {/* 实时指标 */}
           <section className="perf-section">
-            <h3>实时</h3>
+            <h3>{uiText("实时")}</h3>
             <div className="perf-grid">
               <div className="perf-cell">
                 <div className="perf-cell-label">FPS</div>
@@ -169,9 +170,9 @@ export function PerfPanel() {
 
           {/* IPC 计数 */}
           <section className="perf-section">
-            <h3>IPC 调用计数 (top 10)</h3>
+            <h3>{uiText("IPC 调用计数 (top 10)")}</h3>
             {ipcTop.length === 0 ? (
-              <div className="perf-empty">无数据</div>
+              <div className="perf-empty">{uiText("无数据")}</div>
             ) : (
               <table className="perf-table">
                 <thead>
@@ -194,7 +195,7 @@ export function PerfPanel() {
 
           {/* 最近事件 */}
           <section className="perf-section">
-            <h3>最近事件 (last 30)</h3>
+            <h3>{uiText("最近事件 (last 30)")}</h3>
             {lastReport && lastReport.events.length > 0 ? (
               <table className="perf-table">
                 <thead>
@@ -215,12 +216,12 @@ export function PerfPanel() {
                 </tbody>
               </table>
             ) : (
-              <div className="perf-empty">无事件</div>
+              <div className="perf-empty">{uiText("无事件")}</div>
             )}
           </section>
 
           <div className="perf-hint">
-            快捷键:Ctrl+Alt+P 打开 / 关闭
+            {uiText("快捷键:Ctrl+Alt+P 打开 / 关闭")}
           </div>
         </div>
       </div>

@@ -13,6 +13,7 @@
  *  - 下边缘(底部 80px 行)→ 底部「拖出新建窗口」虚线占位
  *  - drop → 调 window.tabula.windows.openWithTab + 从源 pane 移除 tab
  */
+import { uiText } from '@tabula/core/locale';
 import { lazy, Suspense, useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { LibraryPage } from '../library/LibraryPage';
 import { HOME } from '../library/library';
@@ -95,14 +96,14 @@ export function PaneView({
     const off = window.tabula.fs.onDirectoryChanged((event) => {
       if (!active || event.paneId !== paneId || event.token !== token || event.path !== path) return;
       if (event.error) {
-        useFileStore.getState().showToast(`目录自动刷新不可用: ${event.error}；请手动刷新`, 'warn', 4000);
+        useFileStore.getState().showToast(uiText`目录自动刷新不可用: ${event.error}；请手动刷新`, 'warn', 4000);
         return;
       }
       void update(event.names);
     });
     void window.tabula.fs.watchDirectory(paneId, path, token, incremental).then((result) => {
-      if (active && !result.ok) useFileStore.getState().showToast(`目录自动刷新不可用: ${result.error.message}；请手动刷新`, 'warn', 4000);
-    }).catch((error) => { if (active) useFileStore.getState().showToast(`目录自动刷新不可用: ${String(error)}；请手动刷新`, 'warn', 4000); });
+      if (active && !result.ok) useFileStore.getState().showToast(uiText`目录自动刷新不可用: ${result.error.message}；请手动刷新`, 'warn', 4000);
+    }).catch((error) => { if (active) useFileStore.getState().showToast(uiText`目录自动刷新不可用: ${String(error)}；请手动刷新`, 'warn', 4000); });
     return () => { active = false; off(); void window.tabula.fs.unwatchDirectory(paneId, token).catch(() => undefined); };
   }, [paneId, currentPath, loading, error, activeTabPath, activeTab?.id, isTrash]);
   useEffect(() => {
@@ -237,7 +238,7 @@ export function PaneView({
       }
     } catch (err) {
       console.warn('[PaneView] openWithTab failed', err);
-      useFileStore.getState().showToast(`拖出到新窗口失败: ${String(err)}`, 'error', 4000);
+      useFileStore.getState().showToast(uiText`拖出到新窗口失败: ${String(err)}`, 'error', 4000);
     } finally {
       tabDragEnd();
     }
@@ -276,8 +277,8 @@ export function PaneView({
       {isTrash ? <TrashToolbar /> : library && !isHome ? (
         <div className="library-bar">
           <strong>{activeTab?.title}</strong>
-          <button onClick={() => void useFileStore.getState().openGlobalSearch()}>搜索文件</button>
-          <button onClick={handleOpen}>打开文件夹…</button>
+          <button onClick={() => void useFileStore.getState().openGlobalSearch()}>{uiText("搜索文件")}</button>
+          <button onClick={handleOpen}>{uiText("打开文件夹…")}</button>
         </div>
       ) : (
         <Toolbar key={isHome ? 'home' : 'folder'} paneId={paneId} home={isHome ? { openFolder: handleOpen } : undefined} />
@@ -295,8 +296,8 @@ export function PaneView({
         {pane.activeTabId === null ? (
           <div className="pane-empty-state">
             <div className="pane-empty-icon"><FolderGlyph size={64} /></div>
-            <div className="pane-empty-title">暂无打开的文件夹</div>
-            <div className="pane-empty-hint">双击任意文件夹或在地址栏输入路径开始浏览</div>
+            <div className="pane-empty-title">{uiText("暂无打开的文件夹")}</div>
+            <div className="pane-empty-hint">{uiText("双击任意文件夹或在地址栏输入路径开始浏览")}</div>
           </div>
         ) : library ? (
           <LibraryPage paneId={paneId} query={activeTab?.resultQuery} path={activeTabPath!} key={activeTabPath} />
@@ -327,12 +328,12 @@ export function PaneView({
       {/* P2 v2: 拖出新建窗口的虚线占位 */}
       {showRightZone && (
         <div className="pane-drop-zone pane-drop-zone-right" aria-hidden>
-          <div className="drop-zone-label">拖出新建窗口</div>
+          <div className="drop-zone-label">{uiText("拖出新建窗口")}</div>
         </div>
       )}
       {showBottomZone && (
         <div className="pane-drop-zone pane-drop-zone-bottom" aria-hidden>
-          <div className="drop-zone-label">拖出新建窗口</div>
+          <div className="drop-zone-label">{uiText("拖出新建窗口")}</div>
         </div>
       )}
     </div>

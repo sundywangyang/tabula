@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { randomUUID } from 'node:crypto';
 import { promises as fs, constants, type BigIntStats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -60,7 +61,7 @@ export async function fingerprint(path: string): Promise<string | null> {
 }
 
 async function assertUnchanged(path: string, expected: string | null): Promise<void> {
-  if (await fingerprint(path) !== expected) throw fileError('EBUSY', `文件已发生变化，操作已停止: ${path}`);
+  if (await fingerprint(path) !== expected) throw fileError('EBUSY', uiText`文件已发生变化，操作已停止: ${path}`);
 }
 
 async function relocate(source: string, destination: string): Promise<void> {
@@ -81,7 +82,7 @@ export class FileOperations {
     try {
       let first = true;
       const record = (phase: 'do' | 'undo' | 'redo') => {
-        try { this.hooks.record?.({ operation: label, phase, paths, destinations }); } catch (error) { console.warn('操作历史写入失败', error); }
+        try { this.hooks.record?.({ operation: label, phase, paths, destinations }); } catch (error) { console.warn(uiText('操作历史写入失败'), error); }
       };
       await this.history.execute({
         id: randomUUID(), label, timestamp: Date.now(),
@@ -127,7 +128,7 @@ export class FileOperations {
 
     const undoPlan = async (plan: typeof plans[number]) => {
       if (plan.done) {
-        if (plan.after === null) throw new Error(`无法确认目标文件状态，请检查: ${plan.destination}`);
+        if (plan.after === null) throw new Error(uiText`无法确认目标文件状态，请检查: ${plan.destination}`);
         await assertUnchanged(plan.destination, plan.after);
         if (mode === 'move') await assertAbsent(plan.source);
         if (mode === 'move') await relocate(plan.destination, plan.source);
@@ -140,7 +141,7 @@ export class FileOperations {
             await fs.rm(plan.staging, { recursive: true });
           } else {
           // A failed cross-volume deletion can leave both paths. Preserve the recovery copy.
-          if (await pathExists(plan.source)) throw new Error(`源文件和临时副本均保留，请检查: ${plan.staging}`);
+          if (await pathExists(plan.source)) throw new Error(uiText`源文件和临时副本均保留，请检查: ${plan.staging}`);
           await relocate(plan.staging, plan.source);
           }
         } else await fs.rm(plan.staging, { recursive: true });
@@ -153,7 +154,7 @@ export class FileOperations {
       plan.sourceBefore = mode === 'move' ? await fingerprint(plan.source) : undefined;
     };
 
-    return this.execute(`${mode === 'copy' ? '复制' : '移动'} ${plans.length} 项`, async () => {
+    return this.execute(uiText`${mode === 'copy' ? uiText('复制') : uiText('移动')} ${plans.length} 项`, async () => {
       const activeControl = firstExecution ? control : undefined;
       const expected = firstExecution ? request.expectedSources : undefined;
       if (firstExecution) {
@@ -161,23 +162,23 @@ export class FileOperations {
         for (const review of reviews) {
           if (activeControl) checkCancelled(activeControl.signal);
           const plan = await planMerge(review.source, review.destination);
-          if (plan.version !== review.version) throw fileError('EBUSY', '文件夹在预览后发生变化，请重新确认');
+          if (plan.version !== review.version) throw fileError('EBUSY', uiText('文件夹在预览后发生变化，请重新确认'));
           if (mode === 'move' && review.merge) directories.push(...plan.directories);
         }
       }
       firstExecution = false;
       if (activeControl) checkCancelled(activeControl.signal);
       const targets = new Set(plans.map((plan) => pathKey(plan.destination)));
-      if (targets.size !== plans.length) throw fileError('EEXIST', '多个源文件不能写入同一个目标');
+      if (targets.size !== plans.length) throw fileError('EEXIST', uiText('多个源文件不能写入同一个目标'));
       for (const plan of plans) {
         if (activeControl) checkCancelled(activeControl.signal);
         if (plans.some((other) => samePath(other.source, plan.destination) || containsPath(other.source, plan.destination)
-          || containsPath(plan.destination, other.source))) throw fileError('EINVAL', '源目录和目标目录不能互相包含');
+          || containsPath(plan.destination, other.source))) throw fileError('EINVAL', uiText('源目录和目标目录不能互相包含'));
         await fs.lstat(plan.source);
         if (plan.sourceBefore !== undefined) await assertUnchanged(plan.source, plan.sourceBefore);
         if (plan.before !== undefined) await assertUnchanged(plan.destination, plan.before);
         else plan.before = await fingerprint(plan.destination);
-        if (plan.before !== null && !plan.overwrite) throw fileError('EEXIST', `目标已存在: ${plan.destination}`);
+        if (plan.before !== null && !plan.overwrite) throw fileError('EEXIST', uiText`目标已存在: ${plan.destination}`);
       }
       try {
         for (const plan of plans) {
@@ -185,7 +186,7 @@ export class FileOperations {
           activeControl?.onFile(plan.source);
           await activeControl?.checkpoint?.();
           if (expected && !await matchesSearch(plan.source, expected)) throw fileError('EBUSY',
-            mode === 'copy' ? '源文件在预演后已变化，请重新确认' : `搜索后已变化，已停止移动 ${plan.source}`);
+            mode === 'copy' ? uiText('源文件在预演后已变化，请重新确认') : uiText`搜索后已变化，已停止移动 ${plan.source}`);
           plan.copiedStage = false;
           plan.removalStarted = false;
           // Write to a private name first. A failed copy must not remove a racing destination.
@@ -248,12 +249,12 @@ export class FileOperations {
             // parent look missing. Absence alone does not prove cleanup.
             if (plan.stagingStarted && !await pathExists(plan.staging)) {
               await fs.stat(dirname(plan.staging));
-              if (plan.staged) throw new Error(`无法确认临时文件状态，请检查: ${plan.staging}`);
+              if (plan.staged) throw new Error(uiText`无法确认临时文件状态，请检查: ${plan.staging}`);
             }
             if (plan.done || plan.saved || plan.stagingStarted) await undoPlan(plan);
           } catch (rollbackError) { rollbackErrors.push(String(rollbackError)); }
         }
-        if (rollbackErrors.length) throw new Error(`${String(error)}; 回滚未完成，可恢复备份: ${backup}; ${rollbackErrors.join('; ')}`);
+        if (rollbackErrors.length) throw new Error(uiText`${String(error)}; 回滚未完成，可恢复备份: ${backup}; ${rollbackErrors.join('; ')}`);
         await fs.rm(backup, { recursive: true, force: true });
         throw error;
       }
@@ -277,7 +278,7 @@ export class FileOperations {
     const changes = items.filter((item) => item.oldPath !== item.newPath);
     if (!changes.length) return ok(undefined);
     let signatures: Array<string | null> = [];
-    return this.execute(`重命名 ${changes.length} 项`, async () => {
+    return this.execute(uiText`重命名 ${changes.length} 项`, async () => {
       unwrap(await batchRename(changes));
       try { this.hooks.migrate?.(changes.map(p => ({ source: p.oldPath, destination: p.newPath }))); }
       catch (error) { unwrap(await batchRename(changes.map(p => ({ oldPath: p.newPath, newPath: p.oldPath })))); throw error; }
@@ -292,15 +293,15 @@ export class FileOperations {
   async createShortcut(source:string, directory:string):Promise<Result<string>> {
     const write=this.hooks.shortcut;
     if (!write || typeof source!=='string' || typeof directory!=='string' || !isAbsolute(source) || !isAbsolute(directory)) {
-      return mapError(fileError('EINVAL','无效的快捷方式来源或目标'));
+      return mapError(fileError('EINVAL',uiText('无效的快捷方式来源或目标')));
     }
     const win=process.platform==='win32';
     const suffix=win?'.lnk':'';
-    const stem=(basename(resolve(source)) || '磁盘')+(win?' - 快捷方式':' 替身');
+    const stem=(basename(resolve(source)) || uiText('磁盘'))+(win?uiText(' - 快捷方式'):uiText(' 替身'));
     let target='';
     let signature:string|null=null;
     const destinations:string[]=[];
-    const result=await this.execute(win?'创建快捷方式':'创建替身',async()=>{
+    const result=await this.execute(win?uiText('创建快捷方式'):uiText('创建替身'),async()=>{
       await fs.lstat(source);
       if (!target) {
         target=join(directory,stem+suffix);
@@ -336,7 +337,7 @@ export class FileOperations {
         entries.some(item=>typeof item?.path!=='string' || !isAbsolute(item.path)
           || !samePath(dirname(resolve(item.path)),parent) || samePath(item.path,parent) || !basename(item.path) || ['.','..'].includes(basename(item.path))) ||
         new Set(entries.map(item=>pathKey(item.path))).size!==entries.length) {
-      return mapError(fileError('EINVAL','请输入有效的文件夹名称，并选择同一目录中的项目'));
+      return mapError(fileError('EINVAL',uiText('请输入有效的文件夹名称，并选择同一目录中的项目')));
     }
     const folder=join(parent,name);
     const plans=entries.map(item=>({source:item.path,destination:join(folder,basename(item.path))}));
@@ -351,7 +352,7 @@ export class FileOperations {
       } else {
         for (const [i,entry] of entries.entries()) {
           if (originals) await assertUnchanged(entry.path,originals[i]);
-          else if (!await matchesSearch(entry.path,[entry])) throw fileError('EBUSY','项目已变化、不可用或为链接，请重新选择 · '+entry.path);
+          else if (!await matchesSearch(entry.path,[entry])) throw fileError('EBUSY',uiText('项目已变化、不可用或为链接，请重新选择 · ')+entry.path);
         }
         await fs.mkdir(folder);
       }
@@ -371,7 +372,7 @@ export class FileOperations {
           for (const {source} of plans) originals.push(await fingerprint(source));
         } else {
           grouped=await fingerprint(folder);
-          if (!grouped || (await fs.readdir(folder)).length!==entries.length) throw fileError('EBUSY','新文件夹内容已变化');
+          if (!grouped || (await fs.readdir(folder)).length!==entries.length) throw fileError('EBUSY',uiText('新文件夹内容已变化'));
         }
         this.hooks.migrate?.(changes);
       } catch (error) {
@@ -384,25 +385,25 @@ export class FileOperations {
           if (!undo) await fs.rmdir(folder);
           else grouped=await fingerprint(folder);
         } catch (rollback) {
-          throw fileError('EIO','整理失败，部分项目需手动检查 '+folder+' · '+String(error)+' · '+String(rollback));
+          throw fileError('EIO',uiText('整理失败，部分项目需手动检查 ')+folder+' · '+String(error)+' · '+String(rollback));
         }
         throw error;
       }
     };
-    const result=await this.execute('用 '+plans.length+' 项新建文件夹',()=>apply(false),()=>apply(true),undefined,
+    const result=await this.execute(uiText`用 ${plans.length} 项新建文件夹`,()=>apply(false),()=>apply(true),undefined,
       plans.map(p=>p.source),plans.map(p=>p.destination));
     return result.ok ? ok(folder) : result;
   }
 
   async mkdir(path: string, name?: string): Promise<Result<string>> {
     const target = name ? join(path, name) : path;
-    const result = await this.execute('新建文件夹', async () => { await fs.mkdir(target); }, async () => { await fs.rmdir(target); }, undefined, [target]);
+    const result = await this.execute(uiText('新建文件夹'), async () => { await fs.mkdir(target); }, async () => { await fs.rmdir(target); }, undefined, [target]);
     return result.ok ? ok(target) : result;
   }
 
   createFile(path: string): Promise<Result<void>> {
     let created: BigIntStats;
-    return this.execute('新建文件', async () => {
+    return this.execute(uiText('新建文件'), async () => {
       // Exclusive open is the commit point on both create and redo. A failed open
       // never owns the destination, so it must not move or remove anything.
       const handle = await fs.open(path, 'wx');
@@ -415,7 +416,7 @@ export class FileOperations {
       const stat = await statForCreateUndo(path);
       if (!stat.isFile() || stat.size !== 0n || stat.dev !== created.dev || stat.ino !== created.ino ||
         stat.mode !== created.mode || stat.mtimeNs !== created.mtimeNs || stat.birthtimeNs !== created.birthtimeNs) {
-        throw fileError('EBUSY', `文件已发生变化，操作已停止: ${path}`);
+        throw fileError('EBUSY', uiText`文件已发生变化，操作已停止: ${path}`);
       }
       await fs.unlink(path);
     }, undefined, [path]);
@@ -427,7 +428,7 @@ export class FileOperations {
     let before: string | null | undefined;
     let after: string | null;
     let saved = false;
-    return this.execute('写入文件', async () => {
+    return this.execute(uiText('写入文件'), async () => {
       if (before !== undefined) await assertUnchanged(path, before);
       else before = await fingerprint(path);
       if (before !== null) { await relocate(path, savedPath); saved = true; }
@@ -452,17 +453,17 @@ export class FileOperations {
     const seen = new Set<string>();
     const items: DeleteItem[] = paths.map(path => {
       const key = pathKey(path);
-      if (seen.has(key)) return { path, status: 'skipped', reason: '重复路径' };
+      if (seen.has(key)) return { path, status: 'skipped', reason: uiText('重复路径') };
       seen.add(key);
       for (let child = key, parent = dirname(child); parent !== child; child = parent, parent = dirname(child)) {
-        if (selected.has(parent)) return { path, status: 'skipped', reason: '已包含在父目录中' };
+        if (selected.has(parent)) return { path, status: 'skipped', reason: uiText('已包含在父目录中') };
       }
       return { path, status: 'notRun' };
     });
     const changed = async (item: DeleteItem) => {
       if (!expected || await matchesSearch(item.path, expected)) return false;
       item.status = 'skipped';
-      item.reason = '搜索后已变化或不可用';
+      item.reason = uiText('搜索后已变化或不可用');
       return true;
     };
     if (expected && useTrash) for (const item of items) if (item.status === 'notRun') await changed(item);
@@ -490,8 +491,8 @@ export class FileOperations {
             }
           } finally {
             if (removed.length) {
-              try { this.hooks.record?.({ operation: '永久删除', phase: 'do', paths: removed }); }
-              catch (error) { console.warn('操作历史写入失败', error); }
+              try { this.hooks.record?.({ operation: uiText('永久删除'), phase: 'do', paths: removed }); }
+              catch (error) { console.warn(uiText('操作历史写入失败'), error); }
             }
           }
         });
@@ -512,12 +513,12 @@ export class FileOperations {
     let backedUp = false;
     let active = pending[0];
     let trashFailure: string | undefined;
-    const result = await this.execute(`删除 ${plans.length} 项`, async () => {
+    const result = await this.execute(uiText`删除 ${plans.length} 项`, async () => {
       for (const plan of plans) {
         active = plan.item;
         if (plan.signature !== undefined) await assertUnchanged(plan.path, plan.signature);
         else {
-          if (expected && !await matchesSearch(plan.path, expected)) throw fileError('EBUSY', `搜索后已变化 ${plan.path}`);
+          if (expected && !await matchesSearch(plan.path, expected)) throw fileError('EBUSY', uiText`搜索后已变化 ${plan.path}`);
           await fs.lstat(plan.path);
           plan.signature = await fingerprint(plan.path);
         }
@@ -547,9 +548,9 @@ export class FileOperations {
           try {
             await fs.cp(plan.backup, plan.path, { recursive: true, force: false, errorOnExist: true, preserveTimestamps: true });
             plan.item.status = 'skipped';
-            plan.item.reason = '已回滚，原路径已恢复';
+            plan.item.reason = uiText('已回滚，原路径已恢复');
           } catch (restoreError) {
-            failed(plan.item, `自动恢复失败，请保留备份 ${plan.backup} · ${restoreError}`);
+            failed(plan.item, uiText`自动恢复失败，请保留备份 ${plan.backup} · ${restoreError}`);
           }
         }
         throw error;

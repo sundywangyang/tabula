@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -72,20 +73,20 @@ export async function* readTrashBatches(
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   // Time out only when progress stops, regardless of the number of batches.
   const timeout = setTimeout(() => {
-    error = new Error('读取回收站超时，请重试');
+    error = new Error(uiText('读取回收站超时，请重试'));
     child.kill();
   }, idleMs);
   try {
     let complete = false;
     for await (const line of lines) {
       timeout.refresh();
-      if (complete) throw new Error('回收站返回的数据格式无效');
+      if (complete) throw new Error(uiText('回收站返回的数据格式无效'));
       if (line === 'END') complete = true;
       else yield line;
     }
     const code = await closed;
     if (error) throw error;
-    if (code !== 0 || !complete) throw new Error('回收站读取中断，请重试');
+    if (code !== 0 || !complete) throw new Error(uiText('回收站读取中断，请重试'));
   } finally {
     clearTimeout(timeout);
     lines.close();

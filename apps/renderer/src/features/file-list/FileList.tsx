@@ -5,6 +5,7 @@
  * P3: Ctrl+C / X / V 剪贴板,拖放源(行),批量操作,Enter 全部打开
  * P7 v1:虚拟滚动 @tanstack/react-virtual + 渲染时间埋点 + 键盘导航 Up/Down/PageUp/PageDown/Home/End
  */
+import { uiText } from '@tabula/core/locale';
 import {
   useCallback,
   useEffect,
@@ -186,9 +187,9 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       // Keep the selected paths in the store until a drop or cancellation.
       e.preventDefault();
       void window.tabula.fs.startDrag(paths).then((result) => {
-        if (!result.ok) showToast(`无法拖出文件: ${result.error.message}`, 'error');
+        if (!result.ok) showToast(uiText`无法拖出文件: ${result.error.message}`, 'error');
       }).catch((error) => {
-        showToast(`无法拖出文件: ${String(error)}`, 'error');
+        showToast(uiText`无法拖出文件: ${String(error)}`, 'error');
       }).finally(() => {
         const active = useFileStore.getState().dragState;
         if (!active || active.paths === paths) handleRowDragEnd();
@@ -241,11 +242,11 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       try {
         paths = Array.from(e.dataTransfer.files, file => window.tabula.fs.getPathForFile(file)).filter(Boolean);
       } catch (error) {
-        showToast(`无法读取拖入文件: ${String(error)}`, 'error');
+        showToast(uiText`无法读取拖入文件: ${String(error)}`, 'error');
         return;
       }
       if (!paths.length) {
-        showToast('拖入内容没有可访问的本地文件', 'warn');
+        showToast(uiText('拖入内容没有可访问的本地文件'), 'warn');
         return;
       }
       if (shortcutDrag(e)) await createShortcuts(paths,destination);
@@ -511,7 +512,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       <div className="file-list-error">
         <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
         <div className="error-message">{error}</div>
-        <button className="retry-directory" onClick={() => void useFileStore.getState().loadDir(paneId, currentPath)}>重新连接</button>
+        <button className="retry-directory" onClick={() => void useFileStore.getState().loadDir(paneId, currentPath)}>{uiText("重新连接")}</button>
       </div>
     );
   }
@@ -520,8 +521,8 @@ export function FileList({ paneId, onOpenEntry }: Props) {
     return (
       <div className="file-list-loading">
         <div className="loading-spinner" />
-        <div>加载中…</div>
-        <button className="retry-directory" onClick={() => useFileStore.getState().cancelLoading(paneId)}>取消加载</button>
+        <div>{uiText("加载中…")}</div>
+        <button className="retry-directory" onClick={() => useFileStore.getState().cancelLoading(paneId)}>{uiText("取消加载")}</button>
       </div>
     );
   }
@@ -552,7 +553,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
           <div className="empty-icon">
             {filtered ? <Search size={40} strokeWidth={1.4} aria-hidden /> : <FolderGlyph size={64} />}
           </div>
-          <div>{filtered ? '未找到符合条件的项目' : entries.length ? '没有可见的项目' : '文件夹为空'}</div>
+          <div>{filtered ? uiText('未找到符合条件的项目') : entries.length ? uiText('没有可见的项目') : uiText('文件夹为空')}</div>
         </div>
       </div>
     );
@@ -586,7 +587,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       onDragLeave={leaveDirectory}
       onDrop={handleContainerDrop}
     >
-      {!renameTarget && <input ref={jump.input} data-typeahead="" tabIndex={-1} aria-label="键入文件名前缀定位" className="file-typeahead"
+      {!renameTarget && <input ref={jump.input} data-typeahead="" tabIndex={-1} aria-label={uiText("键入文件名前缀定位")} className="file-typeahead"
         onCompositionEnd={event => { void jump.type(event.data); event.currentTarget.value = ''; }}
         onInput={event => { if (!(event.nativeEvent as InputEvent).isComposing) event.currentTarget.value = ''; }} />}
       {jump.prefix && <output className="file-jump-prefix">{jump.prefix}</output>}
@@ -595,7 +596,7 @@ export function FileList({ paneId, onOpenEntry }: Props) {
       )}
       {viewMode === 'list' && (
         <div className="file-list-header">
-          <div className="col col-name-full">名称</div>
+          <div className="col col-name-full">{uiText("名称")}</div>
         </div>
       )}
       {(viewMode === 'details' || viewMode === 'list') && (

@@ -28,6 +28,7 @@
  *   pane.resetSplitSizes(splitNodeId)  — P2 v2 收尾:双击 split-handle 重置为 50/50
  *   tabDrag.start / setDropTarget / setDropEdge / end
  */
+import { uiText } from '@tabula/core/locale';
 import { create } from 'zustand';
 import type { AppConfig, LayoutNode, SplitDirection, Tab, WindowSessionSnapshot } from '@tabula/bridge';
 import { useFileStore } from './file-store';
@@ -164,7 +165,7 @@ function defaultPath(): string {
 function makeDefaultLayout(): { root: LayoutNode; activePaneId: string } {
   const paneId = makePaneId();
   const initPath = defaultPath();
-  const tab = makeFolderTab(initPath, '主页');
+  const tab = makeFolderTab(initPath, uiText('主页'));
   return {
     root: {
       type: 'pane',
@@ -365,7 +366,7 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
           let renamedFallback = false;
           if (rootLayout.type === 'pane' && rootLayout.tabs.length === 1) {
             const tab = rootLayout.tabs[0];
-            if (tab.type === 'folder' && tab.path === defaultPath() && tab.title === '主页' && tab.closable && !tab.pinned) {
+            if (tab.type === 'folder' && tab.path === defaultPath() && tab.title === uiText('主页') && tab.closable && !tab.pinned) {
               rootLayout = { ...rootLayout, tabs: [{ ...tab, title: makeFolderTab(tab.path).title }] };
               renamedFallback = true;
             }
@@ -552,7 +553,7 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
         //   短路,功能失效。
         const oldActiveTab = oldPane.tabs.find((t) => t.id === oldPane.activeTabId);
         const inheritedPath: string | undefined = oldActiveTab?.path;
-        const inheritedTitle: string = inheritedPath ? basenameOf(inheritedPath) : '新窗格';
+        const inheritedTitle: string = inheritedPath ? basenameOf(inheritedPath) : uiText('新窗格');
 
         const newPane: LayoutNode = {
           type: 'pane',
@@ -761,7 +762,7 @@ export const useLayoutStore = create<LayoutStore>((set, get) => {
         const visit = (node: LayoutNode): LayoutNode => node.type === 'split'
           ? { ...node, children: node.children.map(visit) }
           : { ...node, tabs: node.tabs.map(tab => {
-              if (onDrive(tab.path)) return { ...tab, path: 'tabula://home', title: '首页', history: ['tabula://home'], historyIndex: 0 };
+              if (onDrive(tab.path)) return { ...tab, path: 'tabula://home', title: uiText('首页'), history: ['tabula://home'], historyIndex: 0 };
               const history = tab.history.filter(p => !onDrive(p));
               return history.length === tab.history.length ? tab : { ...tab, history,
                 historyIndex: tab.history.slice(0, tab.historyIndex).filter(p => !onDrive(p)).length };
@@ -1071,9 +1072,9 @@ function removePaneFromTree(node: LayoutNode, paneId: string): LayoutNode {
 
 function basenameOf(p: string): string {
   if (!p) return '';
-  if (p.startsWith('tabula://collection/')) return '智能文件夹';
-  if (p === 'tabula://home') return '首页';
-  if (p.startsWith('tabula://results/')) return '搜索结果';
+  if (p.startsWith('tabula://collection/')) return uiText('智能文件夹');
+  if (p === 'tabula://home') return uiText('首页');
+  if (p.startsWith('tabula://results/')) return uiText('搜索结果');
   const m = p.match(/[^\\/]+$/);
   return m ? m[0] : p; // 盘符根 C:\ 正则匹配不到时直接返回原路径
 }

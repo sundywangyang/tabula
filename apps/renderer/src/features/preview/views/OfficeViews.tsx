@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
@@ -66,16 +67,16 @@ export function XlsxView({ url, ext }: { url: string; ext: string; }) {
     return (
       <div className="preview-error">
         <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
-        <div className="error-message">xlsx 解析失败: {error}</div>
-        <div className="preview-error-meta">支持格式: xlsx, xls, xlsm, xlsb, ods, csv</div>
+        <div className="error-message">{uiText("xlsx 解析失败:")} {error}</div>
+        <div className="preview-error-meta">{uiText("支持格式: xlsx, xls, xlsm, xlsb, ods, csv")}</div>
       </div>
     );
   }
   if (sheets === null) {
-    return <div className="preview-loading"><div className="loading-spinner" /><div>解析中…</div></div>;
+    return <div className="preview-loading"><div className="loading-spinner" /><div>{uiText("解析中…")}</div></div>;
   }
   if (sheets.length === 0) {
-    return <div className="preview-loading"><div>空工作簿</div></div>;
+    return <div className="preview-loading"><div>{uiText("空工作簿")}</div></div>;
   }
 
   const active = sheets[activeIdx] ?? sheets[0];
@@ -96,9 +97,9 @@ export function XlsxView({ url, ext }: { url: string; ext: string; }) {
         </div>
       )}
       <div className="preview-xlsx-meta">
-        {active.name} · {active.rows.length} 行 × {active.rows[0]?.length ?? 0} 列
+        {active.name} · {active.rows.length} {uiText("行 ×")} {active.rows[0]?.length ?? 0} {uiText("列")}
         {(active as XlsxSheet & { _truncated?: boolean; })._truncated && (
-          <span className="preview-xlsx-trunc"> · 已截断到前 5000 行</span>
+          <span className="preview-xlsx-trunc"> {uiText("· 已截断到前 5000 行")}</span>
         )}
       </div>
       <div className="preview-xlsx-table-wrap">
@@ -192,16 +193,16 @@ export function PptxView({ url }: { url: string; }) {
     return (
       <div className="preview-error">
         <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
-        <div className="error-message">pptx 解析失败: {error}</div>
-        <div className="preview-error-meta">当前仅提取文本 + slide 切换, 不渲染版式/动画/图片/母版</div>
+        <div className="error-message">{uiText("pptx 解析失败:")} {error}</div>
+        <div className="preview-error-meta">{uiText("当前仅提取文本 + slide 切换, 不渲染版式/动画/图片/母版")}</div>
       </div>
     );
   }
   if (slides === null) {
-    return <div className="preview-loading"><div className="loading-spinner" /><div>解析中…</div></div>;
+    return <div className="preview-loading"><div className="loading-spinner" /><div>{uiText("解析中…")}</div></div>;
   }
   if (slides.length === 0) {
-    return <div className="preview-loading"><div>空演示文稿 (无 slide)</div></div>;
+    return <div className="preview-loading"><div>{uiText("空演示文稿 (无 slide)")}</div></div>;
   }
 
   const active = slides[activeIdx];
@@ -272,12 +273,12 @@ export function DocxView({ url }: { url: string; }) {
     return (
       <div className="preview-error">
         <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
-        <div className="error-message">docx 解析失败: {error}</div>
+        <div className="error-message">{uiText("docx 解析失败:")} {error}</div>
       </div>
     );
   }
   if (html === null) {
-    return <div className="preview-loading"><div className="loading-spinner" /><div>解析中…</div></div>;
+    return <div className="preview-loading"><div className="loading-spinner" /><div>{uiText("解析中…")}</div></div>;
   }
   return (
     <div

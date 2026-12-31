@@ -17,6 +17,7 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 async function mount(): Promise<void> {
+  document.documentElement.lang = window.tabula?.locale ?? 'zh-CN';
   // 在任何 React 内容显示前应用保存的主题和重点色。
   const [config] = await Promise.all([useThemeStore.getState().hydrate(), initPlatformCache()]);
   await prepareWorkspace(config);

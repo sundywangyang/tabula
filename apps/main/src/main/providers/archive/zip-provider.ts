@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { checkParents, readSeven } from './seven';
 /**
  * ZipArchiveProvider — 基于 fflate 的 ZIP 归档实现。
@@ -47,13 +48,13 @@ function err(code: ArchiveErrorCode, message: string, path?: string): ArchiveErr
 function mapFlateError(e: unknown): ArchiveError {
   const errObj = e as { code?: number; message?: string };
   if (errObj?.code === 8 /* InvalidUTF8 */) {
-    return err('ARCHIVE_UNSUPPORTED', '归档包含非 UTF-8 文件名,暂不支持', undefined);
+    return err('ARCHIVE_UNSUPPORTED', uiText('归档包含非 UTF-8 文件名,暂不支持'), undefined);
   }
   // fflate code 13 = InvalidZipData
   if (errObj?.code === 13) {
-    return err('ARCHIVE_INVALID', 'ZIP 数据损坏或不是有效的 ZIP 格式', undefined);
+    return err('ARCHIVE_INVALID', uiText('ZIP 数据损坏或不是有效的 ZIP 格式'), undefined);
   }
-  return err('ARCHIVE_INVALID', errObj?.message ?? 'ZIP 解析失败', undefined);
+  return err('ARCHIVE_INVALID', errObj?.message ?? uiText('ZIP 解析失败'), undefined);
 }
 
 /** 把 NodeJS.ErrnoException → ArchiveError */
@@ -64,11 +65,11 @@ function mapIoError(e: unknown, path?: string): ArchiveError {
 }
 
 function conflict(target: string): ArchiveError {
-  return err('DESTINATION_EXISTS', `目标已存在，已停止解压。冲突路径为 ${target}`, target);
+  return err('DESTINATION_EXISTS', uiText`目标已存在，已停止解压。冲突路径为 ${target}`, target);
 }
 
 function duplicate(name: string): ArchiveError {
-  return err('ARCHIVE_INVALID', `归档中有重名条目，无法继续。${name}`, name);
+  return err('ARCHIVE_INVALID', uiText`归档中有重名条目，无法继续。${name}`, name);
 }
 
 /** fflate 被终止后不会再回调，此时也要唤醒等待中的任务。 */
@@ -158,7 +159,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
     // 快速校验 ZIP magic: 局部文件头 0x504b0304 (PK\x03\x04) 或
     // 目录结束记录 0x504b0506 (PK\x05\x06)。任一出现即可视为有效 ZIP 起始。
     if (buffer.length < 4) {
-      return { ok: false, error: err('ARCHIVE_INVALID', '文件太小,不是有效的 ZIP') };
+      return { ok: false, error: err('ARCHIVE_INVALID', uiText('文件太小,不是有效的 ZIP')) };
     }
     const magic = (buffer[0] << 24) | (buffer[1] << 16) | (buffer[2] << 8) | buffer[3];
     // ZIP 起始 magic 可能是 LFH (0x504b0304) 或 EOCD (0x504b0506)
@@ -169,7 +170,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
       // 数据描述符 (用于 streaming 写入,无 LFH) 的 magic 也是 0x504b0708 — 同样算有效
       magic === 0x504b0708;
     if (!isZipStart) {
-      return { ok: false, error: err('ARCHIVE_INVALID', '不是有效的 ZIP 格式(签名不匹配)') };
+      return { ok: false, error: err('ARCHIVE_INVALID', uiText('不是有效的 ZIP 格式(签名不匹配)')) };
     }
 
     const entries: ArchiveInfo['entries'] = [];
@@ -212,10 +213,10 @@ export class ZipArchiveProvider implements ArchiveProvider {
   async compress(req: CompressRequest): Promise<Result<{ jobId: string }, ArchiveError>> {
     // 1. 校验 sources 全部存在
     if (!req.sources?.length) {
-      return { ok: false, error: err('IO_ERROR', 'sources 不能为空') };
+      return { ok: false, error: err('IO_ERROR', uiText('sources 不能为空')) };
     }
     if (!req.destination) {
-      return { ok: false, error: err('IO_ERROR', 'destination 不能为空') };
+      return { ok: false, error: err('IO_ERROR', uiText('destination 不能为空')) };
     }
     for (const src of req.sources) {
       try {
@@ -246,10 +247,10 @@ export class ZipArchiveProvider implements ArchiveProvider {
 
   async extract(req: ExtractRequest): Promise<Result<{ jobId: string }, ArchiveError>> {
     if (!req.archive) {
-      return { ok: false, error: err('IO_ERROR', 'archive 不能为空') };
+      return { ok: false, error: err('IO_ERROR', uiText('archive 不能为空')) };
     }
     if (!req.destination) {
-      return { ok: false, error: err('IO_ERROR', 'destination 不能为空') };
+      return { ok: false, error: err('IO_ERROR', uiText('destination 不能为空')) };
     }
     // 检查归档是否存在
     try {
@@ -282,7 +283,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
   async getJob(jobId: string): Promise<Result<ArchiveProgress, ArchiveError>> {
     const job = this.jobs.get(jobId);
     if (!job) {
-      return { ok: false, error: err('JOB_NOT_FOUND', `job ${jobId} 不存在`) };
+      return { ok: false, error: err('JOB_NOT_FOUND', uiText`job ${jobId} 不存在`) };
     }
     return { ok: true, data: this.toProgress(job) };
   }
@@ -290,7 +291,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
   async cancelJob(jobId: string): Promise<Result<void, ArchiveError>> {
     const job = this.jobs.get(jobId);
     if (!job) {
-      return { ok: false, error: err('JOB_NOT_FOUND', `job ${jobId} 不存在`) };
+      return { ok: false, error: err('JOB_NOT_FOUND', uiText`job ${jobId} 不存在`) };
     }
     if (job.phase === 'done' || job.phase === 'error' || job.phase === 'cancelled' || job.cancelled) {
       return { ok: true, data: undefined };
@@ -486,7 +487,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
         name: e.path, target: resolve(dest, e.path), isDirectory: e.isDirectory,
       }));
       for (const entry of entries) {
-        if (!containsPath(dest, entry.target)) return this.broadcastError(job, err('ARCHIVE_INVALID', '无效的解压路径'));
+        if (!containsPath(dest, entry.target)) return this.broadcastError(job, err('ARCHIVE_INVALID', uiText('无效的解压路径')));
       }
       return this.writeExtracted(job, { ...req, overwrite: false }, entries, Object.fromEntries(decoded.data.data ?? []));
     }
@@ -515,7 +516,7 @@ export class ZipArchiveProvider implements ArchiveProvider {
       const isDirectory = name.endsWith('/');
       if (/^[\\/]|[\x00:]/.test(name) || name.split(/[\\/]/).includes('..') ||
           (!containsPath(dest, target) && !(isDirectory && samePath(dest, target)))) {
-        invalid = err('ARCHIVE_INVALID', `归档路径超出目标目录。${name}`, name);
+        invalid = err('ARCHIVE_INVALID', uiText`归档路径超出目标目录。${name}`, name);
         return false;
       }
       if (selected.size && !selected.has(name)) return false;

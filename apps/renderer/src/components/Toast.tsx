@@ -4,6 +4,7 @@
  * 顶栏右侧飘字 3s 自动消失。
  * 多条可堆叠。
  */
+import { uiText } from '@tabula/core/locale';
 import type { ReactNode } from 'react';
 import { Info, CircleCheck, TriangleAlert, CircleX, X } from 'lucide-react';
 import { useFileStore } from '../stores/file-store';
@@ -32,13 +33,13 @@ export function ToastHost() {
             {t.message}
             {t.details?.length ? (
               <details className="toast-details" onClick={event => event.stopPropagation()}>
-                <summary>查看路径清单</summary>
+                <summary>{uiText("查看路径清单")}</summary>
                 <div tabIndex={0}>{t.details.join('\n')}</div>
               </details>
             ) : null}
           </div>
-          {[...archiveToasts].find(([, id]) => id === t.id) && <button className="toast-cancel" onClick={event => { event.stopPropagation(); const job = [...archiveToasts].find(([, id]) => id === t.id)?.[0]; if (job) void useFileStore.getState().cancelArchive(job); }}>取消任务</button>}
-          <button className="toast-close" onClick={(e) => { e.stopPropagation(); dismiss(t.id); }} title="关闭">
+          {[...archiveToasts].find(([, id]) => id === t.id) && <button className="toast-cancel" onClick={event => { event.stopPropagation(); const job = [...archiveToasts].find(([, id]) => id === t.id)?.[0]; if (job) void useFileStore.getState().cancelArchive(job); }}>{uiText("取消任务")}</button>}
+          <button className="toast-close" onClick={(e) => { e.stopPropagation(); dismiss(t.id); }} title={uiText("关闭")}>
             <X size={12} />
           </button>
         </div>

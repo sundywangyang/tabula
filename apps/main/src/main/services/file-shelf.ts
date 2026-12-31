@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join } from 'node:path';
+import { uiText } from '@tabula/core/locale';
 import type { ShelfReference, ShelfRow, ToolMethods } from '@tabula/bridge';
 import { containsPath, pathKey, samePath } from '../fs/path-safety';
 import { fileFlags } from '../fs/attributes';
@@ -10,7 +11,7 @@ export function editShelf(saved: ShelfReference[], edit: ToolMethods['shelfEdit'
   const entries = new Map(saved.map(item => [pathKey(item.path), item]));
   for (const path of edit.remove ?? []) entries.delete(pathKey(path));
   for (const { path, fileId, isDirectory, birthtime } of edit.add ?? []) {
-    if (!isAbsolute(path) || !basename(path)) throw Error('请选择普通文件或文件夹');
+    if (!isAbsolute(path) || !basename(path)) throw Error(uiText('请选择普通文件或文件夹'));
     entries.set(pathKey(path), { path, fileId, isDirectory, birthtime });
   }
   return [...entries.values()];
@@ -44,7 +45,7 @@ async function inspect(source: ShelfReference, target?: string): Promise<ShelfRo
 }
 
 export async function planShelf(sources: ShelfReference[], destination?: string) {
-  if (destination !== undefined && !isAbsolute(destination)) throw Error('请选择目标目录');
+  if (destination !== undefined && !isAbsolute(destination)) throw Error(uiText('请选择目标目录'));
   const target = destination && await fs.realpath(destination);
   const rows: ShelfRow[] = [];
   for (let i = 0; i < sources.length; i += 8) {

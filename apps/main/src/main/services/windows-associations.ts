@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -114,8 +115,8 @@ async function invokeWindowsShell(request: Request, onLateError?: (error: Error)
       child.kill();
       // After dispatch, a handler can wait for the application to close, so
       // this is an unconfirmed outcome rather than a confirmed launch failure.
-      if (dispatched) { fail(new Error('系统应用启动尚未确认，请检查应用窗口或尝试使用其他应用打开')); return; }
-      fail(new Error(request.action === 'open' ? '打开系统应用超时' : '查询系统应用超时'));
+      if (dispatched) { fail(new Error(uiText('系统应用启动尚未确认，请检查应用窗口或尝试使用其他应用打开'))); return; }
+      fail(new Error(request.action === 'open' ? uiText('打开系统应用超时') : uiText('查询系统应用超时')));
     }, timeout);
     let output = '', errors = '';
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
@@ -130,11 +131,11 @@ async function invokeWindowsShell(request: Request, onLateError?: (error: Error)
     child.once('error', error => fail(error));
     child.once('close', code => {
       if (finished) return;
-      if (code !== 0) { fail(new Error(errors.trim() || `系统应用操作失败 (${code})`)); return; }
+      if (code !== 0) { fail(new Error(errors.trim() || uiText`系统应用操作失败 (${code})`)); return; }
       finished = true; clearTimeout(timer);
       if (dispatched) return;
-      if (request.action === 'open') { reject(new Error('系统应用启动请求未送达')); return; }
-      try { resolve(JSON.parse(output)); } catch { reject(new Error('无法读取系统应用列表')); }
+      if (request.action === 'open') { reject(new Error(uiText('系统应用启动请求未送达'))); return; }
+      try { resolve(JSON.parse(output)); } catch { reject(new Error(uiText('无法读取系统应用列表'))); }
     });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(request), 'utf8');
@@ -142,7 +143,7 @@ async function invokeWindowsShell(request: Request, onLateError?: (error: Error)
 }
 export async function listWindowsAssociations(extension: string): Promise<SystemAssociation[]> {
   const data = await invokeWindowsShell({ action: 'list', extension });
-  if (!Array.isArray(data) || data.some(item => !item || typeof item.name !== 'string' || typeof item.identity !== 'string')) throw new Error('系统应用列表无效');
+  if (!Array.isArray(data) || data.some(item => !item || typeof item.name !== 'string' || typeof item.identity !== 'string')) throw new Error(uiText('系统应用列表无效'));
   return data;
 }
 export async function invokeWindowsAssociation(path: string, association: SystemAssociation, onLateError?: (error: Error) => void): Promise<void> {

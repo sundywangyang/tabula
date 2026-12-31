@@ -4,6 +4,7 @@
  * 触发方式:选中 2+ 个文件后,Toolbar 或右键菜单「批量重命名」
  * 提供查找/替换规则,实时预览每项的新名字。
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import './BatchRenameDialog.css';
 import { defaultRenameRules, renameByRules, type RenameRules } from '@tabula/core/file-rules';
@@ -88,7 +89,7 @@ export function BatchRenameDialog({
   }, [rules, showPreview, names, paths]);
 
   const handleRename = async () => {
-    if (!Number.isSafeInteger(rules.start) || !Number.isSafeInteger(rules.step) || rules.step < 1 || rules.padding < 1 || rules.padding > 12) { setErrors(['请输入有效的起始编号、步长和 1–12 位补零宽度']); return; }
+    if (!Number.isSafeInteger(rules.start) || !Number.isSafeInteger(rules.step) || rules.step < 1 || rules.padding < 1 || rules.padding > 12) { setErrors([uiText('请输入有效的起始编号、步长和 1–12 位补零宽度')]); return; }
     setRenaming(true);
     setErrors([]);
 
@@ -100,7 +101,7 @@ export function BatchRenameDialog({
       const newName = renameByRules(oldName, i, rules);
       if (newName === oldName) continue;
       if (!newName.trim() || newName === '.' || newName === '..' || /[\\/\0]/.test(newName)) {
-        setErrors([`${oldName}: 无效的新名称`]);
+        setErrors([uiText`${oldName}: 无效的新名称`]);
         setRenaming(false);
         return;
       }
@@ -122,7 +123,7 @@ export function BatchRenameDialog({
     for (const t of tasks) {
       const exists = await window.tabula.fs.stat(t.newPath);
       if (exists.ok && !sourcePaths.has(t.newPath)) {
-        conflicts.push(`${t.oldName}: 目标已存在 "${t.newName}"`);
+        conflicts.push(uiText`${t.oldName}: 目标已存在 "${t.newName}"`);
       }
     }
     // 批次内 newPath 重复(把多个文件改成同一个名字)→ 冲突
@@ -130,7 +131,7 @@ export function BatchRenameDialog({
     for (const t of tasks) {
       const prev = seen.get(t.newPath);
       if (prev) {
-        conflicts.push(`${prev} 和 ${t.oldName} 都将被改为 "${t.newName}"`);
+        conflicts.push(uiText`${prev} 和 ${t.oldName} 都将被改为 "${t.newName}"`);
       } else {
         seen.set(t.newPath, t.oldName);
       }
@@ -168,43 +169,43 @@ export function BatchRenameDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={panelRef} tabIndex={-1} className="ui-surface batch-rename-dialog" role="dialog" aria-modal="true" aria-label="批量重命名">
+      <div ref={panelRef} tabIndex={-1} className="ui-surface batch-rename-dialog" role="dialog" aria-modal="true" aria-label={uiText("批量重命名")}>
         {/* Header */}
         <div className="batch-rename-header">
-          <span className="batch-rename-title">批量重命名</span>
-          <span className="batch-rename-count">{totalCount} 个文件</span>
+          <span className="batch-rename-title">{uiText("批量重命名")}</span>
+          <span className="batch-rename-count">{totalCount} {uiText("个文件")}</span>
         </div>
 
         {/* Rule inputs */}
         <div className="batch-rename-rules">
           {(['prefix', 'suffix', 'template'] as const).map(key => <label className="batch-rename-rule-row" key={key}>
-            <span className="batch-rename-label">{{ prefix: '前缀', suffix: '后缀', template: '命名模板' }[key]}</span>
-            <input className="batch-rename-input" aria-label={{ prefix: '前缀', suffix: '后缀', template: '命名模板' }[key]} value={rules[key]} onChange={e => setRules(r => ({ ...r, [key]: e.target.value }))} />
+            <span className="batch-rename-label">{{ prefix: uiText('前缀'), suffix: uiText('后缀'), template: uiText('命名模板') }[key]}</span>
+            <input className="batch-rename-input" aria-label={{ prefix: uiText('前缀'), suffix: uiText('后缀'), template: uiText('命名模板') }[key]} value={rules[key]} onChange={e => setRules(r => ({ ...r, [key]: e.target.value }))} />
           </label>)}
-          <p>模板支持 {'{name}'} 文件名、{'{n}'} 编号、{'{ext}'} 扩展名；默认保留扩展名。</p>
+          <p>{uiText("模板支持")} {'{name}'} {uiText("文件名、")}{'{n}'} {uiText("编号、")}{'{ext}'} {uiText("扩展名；默认保留扩展名。")}</p>
           {(['start', 'step', 'padding'] as const).map(key => <label className="batch-rename-rule-row" key={key}>
-            <span className="batch-rename-label">{{ start: '起始编号', step: '编号步长', padding: '补零位数' }[key]}</span>
-            <input className="batch-rename-input" type="number" aria-label={{ start: '起始编号', step: '编号步长', padding: '补零位数' }[key]} value={rules[key]} onChange={e => setRules(r => ({ ...r, [key]: Number(e.target.value) }))} />
+            <span className="batch-rename-label">{{ start: uiText('起始编号'), step: uiText('编号步长'), padding: uiText('补零位数') }[key]}</span>
+            <input className="batch-rename-input" type="number" aria-label={{ start: uiText('起始编号'), step: uiText('编号步长'), padding: uiText('补零位数') }[key]} value={rules[key]} onChange={e => setRules(r => ({ ...r, [key]: Number(e.target.value) }))} />
           </label>)}
-          <label>大小写 <select value={rules.caseMode} onChange={e => setRules(r => ({ ...r, caseMode: e.target.value as RenameRules['caseMode'] }))}><option value="keep">保留</option><option value="lower">小写</option><option value="upper">大写</option></select></label>
+          <label>{uiText("大小写")} <select value={rules.caseMode} onChange={e => setRules(r => ({ ...r, caseMode: e.target.value as RenameRules['caseMode'] }))}><option value="keep">{uiText("保留")}</option><option value="lower">{uiText("小写")}</option><option value="upper">{uiText("大写")}</option></select></label>
           <div className="batch-rename-rule-row">
-            <label className="batch-rename-label">查找</label>
+            <label className="batch-rename-label">{uiText("查找")}</label>
             <input
               ref={inputFindRef}
               className="batch-rename-input"
               value={find}
               onChange={(e) => setFind(e.target.value)}
-              placeholder="输入要替换的文本"
+              placeholder={uiText("输入要替换的文本")}
               spellCheck={false}
             />
           </div>
           <div className="batch-rename-rule-row">
-            <label className="batch-rename-label">替换为</label>
+            <label className="batch-rename-label">{uiText("替换为")}</label>
             <input
               className="batch-rename-input"
               value={replace}
               onChange={(e) => setReplace(e.target.value)}
-              placeholder="替换后的文本(可为空)"
+              placeholder={uiText("替换后的文本(可为空)")}
               spellCheck={false}
             />
           </div>
@@ -215,11 +216,11 @@ export function BatchRenameDialog({
                 checked={showPreview}
                 onChange={(e) => setShowPreview(e.target.checked)}
               />
-              显示预览
+              {uiText("显示预览")}
             </label>
             {showPreview && changedCount > 0 && (
               <span className="batch-rename-preview-hint">
-                将重命名 {changedCount} 项
+                {uiText("将重命名")} {changedCount} {uiText("项")}
               </span>
             )}
           </div>
@@ -240,7 +241,7 @@ export function BatchRenameDialog({
             ))}
             {hasMore && (
               <div className="batch-rename-preview-more">
-                …还有 {preview.length - 20} 项
+                {uiText("…还有")} {preview.length - 20} {uiText("项")}
               </div>
             )}
           </div>
@@ -249,7 +250,7 @@ export function BatchRenameDialog({
         {/* Error list */}
         {errors.length > 0 && (
           <div className="batch-rename-errors">
-            <div className="batch-rename-errors-title">重命名失败:</div>
+            <div className="batch-rename-errors-title">{uiText("重命名失败:")}</div>
             {errors.map((err, i) => (
               <div key={i} className="batch-rename-error-item">{err}</div>
             ))}
@@ -263,14 +264,14 @@ export function BatchRenameDialog({
             onClick={onClose}
             disabled={renaming}
           >
-            取消
+            {uiText("取消")}
           </button>
           <button
             className="ui-control-button batch-rename-btn batch-rename-btn-primary"
             onClick={handleRename}
             disabled={renaming}
           >
-            {renaming ? '重命名中…' : `重命名${showPreview && changedCount > 0 ? ` (${changedCount})` : ''}`}
+            {renaming ? uiText('重命名中…') : uiText`重命名${showPreview && changedCount > 0 ? ` (${changedCount})` : ''}`}
           </button>
         </div>
       </div>

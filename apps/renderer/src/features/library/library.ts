@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { create } from 'zustand';
 import type { LayoutNode, Tab } from '@tabula/bridge';
 import type { GlobalSearchState } from '../../stores/file/types';
@@ -33,7 +34,7 @@ function discardUnreachableResults() {
 }
 export function keepResults(pane: string, search: GlobalSearchState) {
   discardUnreachableResults();
-  const tab = makeFolderTab('', '搜索 · ' + (search.query || search.fileType));
+  const tab = makeFolderTab('', uiText('搜索 · ') + (search.query || search.fileType));
   const url = 'tabula://results/' + tab.id;
   const request = search.request ?? {
     path: search.rootPath, roots: search.roots, query: search.query, indexed: search.indexed,
@@ -44,14 +45,14 @@ export function keepResults(pane: string, search: GlobalSearchState) {
   useLayoutStore.getState().pane.openTab(pane, { ...tab, path: url, history: [url], historyIndex: 0 });
 }
 export function openHome(pane: string) {
-  useLayoutStore.getState().pane.openTab(pane, makeFolderTab(HOME, '首页'));
+  useLayoutStore.getState().pane.openTab(pane, makeFolderTab(HOME, uiText('首页')));
 }
 export async function togglePin(path: string, force?: boolean) {
   const pins = await window.tabula.config.get('pinnedFiles') ?? [];
   const others = pins.filter(p => !sameFilePath(p, path));
   const pin = force ?? (others.length === pins.length);
   await window.tabula.config.set('pinnedFiles', pin ? [path, ...others] : others);
-  useFileStore.getState().showToast(pin ? '文件已固定到首页' : '已取消固定', 'success');
+  useFileStore.getState().showToast(pin ? uiText('文件已固定到首页') : uiText('已取消固定'), 'success');
   window.dispatchEvent(new Event('tabula-library-changed'));
 }
 export function replaceResults(url: string, search: GlobalSearchState) {

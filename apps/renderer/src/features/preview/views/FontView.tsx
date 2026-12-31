@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useState } from 'react';
 
 // =================== 字体预览 ===================
@@ -35,8 +36,8 @@ export function FontView({ url, name }: { url: string; name: string; }) {
     <div className="preview-font-wrap">
       <div className="preview-font-meta">
         {name}
-        {loadState === 'loading' && <span className="preview-font-status"> 加载中…</span>}
-        {loadState === 'error' && <span className="preview-font-status preview-font-status-err"> 加载失败 (格式不受支持?)</span>}
+        {loadState === 'loading' && <span className="preview-font-status"> {uiText("加载中…")}</span>}
+        {loadState === 'error' && <span className="preview-font-status preview-font-status-err"> {uiText("加载失败 (格式不受支持?)")}</span>}
       </div>
       <div
         className="preview-font-samples"
@@ -52,7 +53,7 @@ export function FontView({ url, name }: { url: string; name: string; }) {
         </div>
         <div className="preview-font-row">
           <span className="preview-font-size">16px</span>
-          <span className="preview-font-text">中文字体预览 — Tabula 文件管理器</span>
+          <span className="preview-font-text">{uiText("中文字体预览 — Tabula 文件管理器")}</span>
         </div>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronRight, ChevronLeft, Play, Pause, Expand } from 'lucide-react';
@@ -19,7 +20,7 @@ function LeadingItem({entry}: {entry:FsEntry}) {
   return <div className="browse-placeholder">
     <div className="browse-icon"><FileThumb variant="grid" entry={entry}/></div>
     <strong>{entry.name}</strong>
-    <small>{entry.isDirectory ? '文件夹' : entry.cloudState === 'online' ? '仅在线，打开时下载' : formatSize(entry.size)}</small>
+    <small>{entry.isDirectory ? uiText('文件夹') : entry.cloudState === 'online' ? uiText('仅在线，打开时下载') : formatSize(entry.size)}</small>
   </div>;
 }
 
@@ -36,7 +37,7 @@ let neighborRequest=0;
 // Neighbor columns are navigation surfaces, never part of the current directory's selection.
 function Neighbor({path,paneId,active}:{path:string;paneId:string;active?:string}) {
   const [rows,setRows] = useState<FsEntry[]>([]);
-  const [notice,setNotice] = useState('正在读取…');
+  const [notice,setNotice] = useState(uiText('正在读取…'));
   const [retry,setRetry] = useState(0);
   const hidden = useFileStore(s=>s.showHidden);
   const system = useFileStore(s=>s.showSystem);
@@ -56,7 +57,7 @@ function Neighbor({path,paneId,active}:{path:string;paneId:string;active?:string
         if (!list.ok) throw Error(list.error.message);
         const entries = computeFilteredSorted(list.data.entries,{sortBy:'name',sortDir:'asc',showHidden:hidden,showSystem:system,showDotFiles:dot});
         setRows(entries);
-        setNotice(entries.length ? '' : '没有可见项目');
+        setNotice(entries.length ? '' : uiText('没有可见项目'));
       } catch (error) { if (current) {setRows([]);setNotice(String(error));} }
     },100);
     return ()=>{
@@ -76,10 +77,10 @@ function Neighbor({path,paneId,active}:{path:string;paneId:string;active?:string
     if (active && entry.isDirectory) void layout.pane.navigate(paneId,entry.path);
     else void useFileStore.getState().revealInPane(paneId,entry.path);
   };
-  return <section data-no-context-menu className="browse-column neighbor-column" aria-label={active ? '上级目录' : '子目录'}>
+  return <section data-no-context-menu className="browse-column neighbor-column" aria-label={active ? uiText('上级目录') : uiText('子目录')}>
     <button className="column-title" title={path} onClick={()=>void useLayoutStore.getState().pane.navigate(paneId,path)}>{basename(path)||path}</button>
     <div className="column-entries" ref={ref}>
-      {notice && <div className="column-notice">{notice}{notice.startsWith('Error') && <button onClick={()=>setRetry(n=>n+1)}>重试</button>}</div>}
+      {notice && <div className="column-notice">{notice}{notice.startsWith('Error') && <button onClick={()=>setRetry(n=>n+1)}>{uiText("重试")}</button>}</div>}
       <div style={{height:virtual.getTotalSize(),position:'relative'}}>
         {virtual.getVirtualItems().map(item=>{
           const entry=rows[item.index];
@@ -106,9 +107,9 @@ export function ColumnsView({path,paneId,...props}:Props) {
   },[path,entry?.path,preview]);
   return <div className="browse-columns" ref={stack}>
     {parent && <Neighbor key={'parent:'+parent} path={parent} paneId={paneId} active={path}/>}
-    <section className="browse-column current-column" aria-label="当前目录">
+    <section className="browse-column current-column" aria-label={uiText("当前目录")}>
       <div className="column-title" title={path}>{basename(path)||path}</div>
-      {props.entries.length ? <ListView {...props}/> : <div className="column-notice">没有可见项目</div>}
+      {props.entries.length ? <ListView {...props}/> : <div className="column-notice">{uiText("没有可见项目")}</div>}
     </section>
     {entry && (child ? <Neighbor key={entry.path} path={entry.path} paneId={paneId}/> :
       !preview && <section className="browse-column browse-preview" data-no-context-menu><InlinePreview entry={entry}/></section>)}
@@ -148,11 +149,11 @@ export function GalleryView({entries,paneId,bodyRef,cursorPath,selectedPaths,sho
       <InlinePreview entry={entry}/>
     </div>
     <div className="gallery-controls" data-no-context-menu>
-      <button aria-label="上一项" onClick={()=>step(-1)}><ChevronLeft size={16}/></button>
+      <button aria-label={uiText("上一项")} onClick={()=>step(-1)}><ChevronLeft size={16}/></button>
       <span>{index+1} / {entries.length}</span>
-      <button aria-label="下一项" onClick={()=>step(1)}><ChevronRight size={16}/></button>
-      <button disabled={!slides.length} aria-label={playing?'暂停播放':'播放幻灯片'} aria-pressed={playing} onClick={()=>play(!playing)}>{playing?<Pause size={15}/>:<Play size={15}/>}</button>
-      <button aria-label="快速预览" disabled={entry.isDirectory || entry.cloudState==='online'} onClick={()=>useFileStore.getState().openPreview(entry)}><Expand size={15}/></button>
+      <button aria-label={uiText("下一项")} onClick={()=>step(1)}><ChevronRight size={16}/></button>
+      <button disabled={!slides.length} aria-label={playing?uiText('暂停播放'):uiText('播放幻灯片')} aria-pressed={playing} onClick={()=>play(!playing)}>{playing?<Pause size={15}/>:<Play size={15}/>}</button>
+      <button aria-label={uiText("快速预览")} disabled={entry.isDirectory || entry.cloudState==='online'} onClick={()=>useFileStore.getState().openPreview(entry)}><Expand size={15}/></button>
     </div>
     <div className="gallery-strip" ref={el=>{ref.current=el;if(bodyRef) bodyRef.current=el;}}
       onWheel={e=>{if(!e.ctrlKey && e.deltaY && !e.deltaX)e.currentTarget.scrollLeft+=e.deltaY;}}>

@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import { Clock3, Ruler } from 'lucide-react';
 
@@ -139,14 +140,14 @@ export function MediaView({ url, kind }: { url: string; kind: 'video' | 'audio';
         )}
         {kind === 'video' && meta.width && meta.height && meta.duration && (
           <span className="preview-media-stat preview-media-stat-dim">
-            ≈ {(meta.width * meta.height / 1_000_000 * meta.duration * 0.3 / 8).toFixed(1)} MB (估)
+            ≈ {(meta.width * meta.height / 1_000_000 * meta.duration * 0.3 / 8).toFixed(1)} {uiText("MB (估)")}
           </span>
         )}
         {kind === 'audio' && meta.duration && (
           <span className="preview-media-stat preview-media-stat-dim">
-            {waveformState === 'loading' && '解码中…'}
-            {waveformState === 'ready' && '波形已渲染'}
-            {waveformState === 'error' && '波形解码失败 (浏览器不支持该编码)'}
+            {waveformState === 'loading' && uiText('解码中…')}
+            {waveformState === 'ready' && uiText('波形已渲染')}
+            {waveformState === 'error' && uiText('波形解码失败 (浏览器不支持该编码)')}
           </span>
         )}
       </div>

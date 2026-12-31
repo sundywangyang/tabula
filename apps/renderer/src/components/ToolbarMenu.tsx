@@ -1,4 +1,5 @@
 /** 挂载到窗口顶层的工具栏菜单，支持分级选项、键盘导航和视口定位。 */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -113,13 +114,13 @@ export function ToolbarMenu({ anchor, label, items, paneId, onClose }: {
         ? <div key={entry.id} className="toolbar-menu-separator" role="separator" />
         : entry.type === 'heading'
           ? <div key={entry.id} className="toolbar-menu-heading">{entry.label}</div>
-          : <Tooltip key={entry.id} label={entry.label} shortcut={entry.shortcut ?? '无快捷键'}>
+          : <Tooltip key={entry.id} label={entry.label} shortcut={entry.shortcut ?? uiText('无快捷键')}>
             <button className={`toolbar-menu-item ${entry.danger ? 'danger' : ''}`} role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
               aria-checked={entry.checked} aria-haspopup={entry.children ? 'menu' : undefined}
               disabled={entry.disabled} data-menu-id={entry.id} onClick={() => activate(entry)}>
               <span className="toolbar-menu-icon">{entry.checked ? <Check size={15} /> : entry.icon}</span>
               <span className="toolbar-menu-label">{entry.label}</span>
-              {entry.shortcut && entry.shortcut !== '无快捷键' && <span className="toolbar-menu-shortcut">{entry.shortcut}</span>}
+              {entry.shortcut && entry.shortcut !== uiText('无快捷键') && <span className="toolbar-menu-shortcut">{entry.shortcut}</span>}
               {entry.children && <ChevronRight className="toolbar-menu-chevron" size={14} />}
             </button>
           </Tooltip>)}

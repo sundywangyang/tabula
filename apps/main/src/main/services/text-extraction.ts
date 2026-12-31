@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promises as fs } from 'node:fs';
 import { basename, extname } from 'node:path';
 
@@ -5,7 +6,7 @@ const textExtensions = new Set('txt md markdown csv tsv log json jsonl xml html 
 const xmlText = (xml: string) => xml.replace(/<\/(?:w:p|a:p|text:p)>/g, '\n').replace(/<(?:w:tab|a:br)\b[^>]*\/>/g, '\t').replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 export async function extractText(path: string, size: number): Promise<string | null> {
   const ext = extname(path).slice(1).toLowerCase();
-  if (size > 32 * 1024 * 1024) throw new Error('超过内容搜索的 32 MB 单文件上限');
+  if (size > 32 * 1024 * 1024) throw new Error(uiText('超过内容搜索的 32 MB 单文件上限'));
   if (textExtensions.has(ext) || !ext || basename(path).startsWith('.')) {
     const buffer = await fs.readFile(path);
     if (buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.subarray(2).toString('utf16le');
@@ -18,7 +19,7 @@ export async function extractText(path: string, size: number): Promise<string | 
     const files = Object.values(zip.files).filter(f => /^(word\/document|ppt\/slides\/slide\d+|content)\.xml$/.test(f.name));
     return (await Promise.all(files.map(async f => {
       const size = (f as any)._data?.uncompressedSize;
-      if (size > 32 * 1024 * 1024) throw new Error('文档解压后过大');
+      if (size > 32 * 1024 * 1024) throw new Error(uiText('文档解压后过大'));
       return xmlText(await f.async('string'));
     }))).join('\n');
   }

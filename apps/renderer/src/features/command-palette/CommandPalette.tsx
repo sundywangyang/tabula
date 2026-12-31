@@ -11,6 +11,7 @@
  * - 全局 module-level state(open / query),避免和 props 链路打架。
  * - 组件挂到 App 顶层单例渲染,跟 ContextMenu 一致。
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyCombo } from '@tabula/bridge';
 import { useKeymapStore } from '../../stores/keymap-store';
@@ -20,7 +21,7 @@ import './CommandPalette.css';
  *  注意:与主进程 command-catalog.ts 的 formatKeyCombo 保持一致,这里重复一份
  *  是因为主进程模块不能直接被渲染端 import(进程边界 + 依赖反向)。 */
 function formatKeyCombo(c: KeyCombo | null): string {
-  if (!c) return '未绑定';
+  if (!c) return uiText('未绑定');
   const parts: string[] = [];
   if (c.ctrl) parts.push('Ctrl');
   if (c.alt) parts.push('Alt');
@@ -196,14 +197,14 @@ export function CommandPalette() {
       role="presentation"
       data-testid="command-palette"
     >
-      <div className="ui-surface cp-panel" role="dialog" aria-label="命令面板">
+      <div className="ui-surface cp-panel" role="dialog" aria-label={uiText("命令面板")}>
         <div className="cp-header">
           <span className="cp-icon" aria-hidden="true">⌘</span>
           <input
             ref={inputRef}
             className="cp-input"
             type="text"
-            placeholder="输入命令名(支持子序列模糊匹配)"
+            placeholder={uiText("输入命令名(支持子序列模糊匹配)")}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -213,11 +214,11 @@ export function CommandPalette() {
             spellCheck={false}
             autoComplete="off"
           />
-          <span className="cp-hint">Esc 关闭</span>
+          <span className="cp-hint">{uiText("Esc 关闭")}</span>
         </div>
         <div className="cp-list" ref={listRef}>
           {filtered.length === 0 ? (
-            <div className="cp-empty">没有匹配的命令</div>
+            <div className="cp-empty">{uiText("没有匹配的命令")}</div>
           ) : (
             filtered.map((row, idx) => {
               const combo = bindings.get(row.cmd.id) ?? null;
@@ -236,10 +237,10 @@ export function CommandPalette() {
                   role="option"
                   aria-selected={idx === selectedIdx}
                 >
-                  <span className="cp-row-category">{row.cmd.category ?? '其他'}</span>
+                  <span className="cp-row-category">{row.cmd.category ?? uiText('其他')}</span>
                   <span className="cp-row-title">{row.cmd.title}</span>
                   <span className="cp-row-combo">
-                    {combo ? formatKeyCombo(combo) : '未绑定'}
+                    {combo ? formatKeyCombo(combo) : uiText('未绑定')}
                   </span>
                 </div>
               );
@@ -247,9 +248,9 @@ export function CommandPalette() {
           )}
         </div>
         <div className="cp-footer">
-          <span>↑↓ 选择</span>
-          <span>Enter 执行</span>
-          <span className="cp-footer-hint">共 {filtered.length} 条</span>
+          <span>{uiText("↑↓ 选择")}</span>
+          <span>{uiText("Enter 执行")}</span>
+          <span className="cp-footer-hint">{uiText("共")} {filtered.length} {uiText("条")}</span>
         </div>
       </div>
     </div>
@@ -270,10 +271,10 @@ async function runCommand(commandId: string): Promise<void> {
     const result = await window.tabula.commands.run(commandId);
     if (!result.ok) {
       // eslint-disable-next-line no-console
-      console.warn('[CommandPalette] 命令派发失败:', result.error);
+      console.warn(uiText('[CommandPalette] 命令派发失败:'), result.error);
     }
   } catch (e) {
     // eslint-disable-next-line no-console
-    console.warn('[CommandPalette] commands.run 抛出:', e);
+    console.warn(uiText('[CommandPalette] commands.run 抛出:'), e);
   }
 }

@@ -17,6 +17,7 @@
  *   字符串 <-> KeyCombo 互转工具 → ./keymap-parser(模块级常量,跨调用复用)
  *   平台保留键列表                → PLATFORM_RESERVED(模块级一次性计算,按 process.platform 选)
  */
+import { language, uiText } from '@tabula/core/locale';
 import type { CommandSpec, KeyCombo } from '@tabula/bridge';
 import { parseKeyCombo, formatKeyCombo, isSameCombo } from './keymap-parser';
 
@@ -521,5 +522,7 @@ export function getCommandSpec(id: string): CommandSpec | null {
 }
 
 export function getAllCommands(): CommandSpec[] {
-  return COMMAND_CATALOG.slice();
+  return language()==='zh-CN' ? COMMAND_CATALOG.slice() : COMMAND_CATALOG.map(c => ({
+    ...c, title:uiText(c.title),category:uiText(c.category),description:c.description && uiText(c.description),
+  }));
 }

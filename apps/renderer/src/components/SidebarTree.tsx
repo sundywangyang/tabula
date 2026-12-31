@@ -1,3 +1,5 @@
+import { language } from '@tabula/core/locale';
+import { uiText } from '@tabula/core/locale';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ChevronRight, Folder } from 'lucide-react';
 import type { FsEntry } from '@tabula/bridge';
@@ -39,7 +41,7 @@ export function SidebarTree({ path, depth = 0, renderRow, ...actions }: BranchPr
       if (result.ok) {
         setChildren(result.data.entries
           .filter(entry => entry.isDirectory && !entry.isSymlink)
-          .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')));
+          .sort((a, b) => a.name.localeCompare(b.name, language())));
       } else setError(result.error.message);
     }).catch(reason => { if (active) setError(String(reason)); })
       .finally(() => { if (active) setLoading(false); });
@@ -47,7 +49,7 @@ export function SidebarTree({ path, depth = 0, renderRow, ...actions }: BranchPr
   }, [open, path]);
 
   const toggle = depth < 16 && (
-    <button className="sidebar-tree-toggle" aria-label={`${open ? '收起' : '展开'}目录 ${path}`} aria-expanded={open}
+    <button className="sidebar-tree-toggle" aria-label={uiText`${open ? uiText('收起') : uiText('展开')}目录 ${path}`} aria-expanded={open}
       onClick={() => {
         if (open) setChildren([]);
         setOpen(!open);
@@ -60,9 +62,9 @@ export function SidebarTree({ path, depth = 0, renderRow, ...actions }: BranchPr
   return <>
     {renderRow ? renderRow(toggle) : toggle}
     {open && <div className="sidebar-tree-children">
-      {loading && <div className="sidebar-empty" role="status">正在加载…</div>}
-      {error && <div className="sidebar-empty" title={error}>无法读取目录</div>}
-      {!loading && !error && visible.length === 0 && <div className="sidebar-empty">没有子文件夹</div>}
+      {loading && <div className="sidebar-empty" role="status">{uiText("正在加载…")}</div>}
+      {error && <div className="sidebar-empty" title={error}>{uiText("无法读取目录")}</div>}
+      {!loading && !error && visible.length === 0 && <div className="sidebar-empty">{uiText("没有子文件夹")}</div>}
       {visible.map(child => {
         const active = sameFilePath(currentPath, child.path);
         return <SidebarTree key={child.path} {...actions} path={child.path} depth={depth + 1}

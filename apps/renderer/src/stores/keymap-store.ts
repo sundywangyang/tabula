@@ -14,6 +14,7 @@
  * - 因此要新增内置命令(如 P2 v2 的 `pane.resize-*`),只需在 main 进程
  *   command-catalog.ts 的 COMMAND_CATALOG 里追加;无需(也不应)在这里硬编码。
  */
+import { uiText } from '@tabula/core/locale';
 import { create } from 'zustand';
 import type { CommandSpec, KeyCombo, ShortcutBinding } from '@tabula/bridge';
 
@@ -110,7 +111,7 @@ export const useKeymapStore = create<KeymapState>((set, get) => ({
     // 失败:把错误存到 lastError(UI 会显示)
     const msg =
       result.error.code === 'CONFLICT' && result.error.conflict
-        ? `已被「${result.error.conflict.conflictingTitle}」占用`
+        ? uiText`已被「${result.error.conflict.conflictingTitle}」占用`
         : result.error.message;
     set({ lastError: msg });
     return false;

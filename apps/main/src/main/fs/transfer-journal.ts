@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promises as fs, appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -64,7 +65,7 @@ export class TransferJournal {
         Object.assign(record.info, { status:'interrupted', currentPath:null, verified:false, queuePosition:undefined,
           completedItems:Object.keys(record.done).length, remainingSeconds:null, bytesPerSecond:null });
         records.push(record);
-      } catch (error) { console.warn('无法读取中断任务', name, error); }
+      } catch (error) { console.warn(uiText('无法读取中断任务'), name, error); }
     }
     return records;
   }
@@ -98,7 +99,7 @@ async function isPartialCopy(source:string, staged:string):Promise<boolean> {
 }
 
 export async function reviewTransfer(record: Interrupted, signal: AbortSignal) {
-  if (record.info.rollback === 'incomplete') throw new Error('回滚未完成，请先检查备份与目标');
+  if (record.info.rollback === 'incomplete') throw new Error(uiText('回滚未完成，请先检查备份与目标'));
   const { request, versions, done } = record;
   const now: string[] = [];
   await transferSnapshot(request, signal, [], false, now);
@@ -111,13 +112,13 @@ export async function reviewTransfer(record: Interrupted, signal: AbortSignal) {
     // In that case only a new, absent target can be approved.
     const stage = record.stage?.index === i ? record.stage : undefined;
     if ((versions[i] ? versions[i] !== now[i] : await pathExists(target)) || !await pathExists(source)) {
-      const location = stage && await pathExists(stage.path) ? ' · 保留临时文件 ' + stage.path : '';
-      const backup = stage && await pathExists(stage.backup) ? ' · 原目标备份 ' + stage.backup : '';
-      throw new Error('源或目标已变化，不能继续 · ' + source + ' → ' + target + location + backup);
+      const location = stage && await pathExists(stage.path) ? uiText(' · 保留临时文件 ') + stage.path : '';
+      const backup = stage && await pathExists(stage.backup) ? uiText(' · 原目标备份 ') + stage.backup : '';
+      throw new Error(uiText('源或目标已变化，不能继续 · ') + source + ' → ' + target + location + backup);
     }
     if (stage && await pathExists(stage.path)) {
       if (dirname(stage.path) !== dirname(target) || !/^\.tabula-transfer-[\da-f-]{36}$/i.test(basename(stage.path)) ||
-        !await isPartialCopy(source,stage.path)) throw Error('临时文件无法安全清理，已保留 · ' + stage.path);
+        !await isPartialCopy(source,stage.path)) throw Error(uiText('临时文件无法安全清理，已保留 · ') + stage.path);
       signal.throwIfAborted();
       await fs.rm(stage.path, {recursive:true});
     }
@@ -126,6 +127,6 @@ export async function reviewTransfer(record: Interrupted, signal: AbortSignal) {
   }
   const remaining = subset(request, pending);
   if (pending.length !== request.sources.length && remaining.folderReviews?.length)
-    throw new Error('文件夹合并范围已变化，请重新预览合并');
+    throw new Error(uiText('文件夹合并范围已变化，请重新预览合并'));
   return { remaining, baseline: hash.digest('hex'), versions:pending.map(i=>now[i]) };
 }

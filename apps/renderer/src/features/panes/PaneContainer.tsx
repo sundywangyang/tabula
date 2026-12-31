@@ -10,6 +10,7 @@
  * P2 v2: SplitHandle 接 mousedown + document mousemove/mouseup,实时
  * 通过 setSplitSizes(splitNodeId, delta, totalPx) 调整相邻 child 的 flex 比例。
  */
+import { uiText } from '@tabula/core/locale';
 import { useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import type { LayoutNode } from '@tabula/bridge';
 import { PaneView } from './PaneView';
@@ -151,7 +152,7 @@ function SplitHandle({
       className={`split-handle ${isHoriz ? 'split-handle-h' : 'split-handle-v'}`}
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
-      title="拖动调整窗格大小"
+      title={uiText("拖动调整窗格大小")}
       role="separator"
       aria-orientation={isHoriz ? 'vertical' : 'horizontal'}
     />

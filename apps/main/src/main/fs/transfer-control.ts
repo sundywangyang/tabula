@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -13,7 +14,7 @@ export interface TransferControl {
 }
 
 export function checkCancelled(signal: AbortSignal): void {
-  if (signal.aborted) throw Object.assign(new Error('操作已取消'), { code: 'ABORT_ERR' });
+  if (signal.aborted) throw Object.assign(new Error(uiText('操作已取消')), { code: 'ABORT_ERR' });
 }
 
 /** Copies into an operation-owned staging path; no source is modified. */
@@ -41,7 +42,7 @@ export async function copyControlled(source: string, destination: string, contro
       }
     }, createWriteStream(destination, { flags: 'wx', mode: stat.mode }), { signal: control.signal });
   } else {
-    throw new Error(`不支持复制此类型的文件: ${source}`);
+    throw new Error(uiText`不支持复制此类型的文件: ${source}`);
   }
   checkCancelled(control.signal);
 }

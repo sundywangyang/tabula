@@ -10,6 +10,7 @@
  * P7: 关键路径只 import TitleBar/Sidebar/PathBar/StatusBar/Toast/Conflict/Input/Confirm/PaneContainer
  *     重组件(Settings/PreviewPanel/GlobalSearch)走 React.lazy + Suspense 懒加载
  */
+import { uiText } from '@tabula/core/locale';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useShelf } from './stores/file/shelf';
 import { ensureStartupDirectory } from './stores/startup-directory';
@@ -171,7 +172,7 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
         if (!active) return;
         const missing = exists.indexOf(false);
         if (missing !== -1) {
-          setChecked({ paths: targets, warning: '以下项目不存在或无法访问，操作可能中断：' + paths[missing] });
+          setChecked({ paths: targets, warning: uiText('以下项目不存在或无法访问，操作可能中断：') + paths[missing] });
           return;
         }
       }
@@ -282,7 +283,7 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
       } else if (!initPath) {
         initPath = getCachedRootPath();
         await loadDir(active, initPath);
-        const newTab = makeFolderTab(initPath, '主页');
+        const newTab = makeFolderTab(initPath, uiText('主页'));
         useLayoutStore.getState().pane.openTab(active, newTab);
       }
       setReadyForPaths(true);
@@ -434,7 +435,7 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
             <Sidebar currentPath={activeTabPath ?? activePath}
               onOpenPath={(p) => { void useLayoutStore.getState().pane.navigate(activePaneId, p); }}
               onSettingsOpen={() => setSettingsOpen(true)} />
-            <div className="sidebar-resize" role="separator" aria-label="调整侧边栏宽度" aria-orientation="vertical" onPointerDown={resizeSidebar} />
+            <div className="sidebar-resize" role="separator" aria-label={uiText("调整侧边栏宽度")} aria-orientation="vertical" onPointerDown={resizeSidebar} />
           </div>
         )}
 
@@ -442,7 +443,7 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
           {renderLayout ? (
             <LayoutView node={renderLayout} />
           ) : (
-            <div className="layout-loading">加载布局…</div>
+            <div className="layout-loading">{uiText("加载布局…")}</div>
           )}
           <PathBar />
           {statusVisible && <StatusBar
@@ -482,10 +483,10 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
       <InputDialog
         open={newFolderOpen}
         kind="folder"
-        title={groupSelection ? '用所选 '+groupSelection.entries.length+' 项新建文件夹' : '新建文件夹'}
-        placeholder="新文件夹名称"
+        title={groupSelection ? uiText('用所选 ')+groupSelection.entries.length+uiText(' 项新建文件夹') : uiText('新建文件夹')}
+        placeholder={uiText("新文件夹名称")}
         defaultValue=""
-        okLabel="创建"
+        okLabel={uiText("创建")}
         onSubmit={(name) => {
           if (groupSelection && newTargetPane) void submitGroupFolder(newTargetPane,name);
           else if (newTargetPane) void createFolder(newTargetPane, name);
@@ -496,10 +497,10 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
       <InputDialog
         open={newFileOpen}
         kind="file"
-        title="新建文件"
-        placeholder="新文件名称(例如 new.txt)"
+        title={uiText("新建文件")}
+        placeholder={uiText("新文件名称(例如 new.txt)")}
         defaultValue="new.txt"
-        okLabel="创建"
+        okLabel={uiText("创建")}
         onSubmit={(name) => {
           if (newFileTargetPane) void createFile(newFileTargetPane, name);
           setNewFile(false, null);
@@ -509,14 +510,14 @@ export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
       {deletion && (
         <ConfirmDialog
           open={confirmDeleteOpen || confirmPermanentDeleteOpen}
-          title={confirmPermanentDeleteOpen ? '确认永久删除' : '确认删除'}
+          title={confirmPermanentDeleteOpen ? uiText('确认永久删除') : uiText('确认删除')}
           message={deletionMessage(deletion, confirmPermanentDeleteOpen)}
           checking={checkingTargets}
           warning={[
-            confirmPermanentDeleteOpen && (deletion.bin ? '删除后将无法恢复。' : '将跳过回收站，删除后无法撤销。'),
+            confirmPermanentDeleteOpen && (deletion.bin ? uiText('删除后将无法恢复。') : uiText('将跳过回收站，删除后无法撤销。')),
             deleteWarning,
           ].filter(Boolean).join(' ')}
-          okLabel={confirmPermanentDeleteOpen ? '永久删除' : '移到回收站'}
+          okLabel={confirmPermanentDeleteOpen ? uiText('永久删除') : uiText('移到回收站')}
           danger
           defaultCancel={confirmPermanentDeleteOpen}
           onOk={() => {

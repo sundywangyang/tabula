@@ -39,6 +39,7 @@ function makeEvents() {
 const PERF_PUSH_CHANNELS: readonly string[] = [IpcChannels.PERF_MEMORY_SAMPLE];
 
 const api: TabulaAPI = {
+  locale: process.argv.includes('--tabula-lang=en-US') ? 'en-US' : 'zh-CN',
   transfers: {
     start: (mode, request) => ipcRenderer.invoke(IpcChannels.TRANSFER_START, mode, request),
     list: () => ipcRenderer.invoke(IpcChannels.TRANSFER_LIST),

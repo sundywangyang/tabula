@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { spawn } from 'node:child_process';
 
 // Keep a reader only across a short burst of focus/paste events. Every request
@@ -28,7 +29,7 @@ function openReader(exe: string, closed: () => void) {
     closed();
     if (error) child.kill();
     else child.stdin.end(); // EOF also terminates the reader if the parent exits.
-    pending?.reject(error ?? new Error(errorText.trim() || '系统剪贴板读取中断'));
+    pending?.reject(error ?? new Error(errorText.trim() || uiText('系统剪贴板读取中断')));
     pending = undefined;
   }
 
@@ -41,7 +42,7 @@ function openReader(exe: string, closed: () => void) {
   child.stdout.setEncoding('utf8').on('data', (s: string) => {
     if (!pending) return;
     pending.size += s.length;
-    if (pending.size > maxResponse) return stop(new Error('系统剪贴板数据过大'));
+    if (pending.size > maxResponse) return stop(new Error(uiText('系统剪贴板数据过大')));
     // Only one request can be in flight. A dot cannot appear in any base64 path.
     pending.chunks.push(s);
     pending.tail = (pending.tail + s.slice(-4)).slice(-4);
@@ -57,7 +58,7 @@ function openReader(exe: string, closed: () => void) {
   return () => new Promise<string[]>((resolve, reject) => {
     clearTimeout(timer);
     pending = { resolve, reject, chunks: [], size: 0, tail: '' };
-    timer = setTimeout(() => stop(new Error('访问系统剪贴板超时')), timeoutMs);
+    timer = setTimeout(() => stop(new Error(uiText('访问系统剪贴板超时'))), timeoutMs);
     child.stdin.write('read-next\n');
   });
 }

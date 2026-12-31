@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { dialog, ipcMain, type BrowserWindow, type WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { IpcChannels } from '@tabula/bridge';
@@ -19,11 +20,11 @@ export function registerLayout(host:ExtensionHost, current:()=>BrowserWindow|nul
   });
   function dispatch(sender:WebContents,method:string,args:unknown[]) {
     if (!Object.values(commands).includes(method) || method === 'panes.setLayout')
-      throw Error('UNSUPPORTED · 不支持 ' + method);
-    if (sender.isDestroyed()) throw Error('目标窗口已关闭');
+      throw Error(uiText('UNSUPPORTED · 不支持 ') + method);
+    if (sender.isDestroyed()) throw Error(uiText('目标窗口已关闭'));
     return new Promise((resolve,reject)=>{
       const id = randomUUID();
-      const timer = setTimeout(()=>done(null,'目标窗口尚未就绪或已关闭'),6000);
+      const timer = setTimeout(()=>done(null,uiText('目标窗口尚未就绪或已关闭')),6000);
       const done = (value:unknown,error?:string)=>{
         pending.delete(id);
         clearTimeout(timer);

@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useState } from 'react';
 import { Minus, PanelLeft, Settings, X } from 'lucide-react';
 import { getCachedPlatform } from '../platform-cache';
@@ -6,7 +7,7 @@ import './TitleBar.css';
 
 export function AppSettings({ onOpen }: { onOpen: () => void }) {
   return (
-    <button className="app-settings" onClick={onOpen} aria-label="设置" title="设置">
+    <button className="app-settings" onClick={onOpen} aria-label={uiText("设置")} title={uiText("设置")}>
       <img src={appIcon} alt="" draggable={false} />
       <span>Tabula</span>
       <Settings size={17} strokeWidth={1.7} />
@@ -30,12 +31,12 @@ function WindowButtons() {
       window.removeEventListener('resize', onResize);
     };
   }, []);
-  const zoomLabel = maximized ? '还原' : '最大化';
+  const zoomLabel = maximized ? uiText('还原') : uiText('最大化');
   return (
-    <div className="title-bar-window-controls" role="group" aria-label="窗口控制">
-      <button className="win-ctrl-btn win-ctrl-close" title="关闭" aria-label="关闭"
+    <div className="title-bar-window-controls" role="group" aria-label={uiText("窗口控制")}>
+      <button className="win-ctrl-btn win-ctrl-close" title={uiText("关闭")} aria-label={uiText("关闭")}
         onClick={() => window.tabula.windows.closeCurrent()}><X /></button>
-      <button className="win-ctrl-btn win-ctrl-minimize" title="最小化" aria-label="最小化"
+      <button className="win-ctrl-btn win-ctrl-minimize" title={uiText("最小化")} aria-label={uiText("最小化")}
         onClick={() => window.tabula.windows.minimize()}><Minus /></button>
       <button className="win-ctrl-btn win-ctrl-maximize" title={zoomLabel} aria-label={zoomLabel}
         onClick={async () => {
@@ -56,7 +57,7 @@ export function TitleBar({ sidebarVisible, onToggleSidebar, onSettingsOpen }: {
   onSettingsOpen: () => void;
 }) {
   const nativeButtons = getCachedPlatform() === 'macos';
-  const label = sidebarVisible ? '隐藏侧边栏' : '显示侧边栏';
+  const label = sidebarVisible ? uiText('隐藏侧边栏') : uiText('显示侧边栏');
   return (
     <header className={`title-bar ${nativeButtons ? 'is-mac' : ''} ${sidebarVisible ? '' : 'is-wide'}`} data-no-context-menu>
       {!nativeButtons && <WindowButtons />}

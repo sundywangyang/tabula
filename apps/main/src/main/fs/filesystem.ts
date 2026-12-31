@@ -8,6 +8,7 @@
  *  - listDrives:走 DriveProvider(Win PowerShell / macOS df+mount / Linux df+findmnt)
  *  - 其他:全平台一致(Node fs API)
  */
+import { uiText } from '@tabula/core/locale';
 import { randomUUID } from 'node:crypto';
 import nodeFs, { promises as fs, statfsSync, type Stats } from 'node:fs';
 import { join, basename, extname, isAbsolute, sep } from 'node:path';
@@ -358,7 +359,7 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
     invalidNumber(req.minSize) || invalidNumber(req.maxSize) || invalidNumber(req.modifiedAfter) || invalidNumber(req.modifiedBefore) ||
     (req.minSize !== undefined && req.maxSize !== undefined && req.minSize > req.maxSize) ||
     (req.modifiedAfter !== undefined && req.modifiedBefore !== undefined && req.modifiedAfter >= req.modifiedBefore)) {
-    return mapError(Object.assign(new Error('搜索条件无效'), { code: 'INVALID_ARGUMENT' }), path);
+    return mapError(Object.assign(new Error(uiText('搜索条件无效')), { code: 'INVALID_ARGUMENT' }), path);
   }
   if (!query.trim() && (!fileType || fileType === 'all') && req.minSize === undefined && req.maxSize === undefined && req.modifiedAfter === undefined && req.modifiedBefore === undefined) {
     return ok({ entries: [], total: 0, elapsedMs: 0, truncated: false });
@@ -366,14 +367,14 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
 
   const roots = req.roots?.length ? req.roots : [path];
   if (!Array.isArray(roots) || roots.some(root => typeof root !== 'string' || !root.trim()) || roots.length > 32) {
-    return mapError(new Error('搜索范围无效，最多支持 32 个根目录'), path);
+    return mapError(new Error(uiText('搜索范围无效，最多支持 32 个根目录')), path);
   }
   const indexKey = JSON.stringify([roots, req.visibility]);
   const key = JSON.stringify([indexKey, path, query, maxDepth, req.allDepths, maxResults, fileType,
     req.indexed, req.minSize, req.maxSize, req.modifiedAfter, req.modifiedBefore]);
   const prior = req.continuation ? index?.cursor : undefined;
   if (req.continuation && (!prior || prior.key !== key || prior.token !== req.continuation || req.refreshIndex)) {
-    return mapError(new Error('搜索进度已失效，请重新搜索'), path);
+    return mapError(new Error(uiText('搜索进度已失效，请重新搜索')), path);
   }
   if (index) index.cursor = undefined;
   if (index && !prior && (!req.indexed || !index.folders || req.refreshIndex || index.key !== indexKey)) {

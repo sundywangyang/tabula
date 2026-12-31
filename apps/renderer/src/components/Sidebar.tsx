@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { type DragEvent as ReactDragEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -19,8 +20,8 @@ import './Sidebar.css';
 
 type Places = Awaited<ReturnType<TabulaAPI['platform']['specialPaths']>>;
 const locations = [
-  ['home', '个人目录', UserRound], ['desktop', '桌面', Monitor], ['downloads', '下载', CircleArrowDown],
-  ['documents', '文档', FileText], ['pictures', '图片', Images], ['music', '音乐', Music2], ['videos', '影片', Film],
+  ['home', uiText('个人目录'), UserRound], ['desktop', uiText('桌面'), Monitor], ['downloads', uiText('下载'), CircleArrowDown],
+  ['documents', uiText('文档'), FileText], ['pictures', uiText('图片'), Images], ['music', uiText('音乐'), Music2], ['videos', uiText('影片'), Film],
 ] as const;
 const defaults: SidebarLocation[] = ['home', 'desktop', 'downloads', 'documents', 'pictures'];
 const TRASH = 'trash:///';
@@ -71,7 +72,7 @@ function SidebarMenu({ menu, onClose, children }: { menu: Menu; onClose: () => v
 
   return createPortal(
     <div className="sidebar-ctxmenu sidebar-popup" ref={ref} data-no-context-menu
-      role="group" aria-label={menu.kind === 'locations' ? '自定常用位置' : '侧栏操作'}
+      role="group" aria-label={menu.kind === 'locations' ? uiText('自定常用位置') : uiText('侧栏操作')}
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node) &&
         !(event.relatedTarget as Element).closest?.('.sidebar-edit')) onClose(); }}>
       {children}
@@ -90,7 +91,7 @@ function FavoriteNameInput({ path, label, onFinish }: { path: string; label: str
   }
   return (
     <input className="sidebar-rename-input" autoFocus defaultValue={label}
-      aria-label="重命名快速访问项" onFocus={e => e.target.select()}
+      aria-label={uiText("重命名快速访问项")} onFocus={e => e.target.select()}
       onBlur={e => finish(e.currentTarget.value)}
       onKeyDown={e => {
         e.stopPropagation();
@@ -113,7 +114,7 @@ function DriveLabel({ drive }: { drive: DriveInfo }) {
       <span className="drive-line">
         <span className="sidebar-name">{name || root}</span>
         {name && <span className="drive-root">{root}</span>}
-        {totalBytes > 0 && <span className="sidebar-meta">{formatBytes(freeBytes)} 可用</span>}
+        {totalBytes > 0 && <span className="sidebar-meta">{formatBytes(freeBytes)} {uiText("可用")}</span>}
       </span>
       {totalBytes > 0 && <span className={`drive-meter${used >= 90 ? ' low' : ''}`} aria-hidden="true">
         <span style={{ width: used + '%' }} />
@@ -163,7 +164,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
       } catch {
         if (!active || id !== request) return;
         setDrives(prev => prev ?? []);
-        useFileStore.getState().showToast('无法读取驱动器列表', 'warn');
+        useFileStore.getState().showToast(uiText('无法读取驱动器列表'), 'warn');
       }
     };
     const off = window.tabula.fs.onDriveEjected?.(releaseDrive);
@@ -185,7 +186,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
       const result = await window.tabula.fs.ejectDrive(mount);
       if (!result.ok) throw new Error(result.error.message);
       releaseDrive(mount);
-      useFileStore.getState().showToast(mount + ' 已安全弹出', 'success');
+      useFileStore.getState().showToast(mount + uiText(' 已安全弹出'), 'success');
     } catch (error) {
       useFileStore.getState().showToast((error as Error).message, 'error', 5500);
     } finally { setEjecting(undefined); }
@@ -206,7 +207,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
     const next = { ...prefs, ...patch };
     setPrefs(next);
     void window.tabula.config.set('sidebarPreferences', next).catch(() =>
-      useFileStore.getState().showToast('侧栏偏好未能保存', 'warn'));
+      useFileStore.getState().showToast(uiText('侧栏偏好未能保存'), 'warn'));
   }
 
   function expand(id: SidebarGroup, value: boolean) {
@@ -237,11 +238,11 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
   function addCurrent() {
     if (!realFolder || favorite) return;
     useFavoritesStore.getState().addFavorite(currentPath);
-    useFileStore.getState().showToast('已添加到快速访问', 'success', 1500);
+    useFileStore.getState().showToast(uiText('已添加到快速访问'), 'success', 1500);
   }
   function remove(path: string) {
     useFavoritesStore.getState().removeFavorite(path);
-    useFileStore.getState().showToast('已从快速访问移除', 'info', 1500);
+    useFileStore.getState().showToast(uiText('已从快速访问移除'), 'info', 1500);
   }
 
   const locationsGroup = group('locations');
@@ -251,12 +252,12 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
   const recent = historyGroup.expanded
     ? history.filter(h => h.path && !virtualPage(h.path) && h.path !== TRASH && !sameFilePath(h.path, currentPath))
     : [];
-  const addTitle = !realFolder ? '请先打开文件夹' : favorite ? '已在快速访问中' : '收藏当前目录';
+  const addTitle = !realFolder ? uiText('请先打开文件夹') : favorite ? uiText('已在快速访问中') : uiText('收藏当前目录');
 
   return <>
-    <aside className="sidebar" aria-label="侧边栏" data-no-context-menu onScroll={closeMenu}>
-      <SidebarSection title="常用位置" {...locationsGroup} action={
-        <button className="sidebar-header-btn sidebar-edit" title="自定常用位置" aria-label="自定常用位置"
+    <aside className="sidebar" aria-label={uiText("侧边栏")} data-no-context-menu onScroll={closeMenu}>
+      <SidebarSection title={uiText("常用位置")} {...locationsGroup} action={
+        <button className="sidebar-header-btn sidebar-edit" title={uiText("自定常用位置")} aria-label={uiText("自定常用位置")}
           aria-expanded={menu?.kind === 'locations'} onClick={event => {
             const box = event.currentTarget.getBoundingClientRect();
             setMenu(menu?.kind === 'locations' ? null : { kind: 'locations', x: box.left, y: box.bottom + 4 });
@@ -266,7 +267,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
       }>
         <button {...row(currentPath === HOME)} onClick={() => openHome(useLayoutStore.getState().activePaneId)}>
           <span className="sidebar-icon"><House size={16} /></span>
-          <span className="sidebar-name">首页</span>
+          <span className="sidebar-name">{uiText("首页")}</span>
         </button>
         {locations.map(([id, label, Icon]) => {
           const path = places?.[id];
@@ -281,14 +282,14 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
         })}
       </SidebarSection>
 
-      <SidebarSection title="快速访问" {...favoritesGroup} action={favorites.length > 0 && (
+      <SidebarSection title={uiText("快速访问")} {...favoritesGroup} action={favorites.length > 0 && (
         <button className="sidebar-header-btn" onClick={addCurrent} disabled={!realFolder || !!favorite}
           title={addTitle} aria-label={addTitle}><Plus size={15} /></button>
       )}>
         {!favorites.length && (
           <button className="sidebar-item sidebar-add" onClick={addCurrent} disabled={!realFolder} title={addTitle}>
             <span className="sidebar-icon"><Star size={16} /></span>
-            <span className="sidebar-name">收藏当前目录</span>
+            <span className="sidebar-name">{uiText("收藏当前目录")}</span>
           </button>
         )}
         {favorites.map((f, index) => (
@@ -312,7 +313,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
                 {renaming === f.path ? (
                   <FavoriteNameInput path={f.path} label={f.label} onFinish={() => setRenaming(null)} />
                 ) : <>
-                  <button className="sidebar-row-button" draggable title={`${f.label} · ${f.path} · 拖动排序或 Alt+Shift+↑/↓`}
+                  <button className="sidebar-row-button" draggable title={uiText`${f.label} · ${f.path} · 拖动排序或 Alt+Shift+↑/↓`}
                     aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
                     onDragStart={e => {
                       e.stopPropagation();
@@ -333,7 +334,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
                     <span className="sidebar-icon"><Folder size={16} /></span>
                     <span className="sidebar-name">{f.label}</span>
                   </button>
-                  <button className="sidebar-remove-btn" title={`从快速访问移除“${f.label}”`} aria-label={`移除${f.label}`}
+                  <button className="sidebar-remove-btn" title={uiText`从快速访问移除“${f.label}”`} aria-label={uiText`移除${f.label}`}
                     onClick={() => remove(f.path)}><X size={12} /></button>
                 </>}
               </div>
@@ -341,14 +342,14 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
         ))}
       </SidebarSection>
 
-      <SidebarSection title="此电脑" {...group('drives')} action={
-        <button className="sidebar-header-btn" title="刷新驱动器列表" aria-label="刷新驱动器列表"
+      <SidebarSection title={uiText("此电脑")} {...group('drives')} action={
+        <button className="sidebar-header-btn" title={uiText("刷新驱动器列表")} aria-label={uiText("刷新驱动器列表")}
           onClick={() => window.dispatchEvent(new Event('tabula:refresh-drives'))}><RefreshCw size={13} /></button>
       }>
-        {drives?.length === 0 && <div className="sidebar-empty">未检测到驱动器</div>}
+        {drives?.length === 0 && <div className="sidebar-empty">{uiText("未检测到驱动器")}</div>}
         {drives?.map(d => {
           const attrs = row(!isFavoriteActive && sameFilePath(currentPath, d.mount), d.mount);
-          const capacity = d.totalBytes > 0 ? ` · ${formatBytes(d.freeBytes)} 可用，共 ${formatBytes(d.totalBytes)}` : '';
+          const capacity = d.totalBytes > 0 ? uiText` · ${formatBytes(d.freeBytes)} 可用，共 ${formatBytes(d.totalBytes)}` : '';
           const title = `${d.label && !sameFilePath(d.label, d.mount) ? d.label + ' ' : ''}${d.mount}${capacity}`;
           const removable = d.type === 'removable' && /^[a-z]:[\\/]$/i.test(d.mount);
           const button = <button key={d.mount} {...attrs} className={attrs.className + ' sidebar-drive'} {...target(d.mount)}
@@ -357,7 +358,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
           </button>;
           return removable ? <div className="sidebar-removable" key={d.mount}>
             {button}
-            <button className="sidebar-header-btn" aria-label={'弹出 ' + d.mount} title={'安全弹出 ' + d.mount}
+            <button className="sidebar-header-btn" aria-label={uiText('弹出 ') + d.mount} title={uiText('安全弹出 ') + d.mount}
               disabled={!!ejecting} onClick={() => void eject(d.mount)}><svg aria-hidden width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinejoin="round"><path d="M2 10h12L8 3zM2 13h12" /></svg></button>
           </div> : button;
         })}
@@ -366,11 +367,11 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
       <Organizer currentPath={currentPath} onOpen={onOpenPath}
         expanded={prefs.expanded?.organizer} onExpandedChange={value => expand('organizer', value)} />
       <ExtensionPanels {...group('extensions', false)} />
-      <SidebarSection title="最近访问" {...historyGroup} action={history.length > 0 && (
+      <SidebarSection title={uiText("最近访问")} {...historyGroup} action={history.length > 0 && (
         <button className="sidebar-header-btn" onClick={() => useFavoritesStore.getState().clearHistory()}
-          title="清空历史" aria-label="清空历史"><X size={14} /></button>
+          title={uiText("清空历史")} aria-label={uiText("清空历史")}><X size={14} /></button>
       )}>
-        {!recent.length && <div className="sidebar-empty">暂无其他访问记录</div>}
+        {!recent.length && <div className="sidebar-empty">{uiText("暂无其他访问记录")}</div>}
         {recent.slice(0, moreHistory ? 20 : 5).map(h => (
           <button key={h.path} {...row(false, h.path)} {...target(h.path)} title={h.path}
             onClick={() => onOpenPath(h.path)} onContextMenu={e => context(e, 'history', h.path)}>
@@ -380,7 +381,7 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
         ))}
         {recent.length > 5 && <button className="sidebar-item sidebar-more" aria-expanded={moreHistory}
           onClick={() => setMoreHistory(v => !v)}>
-          <span className="sidebar-icon"><Ellipsis size={16} /></span>{moreHistory ? '收起记录' : '显示更多'}
+          <span className="sidebar-icon"><Ellipsis size={16} /></span>{moreHistory ? uiText('收起记录') : uiText('显示更多')}
         </button>}
       </SidebarSection>
     </aside>
@@ -388,19 +389,19 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
     <div className="sidebar-footer" data-no-context-menu>
       <button {...row(currentPath === TRASH)} onClick={() => {
         const layout = useLayoutStore.getState();
-        layout.pane.openTab(layout.activePaneId, makeFolderTab(TRASH, '回收站'));
+        layout.pane.openTab(layout.activePaneId, makeFolderTab(TRASH, uiText('回收站')));
       }}>
         <span className="sidebar-icon"><Trash2 size={16} /></span>
-        <span className="sidebar-name">回收站</span>
+        <span className="sidebar-name">{uiText("回收站")}</span>
       </button>
-      {onSettingsOpen && <button className="sidebar-settings" title="设置" aria-label="设置" onClick={onSettingsOpen}>
+      {onSettingsOpen && <button className="sidebar-settings" title={uiText("设置")} aria-label={uiText("设置")} onClick={onSettingsOpen}>
         <Settings size={17} />
       </button>}
     </div>
 
     {menu && <SidebarMenu menu={menu} onClose={closeMenu}>
       {menu.kind === 'locations' && <>
-        <div className="sidebar-popup-title">显示在常用位置</div>
+        <div className="sidebar-popup-title">{uiText("显示在常用位置")}</div>
         {locations.map(([id, label, Icon]) => {
           const enabled = selected.includes(id);
           return <button key={id} className="sidebar-ctxmenu-item" role="checkbox" aria-checked={enabled}
@@ -412,18 +413,18 @@ export function Sidebar({ currentPath, onOpenPath, onSettingsOpen }: {
           </button>;
         })}
         <div className="sidebar-popup-divider" />
-        <button className="sidebar-ctxmenu-item" onClick={() => { update({ locations: defaults }); closeMenu(); }}>恢复默认位置</button>
+        <button className="sidebar-ctxmenu-item" onClick={() => { update({ locations: defaults }); closeMenu(); }}>{uiText("恢复默认位置")}</button>
       </>}
       {menu.kind === 'favorite' && <>
         <button className="sidebar-ctxmenu-item" onClick={() => { setRenaming(menu.path); closeMenu(); }}>
-          <Pencil size={14} />重命名
+          <Pencil size={14} />{uiText("重命名")}
         </button>
         <button className="sidebar-ctxmenu-item" onClick={() => { remove(menu.path); closeMenu(); }}>
-          <X size={14} />从快速访问移除
+          <X size={14} />{uiText("从快速访问移除")}
         </button>
       </>}
       {menu.kind === 'history' && <button className="sidebar-ctxmenu-item" onClick={() => { onOpenPath(menu.path); closeMenu(); }}>
-        打开
+        {uiText("打开")}
       </button>}
     </SidebarMenu>}
   </>;

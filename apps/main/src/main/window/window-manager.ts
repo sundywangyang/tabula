@@ -8,6 +8,7 @@
  *
  * 平台差异(icon / titleBarStyle / autoHideMenuBar)统一从 WindowProvider 取。
  */
+import { language } from '@tabula/core/locale';
 import { BrowserWindow, shell, app, screen } from 'electron';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -72,6 +73,7 @@ export class WindowManager {
       icon: platformIcon,
       webPreferences: {
         preload: this.resolvePreload(),
+        additionalArguments: ['--tabula-lang='+language()],
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,

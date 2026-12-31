@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import type { BreadcrumbSegment } from './types';
 import { getCachedPlatform } from '../../platform-cache';
 
@@ -118,12 +119,12 @@ export function addressPath(value:string, current:string, special?:{home:string;
   const alias=homeAlias.exec(path)?.[0];
   if (alias && special) {
     const base=/^%T(?:EM|M)P%$/i.test(alias) ? special.temp : special.home;
-    if (!base) throw Error('无法获取该目录');
+    if (!base) throw Error(uiText('无法获取该目录'));
     path=base+path.slice(alias.length);
   }
   if (/^[a-z]:$/i.test(path)) return path+'\\';
   if (!/^(?:[a-z]:[\\/]|[\\/])/i.test(path)) {
-    if (!current || /^(tabula|trash):/.test(current)) throw Error('请输入完整路径');
+    if (!current || /^(tabula|trash):/.test(current)) throw Error(uiText('请输入完整路径'));
     path=joinPath(current,path);
   }
   if (/^[a-z]:[\\/]/i.test(path) || path.startsWith('\\\\')) path=path.replace(/\//g,'\\');

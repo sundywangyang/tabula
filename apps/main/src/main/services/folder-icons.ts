@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import Store from 'electron-store';
 import { nativeImage } from 'electron';
 import { promises as fs } from 'node:fs';
@@ -21,7 +22,7 @@ export function migrateFolderIcons(mappings: Array<{ source: string; destination
 }
 export async function setFolderIcon(path: string, image?: string, reset = false, run: CommandRunner = runCommand): Promise<string | null> {
   const stat = await fs.stat(path);
-  if (!stat.isDirectory()) throw new Error('只能设置文件夹图标');
+  if (!stat.isDirectory()) throw new Error(uiText('只能设置文件夹图标'));
   const icons = storage().get('icons', {}); const existing = icons[path];
   const iniPath = join(path, 'desktop.ini'), iconPath = join(path, '.tabula-folder.ico');
   if (reset) {
@@ -37,12 +38,12 @@ export async function setFolderIcon(path: string, image?: string, reset = false,
   }
   if (!image) return existing?.data ?? null;
   const source = nativeImage.createFromPath(image);
-  if (source.isEmpty()) throw new Error('无法读取图像，请选择 PNG/JPG/ICO 文件');
+  if (source.isEmpty()) throw new Error(uiText('无法读取图像，请选择 PNG/JPG/ICO 文件'));
   const png = source.resize({ width: 128, height: 128, quality: 'best' }).toPNG();
   const data = `data:image/png;base64,${png.toString('base64')}`;
   let original = existing?.originalIni;
   if (process.platform === 'win32') {
-    if (!existing && await fs.access(iconPath).then(() => true, () => false)) throw new Error('目标存在同名自定义图标文件，请先处理冲突');
+    if (!existing && await fs.access(iconPath).then(() => true, () => false)) throw new Error(uiText('目标存在同名自定义图标文件，请先处理冲突'));
     const originalBytes = await fs.readFile(iniPath).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
     if (original === undefined) original = originalBytes?.toString('base64') ?? null;
     const bytes = Buffer.alloc(22 + png.length);

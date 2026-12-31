@@ -1,10 +1,11 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import { useFileStore } from '../stores/file-store';
 import { useUiDialogsStore } from '../stores/ui-dialogs-store';
 import { FileLockNotice } from './FileLockNotice';
 import './DeletionReport.css';
 
-const labels = { success: '成功', failed: '失败', skipped: '跳过', notRun: '未执行' };
+const labels = { success: uiText('成功'), failed: uiText('失败'), skipped: uiText('跳过'), notRun: uiText('未执行') };
 
 export function DeletionReport() {
   const report = useFileStore(s => s.deletionReport);
@@ -33,10 +34,10 @@ export function DeletionReport() {
       }
     } else {
       if (files.trashLoading) return;
-      if (files.trashError) { setNote('请先刷新回收站后再操作'); return; }
+      if (files.trashError) { setNote(uiText('请先刷新回收站后再操作')); return; }
       const current = files.trashItems.find(item => item.itemPath === path);
       if (!current || (mode === 'restore' && (current.originalPath ?? undefined) !== items.find(item => item.path === path)?.originalPath)) {
-        setNote('回收站中已找不到该项目，请刷新后重试');
+        setNote(uiText('回收站中已找不到该项目，请刷新后重试'));
         return;
       }
       if (!retry) { files.trashSelectOne(path); close(); return; }
@@ -47,25 +48,25 @@ export function DeletionReport() {
     }
   };
   return <dialog className="deletion-report ui-surface" ref={dialog} onCancel={close} aria-labelledby="deletion-heading">
-    <h3 id="deletion-heading">已{mode === 'restore' ? '恢复' : '删除'} {count('success')} 项，失败 {count('failed')} 项</h3>
-    {mode !== 'restore' && <div>跳过 {count('skipped')} 项 · 未执行 {count('notRun')} 项</div>}
+    <h3 id="deletion-heading">{uiText("已")}{mode === 'restore' ? uiText('恢复') : uiText('删除')} {count('success')} {uiText("项，失败")} {count('failed')} {uiText("项")}</h3>
+    {mode !== 'restore' && <div>{uiText("跳过")} {count('skipped')} {uiText("项 · 未执行")} {count('notRun')} {uiText("项")}</div>}
     <div className="deletion-items">
       {items.map(({ path, originalPath, restoredPath, reason, status, lock }, index) => <section key={index} data-status={status}>
-        <strong>{mode === 'restore' && restoredPath ? '已恢复到' : labels[status]}</strong>{' '}
+        <strong>{mode === 'restore' && restoredPath ? uiText('已恢复到') : labels[status]}</strong>{' '}
         <span>{restoredPath ?? originalPath ?? path}</span>
-        {restoredPath && originalPath && restoredPath !== originalPath && <div>原路径 {originalPath}</div>}
+        {restoredPath && originalPath && restoredPath !== originalPath && <div>{uiText("原路径")} {originalPath}</div>}
         {lock && <FileLockNotice lock={lock} />}
-        {reason && (lock ? <details className="file-lock-details"><summary>错误详情</summary>{reason}</details> : <div>{reason}</div>)}
+        {reason && (lock ? <details className="file-lock-details"><summary>{uiText('错误详情')}</summary>{reason}</details> : <div>{reason}</div>)}
         {status === 'failed' && <div>
-          <button className="ui-control-button" disabled={!paneId && busy} onClick={() => void locate(path)}>定位</button>
+          <button className="ui-control-button" disabled={!paneId && busy} onClick={() => void locate(path)}>{uiText("定位")}</button>
           <button className="ui-control-button" onClick={() => void window.tabula.fs.writeClipboard((originalPath ?? path) + '\n' + reason)
-            .then(() => setNote('已复制错误')).catch(e => setNote(String(e)))}>复制错误</button>
+            .then(() => setNote(uiText('已复制错误'))).catch(e => setNote(String(e)))}>{uiText("复制错误")}</button>
           <button className="ui-control-button" disabled={!paneId && busy} onClick={() => void locate(path, true)}>
-            {confirming === path ? '确认永久删除此项' : '单独重试'}
+            {confirming === path ? uiText('确认永久删除此项') : uiText('单独重试')}
           </button>
         </div>}
       </section>)}
     </div>
-    <footer><span role="status">{mode === 'restore' && busy ? '正在恢复…' : note}</span><button className="ui-control-button" onClick={close}>完成</button></footer>
+    <footer><span role="status">{mode === 'restore' && busy ? uiText('正在恢复…') : note}</span><button className="ui-control-button" onClick={close}>{uiText("完成")}</button></footer>
   </dialog>;
 }

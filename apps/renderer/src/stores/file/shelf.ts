@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { uiText } from '@tabula/core/locale';
 import type { FsEntry, ShelfReference, ToolMethods } from '@tabula/bridge';
 import { useFileStore } from '../file-store';
 
@@ -29,6 +30,6 @@ export async function addToShelf(paneId: string, target?: FsEntry | null) {
   if (!add.length) return;
   try {
     const refs = await shelfRefs({ add });
-    files.showToast('已加入暂存区，共 ' + refs.length + ' 项', 'success');
+    files.showToast(uiText('已加入暂存区，共 ') + refs.length + uiText(' 项'), 'success');
   } catch (error) { files.showToast(String(error), 'error'); }
 }

@@ -10,6 +10,7 @@
  * openWith:
  *   直接 spawn(program, [filePath]),detached + unref(),父进程退出不影响子进程
  */
+import { uiText } from '@tabula/core/locale';
 import { spawn } from 'node:child_process';
 import type { Result } from '@tabula/bridge';
 import type { ShellProvider } from './types';
@@ -22,7 +23,7 @@ function mapErr(err: unknown): Result<void> {
 export class WindowsShellProvider implements ShellProvider {
   async openTerminal(path: string): Promise<Result<void>> {
     if (!path || typeof path !== 'string') {
-      return { ok: false, error: { code: 'UNKNOWN', message: '路径为空' } };
+      return { ok: false, error: { code: 'UNKNOWN', message: uiText('路径为空') } };
     }
     try {
       const child = spawn(

@@ -10,6 +10,7 @@
  * - 在 FileList 空白处右键:粘贴 / 新建文件夹
  * - 在文件/文件夹上右键:完整菜单(复制/剪切/粘贴/删除/重命名/属性/打开方式)
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFileStore } from '../stores/file-store';
@@ -83,7 +84,7 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
       const detail = (e as CustomEvent<{ paneId: string; sourcePath: string; }>).detail;
       const sep = detail.sourcePath.includes('\\') ? '\\' : '/';
       const baseName = detail.sourcePath.substring(detail.sourcePath.lastIndexOf(sep) + 1);
-      const defaultName = baseName ? `${baseName} - 链接` : '链接';
+      const defaultName = baseName ? uiText`${baseName} - 链接` : uiText('链接');
       setSymlinkDialog({ paneId: detail.paneId, sourcePath: detail.sourcePath, defaultName });
     };
     window.addEventListener('tabula:add-tag', onAdd);
@@ -279,27 +280,27 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
       {tagDialog && (
         <InputDialog
           open={true}
-          title={tagDialog.mode === 'add' ? '添加标签' : '移除标签(输入要移除的完整标签)'}
-          placeholder={tagDialog.mode === 'add' ? '输入标签名' : tagDialog.existingTags.join(' / ')}
+          title={tagDialog.mode === 'add' ? uiText('添加标签') : uiText('移除标签(输入要移除的完整标签)')}
+          placeholder={tagDialog.mode === 'add' ? uiText('输入标签名') : tagDialog.existingTags.join(' / ')}
           defaultValue=""
-          okLabel={tagDialog.mode === 'add' ? '添加' : '移除'}
+          okLabel={tagDialog.mode === 'add' ? uiText('添加') : uiText('移除')}
           onSubmit={async (value) => {
             const trimmed = value.trim();
             if (!trimmed) return;
             if (tagDialog.mode === 'add') {
               await addTagForPath(tagDialog.path, trimmed);
               const actions = useFileStore.getState();
-              actions.showToast(`已添加标签: ${trimmed}`, 'success', 1500);
+              actions.showToast(uiText`已添加标签: ${trimmed}`, 'success', 1500);
             } else {
               if (!tagDialog.existingTags.includes(trimmed)) {
                 const actions = useFileStore.getState();
-                actions.showToast('该标签不存在', 'warn', 1500);
+                actions.showToast(uiText('该标签不存在'), 'warn', 1500);
                 setTagDialog(null);
                 return;
               }
               await removeTagForPath(tagDialog.path, trimmed);
               const actions = useFileStore.getState();
-              actions.showToast(`已移除标签: ${trimmed}`, 'success', 1500);
+              actions.showToast(uiText`已移除标签: ${trimmed}`, 'success', 1500);
             }
             setTagDialog(null);
           }}
@@ -309,10 +310,10 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
       {symlinkDialog && (
         <InputDialog
           open={true}
-          title="创建符号链接"
-          placeholder="链接名称"
+          title={uiText("创建符号链接")}
+          placeholder={uiText("链接名称")}
           defaultValue={symlinkDialog.defaultName}
-          okLabel="创建"
+          okLabel={uiText("创建")}
           onSubmit={async (value) => {
             const trimmed = value.trim();
             if (!trimmed) return;
@@ -325,10 +326,10 @@ export function ContextMenu(_props: ContextMenuProps = {}) {
               linkPath,
             });
             if (result.ok) {
-              actions.showToast(`已创建符号链接: ${trimmed}`, 'success', 1500);
+              actions.showToast(uiText`已创建符号链接: ${trimmed}`, 'success', 1500);
               void actions.loadDir(symlinkDialog.paneId, parent);
             } else {
-              actions.showToast(`创建失败: ${result.error.message}`, 'error', 3000);
+              actions.showToast(uiText`创建失败: ${result.error.message}`, 'error', 3000);
             }
             setSymlinkDialog(null);
           }}

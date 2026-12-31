@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { spawn } from 'node:child_process';
 import { posix } from 'node:path';
 import type { NativeFileClipboard } from '@tabula/bridge';
@@ -47,18 +48,18 @@ function run() {
 
 type Request = {action:'read'} | {action:'write';paths:string[]} | {action:'clear';sequence:number} | {action:'alias';source:string;destination:string};
 export function runAppKit(request:Request):Promise<unknown> {
-  if (process.platform!=='darwin') throw Error('仅 macOS 支持该操作');
+  if (process.platform!=='darwin') throw Error(uiText('仅 macOS 支持该操作'));
   return new Promise((resolve,reject)=>{
     const child=spawn('/usr/bin/osascript',['-l','JavaScript','-e',appKitProgram],{stdio:['pipe','pipe','pipe']});
     let output='',error='';
-    const timeout=setTimeout(()=>{child.kill();reject(Error('访问 macOS 文件服务超时'));},15000);
+    const timeout=setTimeout(()=>{child.kill();reject(Error(uiText('访问 macOS 文件服务超时')));},15000);
     child.stdout.setEncoding('utf8').on('data',chunk=>{output+=chunk;});
     child.stderr.setEncoding('utf8').on('data',chunk=>{error+=chunk;});
     child.once('error',err=>{clearTimeout(timeout);reject(err);});
     child.once('close',code=>{
       clearTimeout(timeout);
-      if (code!==0) return reject(Error(error.trim() || '访问 macOS 文件服务失败'));
-      try {resolve(JSON.parse(output));} catch {reject(Error('macOS 文件服务返回无效数据'));}
+      if (code!==0) return reject(Error(error.trim() || uiText('访问 macOS 文件服务失败')));
+      try {resolve(JSON.parse(output));} catch {reject(Error(uiText('macOS 文件服务返回无效数据')));}
     });
     child.stdin.on('error',reject);
     child.stdin.end(JSON.stringify(request),'utf8');
@@ -75,7 +76,7 @@ export function macFileClipboard(invoke:typeof runAppKit = runAppKit) {
   async function snapshot(request:Request):Promise<NativeFileClipboard> {
     const value=await invoke(request) as Partial<NativeFileClipboard>;
     if (!Array.isArray(value?.paths) || !value.paths.every(validPath) || typeof value.sequence!=='number' || !Number.isSafeInteger(value.sequence))
-      throw Error('无效的文件剪贴板');
+      throw Error(uiText('无效的文件剪贴板'));
     return {paths:value.paths,sequence:value.sequence,mode:'copy'};
   }
   return {
@@ -87,7 +88,7 @@ export function macFileClipboard(invoke:typeof runAppKit = runAppKit) {
     },
     async write(paths:string[],mode:'cut'|'copy'):Promise<NativeFileClipboard> {
       if (!Array.isArray(paths) || !paths.length || !paths.every(validPath) || !['cut','copy'].includes(mode))
-        throw Error('无效的文件剪贴板路径');
+        throw Error(uiText('无效的文件剪贴板路径'));
       const result={...await snapshot({action:'write',paths}),mode};
       cut=mode==='cut'?result:undefined;
       return result;

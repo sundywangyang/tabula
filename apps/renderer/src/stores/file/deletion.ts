@@ -1,3 +1,4 @@
+import { uiText,language } from '@tabula/core/locale';
 import { useFileStore } from '../file-store';
 import { useLayoutStore } from '../layout-store';
 import { useUiDialogsStore, type DeleteConfirmation } from '../ui-dialogs-store';
@@ -39,7 +40,7 @@ export function requestDeletion(paneId: string, permanent: boolean, menuPaths?: 
   const selected = bin ? files.trashSelectedPaths : files.panes[paneId]?.selectedPaths;
   const paths = menuPaths ? [...menuPaths] : Array.from(selected ?? []);
   if (!paths.length) {
-    files.showToast('未选中任何项', 'warn');
+    files.showToast(uiText('未选中任何项'), 'warn');
     return false;
   }
   const data: DeleteConfirmation = { paneId, paths };
@@ -55,10 +56,13 @@ export function deletionMessage(data: DeleteConfirmation, permanent: boolean) {
     const name = bin?.items.find(item => item.itemPath === path)?.name ?? basename(path);
     return '“' + name + '”';
   }).join('、');
-  const label = paths.length === 1 ? names : '以下 ' + paths.length + ' 项';
+  const label = paths.length === 1 ? names : uiText('以下 ') + paths.length + uiText(' 项');
   const list = paths.length > 1 ? '\n' + names + (paths.length > 3 ? '…' : '') : '';
-  if (permanent) return '要永久删除' + (bin ? '回收站中的' : '') + label + '吗？' + list;
-  return '要将' + label + '移到回收站吗？' + list + '\n你可以从回收站恢复这些项目。';
+  if (language()==='en-US') return permanent
+    ? 'Permanently delete ' + label + (bin?' from the Recycle Bin':'') + '?' + list
+    : 'Move ' + label + ' to the Recycle Bin?' + list + '\nYou can restore these items from the Recycle Bin.';
+  if (permanent) return uiText('要永久删除') + (bin ? uiText('回收站中的') : '') + label + uiText('吗？') + list;
+  return uiText('要将') + label + uiText('移到回收站吗？') + list + uiText('\n你可以从回收站恢复这些项目。');
 }
 
 export async function confirmDeletion(data: DeleteConfirmation, permanent: boolean) {
@@ -79,7 +83,7 @@ export async function confirmDeletion(data: DeleteConfirmation, permanent: boole
       files.trashLoading || files.trashError || files.trashItems !== bin.items ||
       selected.size !== paths.length || paths.some(path => !selected.has(path)) ||
       remaining.size > 0) {
-    files.showToast('回收站内容或选中项已变化，请重新选择并确认', 'warn');
+    files.showToast(uiText('回收站内容或选中项已变化，请重新选择并确认'), 'warn');
     return;
   }
   return files.permanentDeleteItems(paths);

@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { createHash } from 'node:crypto';
 import { createReadStream, promises as fs, type Stats } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -9,11 +10,11 @@ export function fileIdentity(stat: Stats) {
   return [stat.dev,stat.ino,stat.size,stat.birthtimeMs,stat.mtimeMs,stat.ctimeMs].join(':');
 }
 export async function readDigest(path: string, before: Stats, signal?: AbortSignal) {
-  if (!before.isFile() || before.isSymbolicLink()) throw new Error('不是普通文件：' + path);
+  if (!before.isFile() || before.isSymbolicLink()) throw new Error(uiText('不是普通文件：') + path);
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(path, { signal })) hash.update(chunk);
   const after = await fs.lstat(path);
-  if (fileIdentity(before) !== fileIdentity(after) || !after.isFile()) throw new Error('读取期间文件发生变化：' + path);
+  if (fileIdentity(before) !== fileIdentity(after) || !after.isFile()) throw new Error(uiText('读取期间文件发生变化：') + path);
   return hash.digest('hex');
 }
 
@@ -38,9 +39,9 @@ function inside(parent: string, child: string) {
 }
 
 export async function compareFolders(req: CompareRequest, preview?: (partial: Comparison) => void, expected?: string): Promise<Comparison> {
-  if (!isAbsolute(req.left) || !isAbsolute(req.right)) throw Error('请选择两个绝对路径');
+  if (!isAbsolute(req.left) || !isAbsolute(req.right)) throw Error(uiText('请选择两个绝对路径'));
   const [left, right] = await Promise.all([fs.realpath(req.left), fs.realpath(req.right)]);
-  if (inside(left, right) || inside(right, left)) throw Error('不能比较相同目录或互相包含的目录');
+  if (inside(left, right) || inside(right, left)) throw Error(uiText('不能比较相同目录或互相包含的目录'));
   const skip = new Set(req.exclude.map(p => key(p.trim())).filter(Boolean));
   const blocked = new Set<string>();
   let ignored = 0;
@@ -60,7 +61,7 @@ export async function compareFolders(req: CompareRequest, preview?: (partial: Co
         const full = join(root, path);
         const stat = await fs.lstat(full);
         if (!stat.isDirectory() && !stat.isFile()) { ignored++; blocked.add(key(path)); return; }
-        if (index.has(key(path))) throw Error('重名冲突：' + full);
+        if (index.has(key(path))) throw Error(uiText('重名冲突：') + full);
         index.set(key(path), { path, full, folder: stat.isDirectory(), stat });
         if (stat.isDirectory()) pending.push(path);
       });
@@ -84,7 +85,7 @@ export async function compareFolders(req: CompareRequest, preview?: (partial: Co
 
   // Metadata is sufficient to reject stale plans, never to authorize writes.
   const prefix = metadata.digest('hex') + '.';
-  if (expected !== undefined && !expected.startsWith(prefix)) throw Error('目录在预演后发生变化，请重新比较');
+  if (expected !== undefined && !expected.startsWith(prefix)) throw Error(uiText('目录在预演后发生变化，请重新比较'));
   const digest = async (record: RecordInfo) => { record.digest = await readDigest(record.full, record.stat); };
   await bounded(paired, digest);
   const items: Difference[] = [];
@@ -114,13 +115,13 @@ export async function compareFolders(req: CompareRequest, preview?: (partial: Co
 
 /** Never mirror deletions. Recreate the displayed plan from disk before accepting it. */
 export async function incrementalCopy(req: CompareRequest & { version: string; selected?: string[] }, operations: Pick<FileOperations, 'copy'>) {
-  if (!req.version) throw Error('目录尚未核对完成，请重新比较');
+  if (!req.version) throw Error(uiText('目录尚未核对完成，请重新比较'));
   const plan = await compareFolders(req, undefined, req.version);
-  if (req.version !== plan.version) throw Error('目录在预演后发生变化，请重新比较');
+  if (req.version !== plan.version) throw Error(uiText('目录在预演后发生变化，请重新比较'));
   const [source, target] = req.direction === 'left-to-right' ? [req.left,req.right] : [req.right,req.left];
   const selected = req.selected && new Set(req.selected);
   const add = plan.items.filter(row => row.copy && (!selected || selected.has(row.relative)));
-  if (selected && selected.size !== add.length) throw Error('选中的路径不属于本次单向复制计划');
+  if (selected && selected.size !== add.length) throw Error(uiText('选中的路径不属于本次单向复制计划'));
   const parents = new Set<string>();
   for (const row of add) {
     for (let dir = dirname(row.relative); dir !== '.'; dir = dirname(dir)) parents.add(dir);
@@ -138,7 +139,7 @@ export async function incrementalCopy(req: CompareRequest & { version: string; s
     if (files.length) {
       const targets = files.map(r=>join(target,r.relative));
       for (const folder of new Set(targets.map(dirname))) {
-        if (!inside(await fs.realpath(target), await fs.realpath(folder))) throw Error('目标目录已改变');
+        if (!inside(await fs.realpath(target), await fs.realpath(folder))) throw Error(uiText('目标目录已改变'));
       }
       const result = await operations.copy({ sources: files.map(r=>join(source,r.relative)), destination: target,
         destinations: targets, overwrites: files.map(r=>r.status !== 'left' && r.status !== 'right') });

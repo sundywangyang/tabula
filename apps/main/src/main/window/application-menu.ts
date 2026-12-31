@@ -1,4 +1,5 @@
 /** macOS 原生菜单：关闭标签复用应用命令，保留系统文本编辑与窗口菜单。 */
+import { uiText } from '@tabula/core/locale';
 import { BrowserWindow, Menu } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { IpcChannels } from '@tabula/bridge';
@@ -33,10 +34,10 @@ export function updateApplicationMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     { role: 'appMenu' },
     {
-      label: '文件',
+      label: uiText('文件'),
       submenu: [
         {
-          label: '关闭标签',
+          label: uiText('关闭标签'),
           accelerator: macAccelerator(closeBinding?.combo),
           click: () => {
             const win = BrowserWindow.getFocusedWindow();
@@ -48,7 +49,7 @@ export function updateApplicationMenu(): void {
         { type: 'separator' },
         // No accelerator: Cmd+W belongs to tab.close, including after rebinding.
         {
-          label: '关闭窗口',
+          label: uiText('关闭窗口'),
           click: () => {
             const win = BrowserWindow.getFocusedWindow();
             if (win && !win.isDestroyed()) win.close();

@@ -1,3 +1,4 @@
+import { language, uiText } from '@tabula/core/locale';
 import type { SplashStatus } from '@tabula/bridge';
 import type { WindowAppearance } from '../providers/window/appearance';
 
@@ -69,7 +70,7 @@ export function splashScreen(appearance: WindowAppearance, icon: string, version
   const dark = appearance.theme === 'dark';
   const value = status.progress;
   return /* html */ `<!doctype html>
-<html lang="zh-CN">
+<html lang="${language()}">
   <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
@@ -146,7 +147,7 @@ export function splashScreen(appearance: WindowAppearance, icon: string, version
       ${coast(dark)}
       <div class="brand">
         <img src="${icon}" alt="">
-        <div><h1>Tabula</h1><span id="version">版本 ${escapeText(version)}</span></div>
+        <div><h1>Tabula</h1><span id="version">${uiText('版本')} ${escapeText(version)}</span></div>
       </div>
     </header>
     <main>
@@ -154,7 +155,7 @@ export function splashScreen(appearance: WindowAppearance, icon: string, version
         <span id="msg" role="status">${escapeText(status.message)}</span>
         <span id="percent" aria-hidden="true">${value == null ? '' : value + '%'}</span>
       </div>
-      <div id="track" role="progressbar" aria-label="启动进度"${value == null ? '' : ' aria-valuenow="' + value + '"'}>
+      <div id="track" role="progressbar" aria-label="${uiText('启动进度')}"${value == null ? '' : ' aria-valuenow="' + value + '"'}>
         <div id="fill"${value == null ? '' : ' style="width:' + value + '%"'}></div>
       </div>
     </main>

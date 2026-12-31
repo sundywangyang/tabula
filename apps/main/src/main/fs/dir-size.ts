@@ -14,6 +14,7 @@
  * 唯一合理的进度指标是 processedEntries / totalBytes),因此 progress 形态
  * 简化成 processedEntries + totalBytes + done + cancelled。
  */
+import { uiText } from '@tabula/core/locale';
 import { BrowserWindow } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -130,7 +131,7 @@ async function walk(job: DirSizeJob, p: string): Promise<void> {
   try {
     entries = await readdir(p, { withFileTypes: true });
   } catch (error) {
-    throw new Error(`无法读取目录 ${p}: ${(error as Error).message}`);
+    throw new Error(uiText`无法读取目录 ${p}: ${(error as Error).message}`);
   }
 
   for (const e of entries) {
@@ -144,7 +145,7 @@ async function walk(job: DirSizeJob, p: string): Promise<void> {
         const s = await stat(child);
         job.totalBytes += s.size;
       } catch (error) {
-        throw new Error(`无法读取文件 ${child}: ${(error as Error).message}`);
+        throw new Error(uiText`无法读取文件 ${child}: ${(error as Error).message}`);
       }
       job.processedEntries += 1;
       if (job.processedEntries % PROGRESS_INTERVAL === 0) {

@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import type { ConflictItem, ConflictResolution, PendingConflicts } from './types';
 import { joinPath, sameFilePath } from './paths';
 
@@ -16,7 +17,7 @@ async function uniqueName(pc: PendingConflicts, head: ConflictItem) {
     const dest = joinPath(head.destDir, base + ' (' + i + ')' + extension);
     if (await available(pc, dest)) return dest;
   }
-  throw new Error('无法生成不重名的副本');
+  throw new Error(uiText('无法生成不重名的副本'));
 }
 
 // Resolve against a private copy. No I/O mutation until the entire queue has
@@ -32,14 +33,14 @@ export async function decide(pending: PendingConflicts, choice: ConflictResoluti
   while (pc.queue.length) {
     const head = pc.queue.shift()!;
     if (choice === 'newer') {
-      if (!isFilePair(head) || head.sourceMtime === undefined || head.destMtime === undefined) throw new Error('无法比较修改时间');
+      if (!isFilePair(head) || head.sourceMtime === undefined || head.destMtime === undefined) throw new Error(uiText('无法比较修改时间'));
       choice = head.sourceMtime > head.destMtime ? 'overwrite' : 'skip';
     }
     if (head.preview && (choice === 'merge' || choice === 'overwrite')) {
       pc.reviews.push({ source: head.sourcePath, destination: head.destPath, version: head.preview.version, merge: choice === 'merge' });
     }
     if (choice === 'merge') {
-      if (!head.preview) throw new Error('请先读取合并预览');
+      if (!head.preview) throw new Error(uiText('请先读取合并预览'));
       pc.queue.unshift(...head.preview.conflicts);
       pc.autoResolved.push(...head.preview.additions);
     } else if (choice === 'skip') {
@@ -50,9 +51,9 @@ export async function decide(pending: PendingConflicts, choice: ConflictResoluti
       let dest;
       if (choice === 'rename') {
         const value = name?.trim();
-        if (!value || value === '.' || value === '..' || /[\\/\0]/.test(value)) throw new Error('请输入有效的文件名');
+        if (!value || value === '.' || value === '..' || /[\\/\0]/.test(value)) throw new Error(uiText('请输入有效的文件名'));
         dest = joinPath(head.destDir, value);
-        if (!await available(pc, dest)) throw new Error('已存在同名项 ' + value);
+        if (!await available(pc, dest)) throw new Error(uiText('已存在同名项 ') + value);
       } else dest = await uniqueName(pc, head);
       pc.resolved.push({ source: head.sourcePath, dest, overwrite: false });
     }

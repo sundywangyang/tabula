@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { execFile } from 'node:child_process';
 import { win32 } from 'node:path';
 import { promisify } from 'node:util';
@@ -39,7 +40,7 @@ export async function explorerMenu(executable: string, enabled?: boolean, execut
     if (enabled === true) {
       try {
         for (const [index, key] of roots.entries()) {
-          await execute(['add', key, '/ve', '/d', '在 Tabula 中打开', '/f']);
+          await execute(['add', key, '/ve', '/d', uiText('在 Tabula 中打开'), '/f']);
           await execute(['add', key, '/v', 'Icon', '/d', '"' + executable + '",0', '/f']);
           await execute(['add', key + '\\command', '/ve', '/d', command(executable, index), '/f']);
         }

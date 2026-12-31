@@ -9,6 +9,7 @@
  * - 系统保留组合(由 command-catalog.HARD_RESERVED 提供)不可被任何命令占用
  * - 预留:ext-host 后续注册的命令可与本表合并(本里程碑先只支持内置命令)
  */
+import { uiText } from '@tabula/core/locale';
 import { planWindowsPreset } from './windows-preset';
 import Store from 'electron-store';
 import type { CommandSpec, KeyCombo, SetBindingResult, ShortcutBinding, ShortcutErrorCode } from '@tabula/bridge';
@@ -123,10 +124,10 @@ class KeymapManager {
   setBinding(commandId: string, combo: KeyCombo | null): SetBindingResult {
     const spec = this.specById.get(commandId);
     if (!spec) {
-      return makeErr('UNKNOWN_COMMAND', `未知命令: ${commandId}`);
+      return makeErr('UNKNOWN_COMMAND', uiText`未知命令: ${commandId}`);
     }
     if (spec.reserved) {
-      return makeErr('RESERVED_COMMAND', `命令 ${spec.id} 是系统保留命令,不可修改`);
+      return makeErr('RESERVED_COMMAND', uiText`命令 ${spec.id} 是系统保留命令,不可修改`);
     }
     // null:显式解绑
     if (combo === null) {
@@ -135,10 +136,10 @@ class KeymapManager {
     }
     // 合法性
     if (!combo.key) {
-      return makeErr('INVALID_COMBO', '无效的键组合(缺少主键)');
+      return makeErr('INVALID_COMBO', uiText('无效的键组合(缺少主键)'));
     }
     if (isReservedCombo(combo)) {
-      return makeErr('RESERVED_COMBO', `键组合被系统保留,不可绑定: ${prettyCombo(combo)}`);
+      return makeErr('RESERVED_COMBO', uiText`键组合被系统保留,不可绑定: ${prettyCombo(combo)}`);
     }
     // 冲突:扫描其它命令,看 resolved combo 是否和当前 combo 相同
     for (const [otherId, otherCombo] of this.resolved) {
@@ -150,7 +151,7 @@ class KeymapManager {
           ok: false,
           error: {
             code: 'CONFLICT',
-            message: `键组合已被「${otherSpec?.title ?? otherId}」占用`,
+            message: uiText`键组合已被「${otherSpec?.title ?? otherId}」占用`,
             conflict: {
               commandId,
               combo,
@@ -168,12 +169,12 @@ class KeymapManager {
   windowsPreset(trash: boolean, confirmed?: string[], style: 'windows'|'finder' = 'windows') {
     const { next, changes } = planWindowsPreset(this.getAllCommands(), this.resolved, trash, style);
     if (confirmed === undefined) return changes;
-    if (JSON.stringify(changes) !== JSON.stringify(confirmed)) throw new Error('快捷键已变化，请重新核对');
+    if (JSON.stringify(changes) !== JSON.stringify(confirmed)) throw new Error(uiText('快捷键已变化，请重新核对'));
     const overrides = { ...(this.memoryOverrides ?? this.store?.get(PERSIST_KEY) ?? {}) };
     for (const [id, binding] of next) {
       if (this.resolved.get(id) !== binding) overrides[id] = binding ? comboToString(binding) : null;
     }
-    if (!this.store || this.memoryOverrides !== null) throw new Error('配置暂时不可写，未切换预设');
+    if (!this.store || this.memoryOverrides !== null) throw new Error(uiText('配置暂时不可写，未切换预设'));
     this.store.set(PERSIST_KEY, overrides);
     this.rebuild(overrides);
     return changes;

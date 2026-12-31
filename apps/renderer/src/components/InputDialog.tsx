@@ -4,6 +4,7 @@
  * 用于新建文件夹/文件时让用户输入名称。
  * 也用于批量删除确认(替代 window.confirm 风格)。
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import { FileGlyph, FolderGlyph } from './FileGlyph';
 import './InputDialog.css';
@@ -27,8 +28,8 @@ export function InputDialog({
   kind,
   placeholder = '',
   defaultValue = '',
-  okLabel = '确定',
-  cancelLabel = '取消',
+  okLabel = uiText('确定'),
+  cancelLabel = uiText('取消'),
   warning,
   onSubmit,
   onCancel,

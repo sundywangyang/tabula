@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { app, ipcMain } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -27,22 +28,22 @@ export function registerFolderDefault({ windowManager, isExternalLaunch }: IpcCo
     if (!installed) return unavailable;
     if (event.senderFrame !== event.sender.mainFrame || event.sender.getURL() !== workspace ||
         !windowManager.getAllWindows().some(win => win.webContents === event.sender))
-      return failure('仅限 Tabula 主界面设置文件夹打开方式。');
+      return failure(uiText('仅限 Tabula 主界面设置文件夹打开方式。'));
     if (action !== 'offer' && action !== 'status' && action !== 'enable' && action !== 'restore')
-      return failure('无效的文件夹关联操作。');
+      return failure(uiText('无效的文件夹关联操作。'));
     const request = queue.then(async (): Promise<Result<FolderDefaultState>> => {
       if (action === 'offer' && (isExternalLaunch || !firstWindow || firstWindow.isDestroyed()
           || event.sender !== firstWindow.webContents || getConfig('folderDefaultPromptSeen'))) return unavailable;
-      if (!existsSync(helper)) return failure('缺少文件夹关联组件，请重新安装 Tabula。');
+      if (!existsSync(helper)) return failure(uiText('缺少文件夹关联组件，请重新安装 Tabula。'));
       try {
         const { stdout } = await run(helper, [action === 'offer' ? 'status' : action, process.execPath],
           { windowsHide: true, timeout: 10000, encoding: 'utf8' });
         const data = stdout.trim();
-        if (data !== 'enabled' && data !== 'disabled') return failure('无法确认 Windows 文件夹打开方式。');
+        if (data !== 'enabled' && data !== 'disabled') return failure(uiText('无法确认 Windows 文件夹打开方式。'));
         if (action !== 'status') setConfig('folderDefaultPromptSeen', true);
         return { ok: true, data };
       } catch (error) {
-        return failure((error as { stderr?: string }).stderr?.trim() || '无法访问 Windows 文件夹关联，请检查权限后重试。');
+        return failure((error as { stderr?: string }).stderr?.trim() || uiText('无法访问 Windows 文件夹关联，请检查权限后重试。'));
       }
     });
     queue = request.then(() => {}, () => {});

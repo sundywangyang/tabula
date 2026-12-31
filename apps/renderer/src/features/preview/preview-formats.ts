@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 // 阈值:文本/代码/MD 超过此大小截断到 100 行
 export const TEXT_TRUNCATE_BYTES = 1024 * 1024; // 1 MB
 export const TEXT_TRUNCATE_LINES = 100;
@@ -171,23 +172,23 @@ export function extOf(name: string): string {
 
 /** unsupported 状态下给用户友好的"如何转存"建议 */
 export const CONVERSION_HINTS: ReadonlyMap<string, string> = new Map([
-  ['.doc', '旧 Word 二进制格式, 请在 Word 里"另存为 .docx" 或用 LibreOffice 转 .docx'],
-  ['.raw', 'RAW 相机格式需要 libraw 解码, 请用相机自带软件或 darktable 导出 .jpg/.png'],
-  ['.cr2', 'Canon RAW 格式, 请用 Canon DPP / darktable / Adobe Lightroom 导出 .jpg'],
-  ['.cr3', 'Canon CR3 RAW 格式, 同 .cr2 处理方式'],
-  ['.nef', 'Nikon RAW 格式, 请用 Nikon NX Studio / darktable 导出 .jpg'],
-  ['.arw', 'Sony RAW 格式, 请用 Sony IDC / darktable 导出 .jpg'],
-  ['.dng', 'Adobe DNG 格式, 请用 darktable / Adobe Lightroom 导出 .jpg'],
-  ['.rw2', 'Panasonic RAW 格式, 请用 Silkypix / darktable 导出 .jpg'],
-  ['.orf', 'Olympus RAW 格式, 请用 darktable 导出 .jpg'],
-  ['.psd', 'Photoshop 格式, 建议在 Photoshop 里"另存为 .png" 或用 GIMP 打开再导出'],
-  ['.ai', 'Adobe Illustrator 格式, 建议在 AI 里"另存为 .svg" 或导出 .pdf'],
-  ['.sketch', 'Sketch 设计稿, 建议导出 .pdf 或用 Lunacy 等工具转 .svg'],
-  ['.heic', 'HEIF/HEIC 格式, Safari 与 macOS 原生支持, 其他平台可用 heif-convert 转 .jpg'],
-  ['.heif', 'HEIF 格式, 同 .heic 处理方式'],
-  ['.flac', 'FLAC 音频浏览器已支持播放 (顶部 toolbar 可见时长), 但不显示波形 (浏览器 codec 限制)'],
-  ['.ape', 'APE 音频 Monkey\'s Audio 格式, 浏览器不支持, 请转 .flac / .mp3'],
-  ['.midi', 'MIDI 文件需要专用渲染器, 浏览器不支持播放, 请转 .mp3 / .wav'],
+  ['.doc', uiText('旧 Word 二进制格式, 请在 Word 里"另存为 .docx" 或用 LibreOffice 转 .docx')],
+  ['.raw', uiText('RAW 相机格式需要 libraw 解码, 请用相机自带软件或 darktable 导出 .jpg/.png')],
+  ['.cr2', uiText('Canon RAW 格式, 请用 Canon DPP / darktable / Adobe Lightroom 导出 .jpg')],
+  ['.cr3', uiText('Canon CR3 RAW 格式, 同 .cr2 处理方式')],
+  ['.nef', uiText('Nikon RAW 格式, 请用 Nikon NX Studio / darktable 导出 .jpg')],
+  ['.arw', uiText('Sony RAW 格式, 请用 Sony IDC / darktable 导出 .jpg')],
+  ['.dng', uiText('Adobe DNG 格式, 请用 darktable / Adobe Lightroom 导出 .jpg')],
+  ['.rw2', uiText('Panasonic RAW 格式, 请用 Silkypix / darktable 导出 .jpg')],
+  ['.orf', uiText('Olympus RAW 格式, 请用 darktable 导出 .jpg')],
+  ['.psd', uiText('Photoshop 格式, 建议在 Photoshop 里"另存为 .png" 或用 GIMP 打开再导出')],
+  ['.ai', uiText('Adobe Illustrator 格式, 建议在 AI 里"另存为 .svg" 或导出 .pdf')],
+  ['.sketch', uiText('Sketch 设计稿, 建议导出 .pdf 或用 Lunacy 等工具转 .svg')],
+  ['.heic', uiText('HEIF/HEIC 格式, Safari 与 macOS 原生支持, 其他平台可用 heif-convert 转 .jpg')],
+  ['.heif', uiText('HEIF 格式, 同 .heic 处理方式')],
+  ['.flac', uiText('FLAC 音频浏览器已支持播放 (顶部 toolbar 可见时长), 但不显示波形 (浏览器 codec 限制)')],
+  ['.ape', uiText('APE 音频 Monkey\'s Audio 格式, 浏览器不支持, 请转 .flac / .mp3')],
+  ['.midi', uiText('MIDI 文件需要专用渲染器, 浏览器不支持播放, 请转 .mp3 / .wav')],
 ]);
 
 export function suggestConversionFor(ext: string): string | null {

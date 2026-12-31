@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promises as fs } from 'node:fs';
 import { resolve, sep } from 'node:path';
 
@@ -29,5 +30,5 @@ export function fileError(code: string, message: string): NodeJS.ErrnoException 
 }
 
 export async function assertAbsent(path: string): Promise<void> {
-  if (await pathExists(path)) throw fileError('EEXIST', `目标已存在: ${path}`);
+  if (await pathExists(path)) throw fileError('EEXIST', uiText`目标已存在: ${path}`);
 }

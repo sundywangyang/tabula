@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import { mimeFromExt } from '../preview-formats';
@@ -29,7 +30,7 @@ export function ImageView({ entry }: { entry: FsEntry }) {
       image.onload = () => {
         if (active) setPicture({ url, scaled, width: width ?? image.naturalWidth, height: height ?? image.naturalHeight });
       };
-      image.onerror = () => { if (active) setError('当前格式无法解码'); };
+      image.onerror = () => { if (active) setError(uiText('当前格式无法解码')); };
       image.src = url;
     }).catch(e => { if (active) setError(String(e)); });
     return () => {
@@ -55,12 +56,12 @@ export function ImageView({ entry }: { entry: FsEntry }) {
   return <>
     <div className="image-controls">
       {picture && <span>{picture.width} × {picture.height} px</span>}
-      <button onClick={() => magnify(null)}>适合窗口</button>
-      <button disabled={!picture} onClick={() => { magnify(1); if (picture?.scaled) setFull(true); }}>原尺寸</button>
-      <button aria-label="缩小" onClick={() => magnify(scale / 1.25)}>−</button>
+      <button onClick={() => magnify(null)}>{uiText("适合窗口")}</button>
+      <button disabled={!picture} onClick={() => { magnify(1); if (picture?.scaled) setFull(true); }}>{uiText("原尺寸")}</button>
+      <button aria-label={uiText("缩小")} onClick={() => magnify(scale / 1.25)}>−</button>
       <output>{Math.round(scale * 100)}%</output>
-      <button aria-label="放大" onClick={() => magnify(scale * 1.25)}>＋</button>
-      <small>{error || (picture?.scaled ? full ? '正在加载原图…' : '快速预览' : picture ? '原图' : '正在读取…')}</small>
+      <button aria-label={uiText("放大")} onClick={() => magnify(scale * 1.25)}>＋</button>
+      <small>{error || (picture?.scaled ? full ? uiText('正在加载原图…') : uiText('快速预览') : picture ? uiText('原图') : uiText('正在读取…'))}</small>
     </div>
     <div className="preview-image-wrap image-viewport" ref={frame}
       onWheel={e => magnify(scale * (e.deltaY > 0 ? .85 : 1.15))}

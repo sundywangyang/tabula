@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { SortField } from '../../../stores/file/types';
 
@@ -23,7 +24,7 @@ export function SortHeader({
       type="button"
       className={`${className} sort-header ${active ? 'sort-active' : ''}`}
       onClick={() => onSort(field)}
-      title={`按${label}排序`}
+      title={uiText`按${label}排序`}
     >
       {label}
       {active && <SortIcon size={12} className="sort-arrow" aria-hidden="true" />}

@@ -1,4 +1,5 @@
 /** Inline filename filter. Ctrl+F opens it for the focused pane. */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { useFileStore } from '../../stores/file-store';
@@ -32,8 +33,8 @@ export function SearchBar({ paneId }: { paneId: string }) {
         className="search-bar-input"
         value={query}
         onChange={(e) => setQuery(paneId, e.target.value)}
-        placeholder="搜索"
-        aria-label="筛选当前目录的文件名"
+        placeholder={uiText("搜索")}
+        aria-label={uiText("筛选当前目录的文件名")}
         onBlur={e => {
           if (!query && !e.currentTarget.parentElement?.contains(e.relatedTarget)) closeSearch(paneId);
         }}
@@ -58,7 +59,7 @@ export function SearchBar({ paneId }: { paneId: string }) {
       <button
         className="search-bar-clear"
         onClick={() => { clearSearch(paneId); }}
-        title="清空并关闭搜索" aria-label="清空并关闭搜索"
+        title={uiText("清空并关闭搜索")} aria-label={uiText("清空并关闭搜索")}
       >
         <X size={12} />
       </button>

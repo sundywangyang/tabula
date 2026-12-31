@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -19,18 +20,18 @@ export async function batchRename(items: RenameItem[]): Promise<Result<void>> {
     const sources = new Set(tasks.map((item) => pathKey(item.oldPath)));
     const targets = new Set(tasks.map((item) => pathKey(item.newPath)));
     if (sources.size !== tasks.length || targets.size !== tasks.length) {
-      throw fileError('EEXIST', '批量重命名包含重复的源或目标');
+      throw fileError('EEXIST', uiText('批量重命名包含重复的源或目标'));
     }
     for (const item of tasks) {
       if (pathKey(dirname(item.oldPath)) !== pathKey(dirname(item.newPath)) || !basename(item.newPath)) {
-        throw fileError('EINVAL', '重命名不能改变所在目录');
+        throw fileError('EINVAL', uiText('重命名不能改变所在目录'));
       }
       if (tasks.some((other) => containsPath(other.oldPath, item.oldPath))) {
-        throw fileError('EINVAL', '不能同时重命名父目录和子项');
+        throw fileError('EINVAL', uiText('不能同时重命名父目录和子项'));
       }
       await fs.lstat(item.oldPath);
       if (!sources.has(pathKey(item.newPath)) && await pathExists(item.newPath)) {
-        throw fileError('EEXIST', `目标已存在: ${item.newPath}`);
+        throw fileError('EEXIST', uiText`目标已存在: ${item.newPath}`);
       }
     }
     for (const item of tasks) {
@@ -63,11 +64,11 @@ export async function batchRename(items: RenameItem[]): Promise<Result<void>> {
         await assertAbsent(item.oldPath);
         await fs.rename(item.temp, item.oldPath);
       } catch (rollbackError) {
-        rollbackErrors.push(`可恢复文件 ${item.temp}: ${String(rollbackError)}`);
+        rollbackErrors.push(uiText`可恢复文件 ${item.temp}: ${String(rollbackError)}`);
       }
     }
     return mapError(rollbackErrors.length
-      ? new Error(`${String(error)}; 回滚未完成: ${rollbackErrors.join('; ')}`)
+      ? new Error(uiText`${String(error)}; 回滚未完成: ${rollbackErrors.join('; ')}`)
       : error, (error as NodeJS.ErrnoException)?.path);
   }
 }

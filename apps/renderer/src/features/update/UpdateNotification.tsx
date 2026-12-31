@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { UpdateStatus } from '@tabula/bridge';
@@ -21,24 +22,24 @@ function useUpdateStatus() {
 }
 
 function describe(status: UpdateStatus) {
-  if (!status.supported) return status.devMode ? '开发模式不检查更新' : '当前平台不支持应用内更新';
+  if (!status.supported) return status.devMode ? uiText('开发模式不检查更新') : uiText('当前平台不支持应用内更新');
   const version = status.available?.version;
   switch (status.state) {
-    case 'checking': return '正在检查更新…';
-    case 'not-available': return '已是最新版本';
-    case 'available': return '发现新版本 v' + version;
-    case 'downloading': return '正在下载 v' + version;
-    case 'downloaded': return 'v' + version + ' 已下载，重启后完成安装';
-    case 'installing': return '正在重启安装…';
+    case 'checking': return uiText('正在检查更新…');
+    case 'not-available': return uiText('已是最新版本');
+    case 'available': return uiText('发现新版本 v') + version;
+    case 'downloading': return uiText('正在下载 v') + version;
+    case 'downloaded': return 'v' + version + uiText(' 已下载，重启后完成安装');
+    case 'installing': return uiText('正在重启安装…');
     case 'error': return status.error;
-    default: return status.automatic === false ? '仅在你点击「立即检查」时查询新版本' : '启动后自动检查，下载和安装前会询问你';
+    default: return status.automatic === false ? uiText('仅在你点击「立即检查」时查询新版本') : uiText('启动后自动检查，下载和安装前会询问你');
   }
 }
 
 function UpdateAction({ status, className }: { status: UpdateStatus; className: string }) {
   const { state } = status;
-  const label = state === 'available' ? '立即下载' : state === 'downloaded' ? '立即重启并安装'
-    : state === 'error' ? '重试' : '立即检查';
+  const label = state === 'available' ? uiText('立即下载') : state === 'downloaded' ? uiText('立即重启并安装')
+    : state === 'error' ? uiText('重试') : uiText('立即检查');
   function run() {
     const api = window.tabula.update;
     if (state === 'available') return api.download();
@@ -65,7 +66,7 @@ export function UpdateSettings() {
     <>
       <div className="settings-row">
         <div className="settings-row-label">
-          <div className="settings-row-title">检查更新 · {status.channel === 'preview' ? '预览版' : '正式版'}</div>
+          <div className="settings-row-title">{uiText("检查更新 ·")} {status.channel === 'preview' ? uiText('预览版') : uiText('正式版')}</div>
           <div className="settings-row-desc" role="status">
             {describe(status)}{status.state === 'downloading' && ' · ' + Math.round(status.progress ?? 0) + '%'}
           </div>
@@ -75,12 +76,12 @@ export function UpdateSettings() {
       {status.supported && (
         <div className="settings-toggle-row">
           <div className="settings-toggle-text">
-            <div className="settings-toggle-label">自动检查更新</div>
-            <div className="settings-toggle-desc">启动后及每 6 小时连接 GitHub 检查版本。关闭后仍可手动检查。</div>
-            {failed && <div role="alert">未能保存设置，请检查配置目录的写入权限。</div>}
+            <div className="settings-toggle-label">{uiText("自动检查更新")}</div>
+            <div className="settings-toggle-desc">{uiText("启动后及每 6 小时连接 GitHub 检查版本。关闭后仍可手动检查。")}</div>
+            {failed && <div role="alert">{uiText("未能保存设置，请检查配置目录的写入权限。")}</div>}
           </div>
           <button type="button" className={'settings-toggle ' + (status.automatic ? 'on' : 'off')}
-            role="switch" aria-label="自动检查更新" aria-checked={!!status.automatic}
+            role="switch" aria-label={uiText("自动检查更新")} aria-checked={!!status.automatic}
             disabled={saving} onClick={() => void changeAutomatic(!status.automatic)}>
             <span className="settings-toggle-thumb" />
           </button>
@@ -105,7 +106,7 @@ function UpdateLayer({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, [dialog]);
 
-  const notification = <div className="update-notif" role="dialog" aria-label="软件更新">{children}</div>;
+  const notification = <div className="update-notif" role="dialog" aria-label={uiText("软件更新")}>{children}</div>;
   return dialog ? createPortal(notification, dialog) : notification;
 }
 
@@ -128,22 +129,22 @@ export function UpdateNotification() {
             <div className="update-notif-notes">{status.available.releaseNotes}</div>
           )}
           {phase === 'downloading' && <>
-            <div className="update-notif-progress" role="progressbar" aria-label="更新下载" aria-valuenow={progress}>
+            <div className="update-notif-progress" role="progressbar" aria-label={uiText("更新下载")} aria-valuenow={progress}>
               <div className="update-notif-progress-fill" style={{ width: progress + '%' }} />
             </div>
             <div className="update-notif-meta">
               {progress}% {transfer && <>· {formatBytes(transfer.transferred)} / {formatBytes(transfer.total)} · {formatBytes(transfer.bytesPerSecond)}/s</>}
             </div>
           </>}
-          {phase === 'downloaded' && <div className="update-notif-meta">请先保存工作，等待正在执行的文件任务完成。</div>}
+          {phase === 'downloaded' && <div className="update-notif-meta">{uiText("请先保存工作，等待正在执行的文件任务完成。")}</div>}
           <div className="update-notif-actions">
             <UpdateAction status={status} className="update-notif-primary" />
             <button className="update-notif-secondary" onClick={() => setDismissed(true)}>
-              {phase === 'downloading' ? '后台下载' : '稍后再说'}
+              {phase === 'downloading' ? uiText('后台下载') : uiText('稍后再说')}
             </button>
           </div>
         </div>
-        <button className="update-notif-close" onClick={() => setDismissed(true)} aria-label="关闭更新通知">
+        <button className="update-notif-close" onClick={() => setDismissed(true)} aria-label={uiText("关闭更新通知")}>
           <X size={14} />
         </button>
       </div>

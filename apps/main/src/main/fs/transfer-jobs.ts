@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { TransferJournal, reviewTransfer, type Interrupted } from './transfer-journal';
 import { transferSnapshot } from './transfer-guard';
 import { randomUUID } from 'node:crypto';
@@ -34,7 +35,7 @@ export class TransferJobs {
 
   private forget(job: JobState) {
     try { this.journal?.discard(job.info.id); }
-    catch (error) { job.info.warning = '清理任务记录失败 · ' + String(error); }
+    catch (error) { job.info.warning = uiText('清理任务记录失败 · ') + String(error); }
   }
 
   async verify(id: string): Promise<boolean> {
@@ -75,7 +76,7 @@ export class TransferJobs {
       job.controller.abort();
       this.forget(job);
       job.info.status = 'cancelled';
-      job.info.warning = '已取消恢复，保留已完成的文件';
+      job.info.warning = uiText('已取消恢复，保留已完成的文件');
       job.recovering = true;
       this.emit(job);
       return true;
@@ -88,7 +89,7 @@ export class TransferJobs {
       job.info.queuePosition = undefined;
       job.info.rollback = 'none';
       if (!this.quitting) this.forget(job);
-      job.resolve({ ok: false, error: { code: 'ABORT_ERR', message: '排队任务已取消' } });
+      job.resolve({ ok: false, error: { code: 'ABORT_ERR', message: uiText('排队任务已取消') } });
       this.positions();
     } else {
       job.info.status = 'cancelling';
@@ -161,7 +162,7 @@ export class TransferJobs {
 
   private emit(job: JobState): void {
     try { this.publish({ ...job.info }); }
-    catch (error) { console.warn('文件任务状态通知失败', error); }
+    catch (error) { console.warn(uiText('文件任务状态通知失败'), error); }
   }
   private async pump(): Promise<void> {
     if (this.running) return;
@@ -187,7 +188,7 @@ export class TransferJobs {
           });
           checkCancelled(job.controller.signal);
           const after = await transferSnapshot(job.request, job.controller.signal, failures);
-          if (before !== after) throw new Error('暂停期间源或目标发生变化，不能继续');
+          if (before !== after) throw new Error(uiText('暂停期间源或目标发生变化，不能继续'));
           checkCancelled(job.controller.signal);
           started += performance.now() - pausedAt;
           job.info.status = 'running';
@@ -215,7 +216,7 @@ export class TransferJobs {
           let snapshot: string;
           try { snapshot = await transferSnapshot(job.request, job.controller.signal, failures, true, versions); }
           finally { if (!job.baseline || !this.journal) job.versions = versions; }
-          if (job.baseline && snapshot !== job.baseline) throw new Error('源或目标已变化，请从文件列表重新确认任务');
+          if (job.baseline && snapshot !== job.baseline) throw new Error(uiText('源或目标已变化，请从文件列表重新确认任务'));
           job.baseline = snapshot;
           job.versions = versions;
           this.journal?.save(job);
@@ -232,7 +233,7 @@ export class TransferJobs {
             onStage: (source,path,backup) => this.journal?.stage(job,source,path,backup),
             verify: async () => {
               if (expectedBeforeQueue && await transferSnapshot(job.request, job.controller.signal, [], true) !== expectedBeforeQueue)
-                throw new Error('排队期间源或目标已变化，请重新确认');
+                throw new Error(uiText('排队期间源或目标已变化，请重新确认'));
             },
             onItem: async source => {
               if (this.journal) await this.journal.commit(job, source);
@@ -252,10 +253,10 @@ export class TransferJobs {
           job.info.status = 'completed'; job.info.completedItems = job.info.totalItems;
           if (job.info.totalBytes !== null) job.info.completedBytes = job.info.totalBytes;
           try { await this.afterSuccess?.(job.info.mode, job.request); }
-          catch (error) { job.info.warning = `文件已移动，但剪贴板清理失败: ${String(error)}`; }
+          catch (error) { job.info.warning = uiText`文件已移动，但剪贴板清理失败: ${String(error)}`; }
         } else {
           // Rollback errors must remain visible even when cancellation was requested.
-          const rollbackFailed = result.error.message.includes('回滚未完成');
+          const rollbackFailed = result.error.message.includes(uiText('回滚未完成'));
           job.info.status = result.error.code === 'ABORT_ERR' && !rollbackFailed ? 'cancelled' : 'failed';
           job.info.rollback = rollbackFailed ? 'incomplete' : began ? 'complete' : 'none';
           if (!failures.length && job.info.status === 'failed') failures.push({
@@ -269,7 +270,7 @@ export class TransferJobs {
         else if (this.journal) {
           if (job.info.rollback !== 'incomplete') { job.done = {}; job.stage = undefined; }
           try { this.journal.save(job); }
-          catch (error) { job.info.warning = '保存中断任务失败 · ' + String(error); }
+          catch (error) { job.info.warning = uiText('保存中断任务失败 · ') + String(error); }
         }
         // Report the live diagnosis without persisting process IDs in the retry journal.
         if (!result.ok && result.error.lock) job.info.lock = result.error.lock;

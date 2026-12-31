@@ -1,11 +1,12 @@
+import { language } from '@tabula/core/locale';
 import { isVisible } from '@tabula/core/visibility';
 import type { FsEntry, FileTypeCategory } from '@tabula/bridge';
 import { matchesCategory } from '@tabula/core/file-rules';
 import type { SortField, SortDir, GroupByMode, GroupSection, PaneFileData } from './types';
 
-const names = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+const names = new Intl.Collator(language(), { numeric: true, sensitivity: 'base' });
 const extensions = new Intl.Collator('en', { sensitivity: 'base' });
-const typeNames = new Intl.Collator('zh-CN');
+const typeNames = new Intl.Collator(language());
 
 export function compareEntries(a: FsEntry, b: FsEntry, field: SortField, dir: SortDir): number {
   if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;

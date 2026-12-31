@@ -18,6 +18,7 @@
  *
  * 切换零闪烁:CSS 变量替换不触发 layout;data-theme 切换也只重算根元素的派生变量。
  */
+import { uiText } from '@tabula/core/locale';
 import { create } from 'zustand';
 import type { AppConfig } from '@tabula/bridge';
 
@@ -27,12 +28,12 @@ export type EffectiveTheme = 'light' | 'dark';
 export const DEFAULT_ACCENT_COLOR = '#007aff';
 
 const ACCENT_PRESETS: { name: string; value: string }[] = [
-  { name: '靛蓝', value: '#6366f1' },
-  { name: '蓝色', value: DEFAULT_ACCENT_COLOR },
-  { name: '紫色', value: '#a855f7' },
-  { name: '粉色', value: '#ec4899' },
-  { name: '橙色', value: '#f97316' },
-  { name: '绿色', value: '#10b981' },
+  { name: uiText('靛蓝'), value: '#6366f1' },
+  { name: uiText('蓝色'), value: DEFAULT_ACCENT_COLOR },
+  { name: uiText('紫色'), value: '#a855f7' },
+  { name: uiText('粉色'), value: '#ec4899' },
+  { name: uiText('橙色'), value: '#f97316' },
+  { name: uiText('绿色'), value: '#10b981' },
 ];
 
 interface ThemeStore {

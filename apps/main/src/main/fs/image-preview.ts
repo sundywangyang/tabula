@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promises as fs } from 'node:fs';
 import { nativeImage } from 'electron';
 import type { ImagePreview, Result } from '@tabula/bridge';
@@ -9,9 +10,9 @@ const side = 1280;
 const maxOriginal = 128 * 1024 * 1024;
 
 async function read(path: string, original: boolean, signal: AbortSignal): Promise<ImagePreview> {
-  if (!/\.(?:jpe?g|png|gif|webp|svg|bmp|ico|heic|avif|tiff?|psd|raw)$/i.test(path)) throw Error('不支持此图片格式');
+  if (!/\.(?:jpe?g|png|gif|webp|svg|bmp|ico|heic|avif|tiff?|psd|raw)$/i.test(path)) throw Error(uiText('不支持此图片格式'));
   const stat = await fs.stat(path);
-  if (!stat.isFile()) throw Error('不是图片文件');
+  if (!stat.isFile()) throw Error(uiText('不是图片文件'));
   const info = await readRasterInfo(path, stat.size, () => false);
   checkCancelled(signal);
   if (info && !original && (stat.size > 5 * 1024 * 1024 || Math.max(info.width, info.height) > side)) {
@@ -27,7 +28,7 @@ async function read(path: string, original: boolean, signal: AbortSignal): Promi
     } catch { checkCancelled(signal); }
   }
   if (stat.size > maxOriginal || (info && info.width * info.height > 100_000_000)) {
-    throw Error('原图超出安全解码上限（128 MiB 或 1 亿像素）');
+    throw Error(uiText('原图超出安全解码上限（128 MiB 或 1 亿像素）'));
   }
   const bytes = await fs.readFile(path, { signal });
   return { bytes, scaled: false, width: info?.width, height: info?.height };

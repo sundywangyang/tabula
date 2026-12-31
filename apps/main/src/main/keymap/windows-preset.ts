@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import type { CommandSpec, KeyCombo } from '@tabula/bridge';
 import { parseKeyCombo, isSameCombo, formatKeyCombo } from './keymap-parser';
 
@@ -44,21 +45,21 @@ export function planWindowsPreset(commands: CommandSpec[], current: Map<string, 
     const spec = commands.find(s=>s.id===id);
     if (spec && !spec.reserved) {
       next.set(id,null);
-      changes.push(key+'　取消 '+spec.title);
+      changes.push(key+uiText('　取消 ')+spec.title);
     }
   }
   for (const [id, key] of desired) {
     const spec = commands.find(s => s.id === id);
-    if (!spec || spec.reserved) throw new Error('无法设置 ' + id);
+    if (!spec || spec.reserved) throw new Error(uiText('无法设置 ') + id);
     const combo = parseKeyCombo(key);
-    if (!combo) throw new Error('无效快捷键 '+key);
+    if (!combo) throw new Error(uiText('无效快捷键 ')+key);
     const previous = current.get(id);
     if (previous && isSameCombo(previous, combo)) continue;
     const conflict = commands.find(s => s.id !== id && isSameCombo(current.get(s.id) ?? null, combo));
-    if (conflict?.reserved) throw new Error('快捷键由系统保留 · ' + key);
+    if (conflict?.reserved) throw new Error(uiText('快捷键由系统保留 · ') + key);
     if (conflict && !desired.has(conflict.id)) next.set(conflict.id, null);
     changes.push(key + '　' + (conflict ? conflict.title + ' → ' : '') + spec.title +
-      (previous ? '（原 ' + formatKeyCombo(previous) + '）' : ''));
+      (previous ? uiText('（原 ') + formatKeyCombo(previous) + '）' : ''));
     next.set(id, combo);
   }
   return { next, changes };

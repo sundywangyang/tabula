@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { requestGroupFolder } from './stores/file/group-folder';
 import { useFileStore } from './stores/file-store';
 import { useLayoutStore } from './stores/layout-store';
@@ -15,7 +16,7 @@ export function fitDetails(paneId:string,column?:'size'|'mtime'|'type') {
   const widths = {size:74,mtime:102,type:74};
   const seen = new Set<string>();
   for (const entry of files.getFilteredSortedEntries(paneId)) {
-    for (const [key, text] of [['size',formatSize(entry.size)],['mtime',formatDate(entry.mtime)],['type',entry.isDirectory?'文件夹':entry.ext || '文件']] as const) {
+    for (const [key, text] of [['size',formatSize(entry.size)],['mtime',formatDate(entry.mtime)],['type',entry.isDirectory?uiText('文件夹'):entry.ext || uiText('文件')]] as const) {
       if ((column && column!==key) || seen.has(key+text)) continue;
       seen.add(key+text);
       widths[key] = Math.max(widths[key],width(text));
@@ -60,13 +61,13 @@ export function runBrowseCommand(id:string, paneId:string, path?:string):boolean
       const selected=data.entries.find(item=>data.selectedPaths.size===1 && data.selectedPaths.has(item.path));
       const target=selected?.isDirectory?selected.path:path;
       const added=useFavoritesStore.getState().addFavorite(target);
-      files.showToast(added?'已加入快速访问':'目录已在快速访问中','info');
+      files.showToast(added?uiText('已加入快速访问'):uiText('目录已在快速访问中'),'info');
       return true;
     }
     case 'file.group-folder': return local && requestGroupFolder(paneId);
     case 'file.copy-path':
       if (!local || !data.selectedPaths.size) return false;
-      void window.tabula.fs.writeClipboard([...data.selectedPaths].join('\n')).then(()=>files.showToast('已复制路径','success')).catch(error=>files.showToast(String(error),'error'));
+      void window.tabula.fs.writeClipboard([...data.selectedPaths].join('\n')).then(()=>files.showToast(uiText('已复制路径'),'success')).catch(error=>files.showToast(String(error),'error'));
       return true;
     case 'file.paste-move':
       if (!local) return false;

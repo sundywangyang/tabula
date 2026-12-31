@@ -5,6 +5,7 @@
  * 独立成文件以避免 platform/ 与 command-catalog 互相依赖(platform 用 parseKeyCombo,
  * command-catalog 调 getPlatform().shortcut.getReservedKeyCombos(),形成 cycle)。
  */
+import { uiText } from '@tabula/core/locale';
 import type { KeyCombo } from '@tabula/bridge';
 
 const MODIFIER_ALIASES: Record<string, 'ctrl' | 'alt' | 'shift' | 'meta'> = {
@@ -100,7 +101,7 @@ export function parseKeyCombo(input: string): KeyCombo | null {
 
 /** 把 KeyCombo 序列化为可读字符串("Ctrl+Shift+P") */
 export function formatKeyCombo(c: KeyCombo | null): string {
-  if (!c) return '未绑定';
+  if (!c) return uiText('未绑定');
   const parts: string[] = [];
   if (c.ctrl) parts.push('Ctrl');
   if (c.alt) parts.push('Alt');

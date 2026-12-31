@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { watch, type FSWatcher } from 'node:fs';
 
 import type { DirectoryWatchEvent } from '@tabula/bridge';
@@ -20,7 +21,7 @@ export class DirectoryWatchManager {
   constructor(private readonly notify: (owner: number, event: DirectoryWatchEvent) => void, private readonly createWatcher = watch) {}
 
   start(owner: number, paneId: string, path: string, token: string, incremental = false): void {
-    if (!paneId || !path || !token) throw new Error('目录监听参数无效');
+    if (!paneId || !path || !token) throw new Error(uiText('目录监听参数无效'));
     const key = `${owner}:${paneId}`;
     this.close(key);
     const event = { paneId, path, token };

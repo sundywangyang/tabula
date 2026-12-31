@@ -2,6 +2,7 @@
  * Linux TrashProvider — gio trash-cli (freedesktop.org Trash 规范).
  * 字段对齐 TrashEntry, 解析 .trashinfo 拿原路径 + 删除时间.
  */
+import { uiText } from '@tabula/core/locale';
 import { execFile } from 'node:child_process';
 import { assertAbsent, pathExists, fileError } from '../../fs/path-safety';
 import { readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
@@ -86,7 +87,7 @@ export class LinuxTrashProvider implements TrashProvider {
         // GNU mv -n can exit successfully after skipping an occupied destination.
         await execFileAsync('mv', ['-nT', '--', itemPath, originalPath], { timeout: 30_000 });
         if (await pathExists(itemPath) || !await pathExists(originalPath)) {
-          throw fileError('EEXIST', `无法恢复或目标已存在: ${originalPath}`);
+          throw fileError('EEXIST', uiText`无法恢复或目标已存在: ${originalPath}`);
         }
         try { unlinkSync(join(trashHome(), 'info', `${basename(itemPath)}.trashinfo`)); }
         catch { /* stale metadata must not cause a second restore */ }

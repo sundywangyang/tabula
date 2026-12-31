@@ -17,6 +17,7 @@
  * - recordVisit 在 loadDir 成功时被调(在 file-store.loadDir 里 dispatch 一个事件,
  *   或者由 PaneView/TabBar 在路径变更时调)。本 store 提供 recordVisit() 让 UI 主动调。
  */
+import { uiText } from '@tabula/core/locale';
 import { create } from 'zustand';
 import type { AppConfig } from '@tabula/bridge';
 
@@ -67,7 +68,7 @@ function defaultLabel(p: string): string {
   // 末段作为 label
   const m = p.match(/[^\\\/]+$/);
   if (m) return m[0] || p;
-  return p || '(根)';
+  return p || uiText('(根)');
 }
 
 async function persistK(key: string, value: unknown): Promise<void> {

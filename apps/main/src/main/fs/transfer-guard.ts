@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -22,7 +23,7 @@ export async function transferSnapshot(request: MoveOrCopyRequest, signal: Abort
         parents.set(parent, JSON.stringify([parent, String(stat.dev), String(stat.ino), await fs.realpath(parent)]));
       }
       const state = await fingerprint(path);
-      if (mustExist && state === null) throw new Error('源文件不存在');
+      if (mustExist && state === null) throw new Error(uiText('源文件不存在'));
       item.update(parents.get(parent)!).update(JSON.stringify([path, state]));
     } catch (error) {
       if (!failures.length) firstError = error as NodeJS.ErrnoException;

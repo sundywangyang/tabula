@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { getAllTags } from '../store/tags-store';
 import { collectionFiles } from './collections';
 import { editShelf, planShelf } from './file-shelf';
@@ -44,14 +45,14 @@ export class FileToolsService {
           matched: comparison.items.length, comparison });
       } : undefined),
       incrementalCopy: req => {
-        if (!operations) throw Error('复制服务不可用');
+        if (!operations) throw Error(uiText('复制服务不可用'));
         return incrementalCopy(req, operations);
       },
       recycleDuplicates: choices => {
-        if (!operations || !trash) throw Error('回收站不可用');
+        if (!operations || !trash) throw Error(uiText('回收站不可用'));
         return operations.history.enqueue(async () => {
           const result = await recycleDuplicates(choices, trash);
-          if (result.removed.length) recordActivity({ operation: '重复文件移到回收站', phase: 'do', paths: result.removed });
+          if (result.removed.length) recordActivity({ operation: uiText('重复文件移到回收站'), phase: 'do', paths: result.removed });
           return result;
         });
       },
@@ -63,7 +64,7 @@ export class FileToolsService {
       createLink: async request => {
         const output = await createLink(request.target, request.path, request.kind);
         recordActivity({
-          operation: request.kind === 'hardlink' ? '创建硬链接' : '创建符号链接',
+          operation: request.kind === 'hardlink' ? uiText('创建硬链接') : uiText('创建符号链接'),
           phase: 'do', paths: [request.target], destinations: [request.path],
         });
         return output;
@@ -71,7 +72,7 @@ export class FileToolsService {
       retargetLink: async request => {
         const output = await retargetLink(request.path, request.target);
         recordActivity({
-          operation: '修改链接目标',
+          operation: uiText('修改链接目标'),
           phase: 'do', paths: [request.path], destinations: [request.target],
         });
         return output;
@@ -89,7 +90,7 @@ export class FileToolsService {
     method: K, input: ToolMethods[K]['input'], report?: (progress: ToolProgress) => void,
   ): Promise<Result<ToolMethods[K]['output']>> {
     try {
-      if (typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(this.handlers, method)) throw new Error('未知文件工具');
+      if (typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(this.handlers, method)) throw new Error(uiText('未知文件工具'));
       const output = await this.handlers[method](input, report);
       return { ok: true, data: output };
     } catch (error) {

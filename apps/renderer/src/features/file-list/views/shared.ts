@@ -1,8 +1,9 @@
+import { uiText } from '@tabula/core/locale';
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 import type { GroupByMode } from '../../../stores/file/types';
 
-export const FILE_DRAG_HINT = '直接拖到目录或其他应用即可复制，保留原文件';
+export const FILE_DRAG_HINT = uiText('直接拖到目录或其他应用即可复制，保留原文件');
 
 export interface FileViewProps {
   entries: FsEntry[];

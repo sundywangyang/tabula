@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { app, BrowserWindow } from 'electron';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,7 +24,7 @@ function automaticChecks() {
 }
 
 export function setAutomaticUpdates(enabled: boolean): UpdateStatus {
-  if (typeof enabled !== 'boolean' || !status.supported) throw new Error('无效的自动更新设置');
+  if (typeof enabled !== 'boolean' || !status.supported) throw new Error(uiText('无效的自动更新设置'));
   if (enabled) rmSync(optOutFile(), { force: true });
   else {
     mkdirSync(app.getPath('userData'), { recursive: true });
@@ -60,9 +61,9 @@ function failed(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   log.error('[updater] ' + message);
   // HTTP errors can contain an entire release feed. Keep them out of notifications.
-  const detail = status.state === 'checking' ? '无法检查更新，请检查网络后重试。'
-    : status.state === 'installing' ? '无法启动安装程序，请重新检查更新。'
-    : '下载或校验失败，请检查网络和磁盘空间后重试。';
+  const detail = status.state === 'checking' ? uiText('无法检查更新，请检查网络后重试。')
+    : status.state === 'installing' ? uiText('无法启动安装程序，请重新检查更新。')
+    : uiText('下载或校验失败，请检查网络和磁盘空间后重试。');
   transition('error', { error: detail, available: status.available });
   broadcast(IpcChannels.UPDATE_ERROR, { message: detail });
 }

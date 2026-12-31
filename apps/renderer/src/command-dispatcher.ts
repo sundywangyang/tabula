@@ -17,6 +17,7 @@
  * 不要碰 command-catalog.ts 的命令定义;本文件只把 catalog 里的 id
  * 映射到现有 store 动作。
  */
+import { uiText } from '@tabula/core/locale';
 import type { LayoutNode, KeyCombo } from '@tabula/bridge';
 import { useFileStore } from './stores/file-store';
 import { inRecycleBin, requestDeletion } from './stores/file/deletion';
@@ -139,9 +140,9 @@ export function runCommandById(commandId: string): boolean {
         try {
           const result = await window.tabula.fs[commandId === 'file.undo' ? 'undo' : 'redo']();
           if (!result.ok) { showToast(result.error.message, 'error', 4000); return; }
-          if (!result.data) { showToast('没有可执行的历史操作', 'info'); return; }
+          if (!result.data) { showToast(uiText('没有可执行的历史操作'), 'info'); return; }
           await Promise.all(Object.keys(useFileStore.getState().panes).map((id) => file.refresh(id)));
-          showToast(`${commandId === 'file.undo' ? '已撤销' : '已重做'}: ${result.data.label}`, 'info', 2000);
+          showToast(`${commandId === 'file.undo' ? uiText('已撤销') : uiText('已重做')}: ${result.data.label}`, 'info', 2000);
         } catch (error) { showToast(String(error), 'error', 4000); }
       })();
       return true;
@@ -161,7 +162,7 @@ export function runCommandById(commandId: string): boolean {
       if ((data?.selectedPaths.size ?? 0) > 1) { void file.openSelected(activePaneId); return true; }
       const cursor = data?.cursorPath ?? Array.from(data?.selectedPaths ?? [])[0] ?? null;
       if (!cursor) {
-        showToast('未选中任何项', 'warn');
+        showToast(uiText('未选中任何项'), 'warn');
         return false;
       }
       const entry = data?.entries.find((e) => e.path === cursor);
@@ -181,7 +182,7 @@ export function runCommandById(commandId: string): boolean {
       const cursor = data?.cursorPath ?? null;
       if (selected.size === 0 && !cursor) return false;
       if (selected.size > 1) {
-        showToast('重命名仅支持单选', 'warn', 2000);
+        showToast(uiText('重命名仅支持单选'), 'warn', 2000);
         return false;
       }
       const target = cursor ?? Array.from(selected)[0];
@@ -192,7 +193,7 @@ export function runCommandById(commandId: string): boolean {
       const data = file.panes[activePaneId];
       const selected = data?.selectedPaths ?? new Set<string>();
       if (selected.size < 2) {
-        showToast('请至少选择 2 个文件', 'warn', 1500);
+        showToast(uiText('请至少选择 2 个文件'), 'warn', 1500);
         return false;
       }
       // 从 entries 派生 names(与路径同序);缺失的退化为 basename
@@ -235,11 +236,11 @@ export function runCommandById(commandId: string): boolean {
       const data = file.panes[activePaneId];
       const selected = data?.selectedPaths ?? new Set<string>();
       if (selected.size === 0) {
-        showToast('未选中任何项', 'warn');
+        showToast(uiText('未选中任何项'), 'warn');
         return false;
       }
       if (!path || !data || data.currentPath!==path || [...selected].some(item=>!sameFilePath(parentPath(item),path))) {
-        showToast('无法确定目标目录', 'error');
+        showToast(uiText('无法确定目标目录'), 'error');
         return false;
       }
       void file.performBulk([...selected], path, 'copy', activePaneId);
@@ -264,7 +265,7 @@ export function runCommandById(commandId: string): boolean {
       const data = file.panes[activePaneId];
       const selected = Array.from(data?.selectedPaths ?? []);
       if (selected.length === 0) {
-        showToast('未选中任何项', 'warn');
+        showToast(uiText('未选中任何项'), 'warn');
         return true;
       }
       void file.startCompress(selected, activePaneId);
@@ -274,12 +275,12 @@ export function runCommandById(commandId: string): boolean {
       const data = file.panes[activePaneId];
       const selected = Array.from(data?.selectedPaths ?? []);
       if (selected.length === 0) {
-        showToast('请先选中 ZIP、RAR、TAR 或 TGZ 归档', 'warn');
+        showToast(uiText('请先选中 ZIP、RAR、TAR 或 TGZ 归档'), 'warn');
         return true;
       }
       const archive = selected[0];
       if (!/\.(zipx?|rar|tar|tgz|tar\.gz)$/i.test(archive)) {
-        showToast('请选中 ZIP、RAR、TAR 或 TGZ 归档', 'warn');
+        showToast(uiText('请选中 ZIP、RAR、TAR 或 TGZ 归档'), 'warn');
         return true;
       }
       void file.startExtract(archive, undefined, activePaneId);

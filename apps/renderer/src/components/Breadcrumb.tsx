@@ -2,6 +2,7 @@
  * 面包屑导航
  * P3: 每个路径段作为拖放目标
  */
+import { uiText } from '@tabula/core/locale';
 import { useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronRight, FolderOpen, HardDrive, House } from 'lucide-react';
 import { FolderGlyph } from './FileGlyph';
@@ -42,34 +43,34 @@ export function Breadcrumb({
     if (e.target !== e.currentTarget) return;
     const last = segments[segments.length - 1]?.path;
     if (!last) {
-      useFileStore.getState().showToast('当前没有路径可复制', 'warn', 1800);
+      useFileStore.getState().showToast(uiText('当前没有路径可复制'), 'warn', 1800);
       return;
     }
     void navigator.clipboard
       ?.writeText(last)
       .then(() => {
-        useFileStore.getState().showToast(`已复制: ${last}`, 'success', 1800);
+        useFileStore.getState().showToast(uiText`已复制: ${last}`, 'success', 1800);
       })
       .catch(() => {
-        useFileStore.getState().showToast('复制失败 (剪贴板权限?)', 'error', 2000);
+        useFileStore.getState().showToast(uiText('复制失败 (剪贴板权限?)'), 'error', 2000);
       });
   };
 
   return (
     <div className="breadcrumb">
-      <button className="breadcrumb-picker" onClick={onOpenPicker} title={home ? '打开文件夹…' : '打开文件夹 (Ctrl+O)'}>
+      <button className="breadcrumb-picker" onClick={onOpenPicker} title={home ? uiText('打开文件夹…') : uiText('打开文件夹 (Ctrl+O)')}>
         <FolderOpen size={14} strokeWidth={1.6} />
       </button>
       <div
         ref={pathRef}
         className="breadcrumb-path"
         onDoubleClick={home ? undefined : handlePathDoubleClick}
-        title={home ? undefined : '双击空白处复制当前路径'}
+        title={home ? undefined : uiText('双击空白处复制当前路径')}
       >
         {home ? (
-          <span className="breadcrumb-segment" aria-current="page"><House size={14} />首页</span>
+          <span className="breadcrumb-segment" aria-current="page"><House size={14} />{uiText("首页")}</span>
         ) : segments.length === 0 ? (
-          <span className="breadcrumb-empty">未选择目录</span>
+          <span className="breadcrumb-empty">{uiText("未选择目录")}</span>
         ) : (
           segments.map((seg, i) => {
             const isOver =

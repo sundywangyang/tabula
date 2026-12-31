@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import { Folder, File, ChevronRight } from 'lucide-react';
 import type { ArchiveEntry, ArchiveProgress } from '@tabula/bridge';
@@ -17,12 +18,12 @@ export function SevenView({ path }: { path: string }) {
   async function read(key: string) {
     const id = ++revision.current;
     setListing(true);
-    setMessage('正在读取目录…');
+    setMessage(uiText('正在读取目录…'));
     try {
       const result = await window.tabula.archive.list(path, key);
       if (id !== revision.current) return;
       setEntries(result.ok ? result.data.entries : []);
-      setMessage(result.ok ? '共 ' + result.data.totalEntries + ' 项' : result.error.message);
+      setMessage(result.ok ? uiText('共 ') + result.data.totalEntries + uiText(' 项') : result.error.message);
       setDirectory('');
       setSelection([]);
     } catch (e) { setMessage(String(e)); }
@@ -33,14 +34,14 @@ export function SevenView({ path }: { path: string }) {
     if (p.phase === 'done' || p.phase === 'cancelled' || p.phase === 'error') {
       active.current = '';
       setJob('');
-      const partial = p.writtenPaths?.length ? '，已写入 ' + p.writtenPaths.length + ' 项' : '';
-      setMessage(p.phase === 'done' ? '解压完成 · ' + p.processed + ' 项' :
-        (p.phase === 'cancelled' ? '解压已取消' : p.error?.message || '解压失败') + partial);
+      const partial = p.writtenPaths?.length ? uiText('，已写入 ') + p.writtenPaths.length + uiText(' 项') : '';
+      setMessage(p.phase === 'done' ? uiText('解压完成 · ') + p.processed + uiText(' 项') :
+        (p.phase === 'cancelled' ? uiText('解压已取消') : p.error?.message || uiText('解压失败')) + partial);
       const files = useFileStore.getState();
       for (const pane of Object.keys(files.panes)) {
         if (files.panes[pane].currentPath === output.current) void files.refresh(pane, true);
       }
-    } else setMessage('正在解压 · ' + p.processed + ' 项');
+    } else setMessage(uiText('正在解压 · ') + p.processed + uiText(' 项'));
   }
   useEffect(() => {
     void read('');
@@ -64,7 +65,7 @@ export function SevenView({ path }: { path: string }) {
       output.current = destination;
       active.current = result.data.jobId;
       setJob(active.current);
-      setMessage('正在解压…');
+      setMessage(uiText('正在解压…'));
       const status = await window.tabula.archive.getJob(active.current);
       if (status.ok) update(status.data);
     } catch (e) { setMessage(String(e)); }
@@ -80,21 +81,21 @@ export function SevenView({ path }: { path: string }) {
   const busy = !!job || listing;
   return <div className="seven-view daily-body">
     <div className="daily-line">
-      {!path.toLowerCase().endsWith('.rar') && <input type="password" placeholder="密码（如需要）" aria-label="压缩包密码" autoComplete="off" value={password} disabled={busy}
+      {path.toLowerCase().endsWith('.7z') && <input type="password" placeholder={uiText("密码（如需要）")} aria-label={uiText("压缩包密码")} autoComplete="off" value={password} disabled={busy}
         onChange={e=>setPassword(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter') void read(password); }}/>}
-      <button disabled={busy} onClick={()=>void read(password)}>读取目录</button>
-      <button className="daily-go" disabled={busy || selection.length===0} onClick={()=>void extract()}>解压已选（{selection.length}）</button>
-      {job && <button onClick={()=>void window.tabula.archive.cancelJob(job)}>取消解压</button>}
+      <button disabled={busy} onClick={()=>void read(password)}>{uiText("读取目录")}</button>
+      <button className="daily-go" disabled={busy || selection.length===0} onClick={()=>void extract()}>{uiText("解压已选（")}{selection.length}）</button>
+      {job && <button onClick={()=>void window.tabula.archive.cancelJob(job)}>{uiText("取消解压")}</button>}
     </div>
     <div className="daily-line">
-      <button disabled={!directory} onClick={()=>setDirectory(directory.replace(/[^/]+\/$/,''))}>上一级</button>
+      <button disabled={!directory} onClick={()=>setDirectory(directory.replace(/[^/]+\/$/,''))}>{uiText("上一级")}</button>
       <strong>/{directory}</strong><span role="status">{message}</span>
     </div>
     <div className="daily-scroll">
       {[...rows].map(([name, folder]) => {
         const item = directory + name;
         return <div key={item} className="daily-row">
-          <input type="checkbox" aria-label={'选择 ' + name} checked={selection.includes(item)} disabled={busy}
+          <input type="checkbox" aria-label={uiText('选择 ') + name} checked={selection.includes(item)} disabled={busy}
             onChange={e=>setSelection(e.target.checked ? [...selection,item] : selection.filter(i=>i!==item))}/>
           {folder ? <Folder size={16}/> : <File size={16}/>}
           {folder ? <button onClick={()=>setDirectory(item + '/')}>{name} <ChevronRight size={12}/></button> : <span>{name}</span>}

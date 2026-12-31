@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -26,7 +27,7 @@ function invokeClipboard(lines: string[]): Promise<string[]> {
       windowsHide: true, timeout: 15000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8',
     }, (error, stdout, stderr) => {
       if (error) {
-        reject(new Error(error.killed ? '访问系统剪贴板超时' : stderr.trim() || error.message));
+        reject(new Error(error.killed ? uiText('访问系统剪贴板超时') : stderr.trim() || error.message));
         return;
       }
       resolve(stdout.trimEnd().split(/\r?\n/));
@@ -37,7 +38,7 @@ function invokeClipboard(lines: string[]): Promise<string[]> {
 }
 
 function parseSequence(value: string): number {
-  if (!/^\d+$/.test(value) || Number(value) > 0xffffffff) throw new Error('无效的剪贴板序列号');
+  if (!/^\d+$/.test(value) || Number(value) > 0xffffffff) throw new Error(uiText('无效的剪贴板序列号'));
   return Number(value);
 }
 
@@ -45,13 +46,13 @@ const readFromHelper = createClipboardReader(helper);
 
 export async function readWindowsFileClipboard(): Promise<NativeFileClipboard> {
   const [sequence, mode, ...lines] = await (existsSync(helper) ? readFromHelper() : invokeClipboard(['read']));
-  if (mode !== 'copy' && mode !== 'cut') throw new Error('无效的剪贴板操作');
+  if (mode !== 'copy' && mode !== 'cut') throw new Error(uiText('无效的剪贴板操作'));
   const paths = lines.map(line => Buffer.from(line, 'base64').toString('utf16le'));
   return { sequence: parseSequence(sequence), mode, paths };
 }
 
 export async function writeWindowsFileClipboard(paths: string[], mode: 'copy' | 'cut'): Promise<NativeFileClipboard> {
-  if (!paths.length || paths.some(path => !isAbsolute(path) || path.includes('\0'))) throw new Error('文件剪贴板路径无效');
+  if (!paths.length || paths.some(path => !isAbsolute(path) || path.includes('\0'))) throw new Error(uiText('文件剪贴板路径无效'));
   const [value] = await invokeClipboard([mode, ...paths.map(path => Buffer.from(path, 'utf16le').toString('base64'))]);
   return { sequence: parseSequence(value), mode, paths };
 }

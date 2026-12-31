@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promises as fs } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -15,7 +16,7 @@ export async function findSyncRoots(env = process.env, registry = readRegistry):
     const key = normalize(path).toLowerCase();
     if (!roots.has(key)) roots.set(key, { name, path: normalize(path) });
   };
-  for (const key of ['OneDriveCommercial', 'OneDriveConsumer', 'OneDrive']) append(key === 'OneDriveCommercial' ? 'OneDrive · 工作' : 'OneDrive', env[key]);
+  for (const key of ['OneDriveCommercial', 'OneDriveConsumer', 'OneDrive']) append(key === 'OneDriveCommercial' ? uiText('OneDrive · 工作') : 'OneDrive', env[key]);
   for (const base of [env.LOCALAPPDATA, env.APPDATA]) {
     if (!base) continue;
     try {

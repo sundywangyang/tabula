@@ -6,6 +6,7 @@
  * - 通过 onDirSizeProgress 订阅该 job 的进度
  * - done=true 时取消订阅,显示结果;组件卸载时也取消订阅
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { FileGlyph, FolderGlyph } from '../../components/FileGlyph';
@@ -42,10 +43,10 @@ function formatTime(ts: number): string {
 
 /** 获取文件类型描述 */
 function getTypeLabel(entry: FsEntry): string {
-  if (entry.isDirectory) return '文件夹';
-  if (entry.isSymlink) return '快捷方式';
-  if (entry.ext) return `${entry.ext.slice(1).toUpperCase()} 文件`;
-  return '文件';
+  if (entry.isDirectory) return uiText('文件夹');
+  if (entry.isSymlink) return uiText('快捷方式');
+  if (entry.ext) return uiText`${entry.ext.slice(1).toUpperCase()} 文件`;
+  return uiText('文件');
 }
 
 export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps) {
@@ -94,7 +95,7 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
       if (!p.done) { setDirSize({ size: p.totalBytes, processedEntries: p.processedEntries }); return; }
       unsubRef.current?.(); unsubRef.current = null; jobIdRef.current = null;
       setCalculating(false);
-      if (p.cancelled || p.error) { setDirSize(null); setCalcError(p.cancelled ? '已取消' : p.error ?? '统计失败'); }
+      if (p.cancelled || p.error) { setDirSize(null); setCalcError(p.cancelled ? uiText('已取消') : p.error ?? uiText('统计失败')); }
       else setDirSize({ size: p.totalBytes, processedEntries: p.processedEntries });
     };
     unsubRef.current = window.tabula.fs.onDirSizeProgress(accept);
@@ -140,7 +141,7 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label="属性详情"
+        aria-label={uiText("属性详情")}
       >
         {/* Header */}
         <div className="properties-header">
@@ -148,7 +149,7 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
           <span className="properties-name" title={entry.name}>
             {entry.name}
           </span>
-          <button className="properties-close" onClick={onClose} aria-label="关闭">
+          <button className="properties-close" onClick={onClose} aria-label={uiText("关闭")}>
             <X size={15} />
           </button>
         </div>
@@ -160,8 +161,8 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
 
         {/* Info list */}
         <div className="properties-info">
-          <div className="properties-row"><span className="properties-label">权限</span><span className="properties-value">{(mode & 0o777).toString(8).padStart(3, '0')}</span></div>
-          <div className="properties-row"><span className="properties-label">只读</span><input aria-label="只读" type="checkbox" checked={(mode & 0o200) === 0} onChange={async event => {
+          <div className="properties-row"><span className="properties-label">{uiText("权限")}</span><span className="properties-value">{(mode & 0o777).toString(8).padStart(3, '0')}</span></div>
+          <div className="properties-row"><span className="properties-label">{uiText("只读")}</span><input aria-label={uiText("只读")} type="checkbox" checked={(mode & 0o200) === 0} onChange={async event => {
             setPermissionError('');
             const result = await window.tabula.fs.setPermissions({ path: entry.path, readonly: event.target.checked });
             if (!result.ok) { setPermissionError(result.error.message); return; }
@@ -169,7 +170,7 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
           }} /></div>
           {permissionError && <p role="alert">{permissionError}</p>}
           <div className="properties-row">
-            <span className="properties-label">路径</span>
+            <span className="properties-label">{uiText("路径")}</span>
             <span className="properties-value properties-value-path" title={entry.path}>
               {entry.path}
             </span>
@@ -178,24 +179,24 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
           {entry.isDirectory ? (
             <>
               <div className="properties-row">
-                <span className="properties-label">大小</span>
+                <span className="properties-label">{uiText("大小")}</span>
                 <span className="properties-value">
                   {dirSize ? (
                     formatSize(dirSize.size)
                   ) : (
-                    <span className="properties-size-pending">(未计算)</span>
+                    <span className="properties-size-pending">{uiText("(未计算)")}</span>
                   )}
                   {' '}
                   {calculating ? (
                     <>
                       <span className="properties-calc-loading">
-                        计算中…({dirSize?.processedEntries ?? 0} 个文件)
+                        {uiText("计算中…(")}{dirSize?.processedEntries ?? 0} {uiText("个文件)")}
                       </span>
                       <button
                         className="properties-calc-btn"
                         onClick={handleCancel}
                       >
-                        取消
+                        {uiText("取消")}
                       </button>
                     </>
                   ) : (
@@ -204,14 +205,14 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
                       onClick={handleCalcSize}
                       disabled={calculating}
                     >
-                      {dirSize ? '重新计算' : '计算'}
+                      {dirSize ? uiText('重新计算') : uiText('计算')}
                     </button>
                   )}
                 </span>
               </div>
               {calcError && (
                 <div className="properties-row properties-row-sub">
-                  <span className="properties-label">错误</span>
+                  <span className="properties-label">{uiText("错误")}</span>
                   <span className="properties-value" style={{ color: 'var(--color-error, #e44)' }}>
                     {calcError}
                   </span>
@@ -219,30 +220,30 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
               )}
               {dirSize && !calcError && (
                 <div className="properties-row properties-row-sub">
-                  <span className="properties-label">已统计</span>
-                  <span className="properties-value">{dirSize.processedEntries} 个文件</span>
+                  <span className="properties-label">{uiText("已统计")}</span>
+                  <span className="properties-value">{dirSize.processedEntries} {uiText("个文件")}</span>
                 </div>
               )}
             </>
           ) : (
             <div className="properties-row">
-              <span className="properties-label">大小</span>
+              <span className="properties-label">{uiText("大小")}</span>
               <span className="properties-value">{formatSize(entry.size)}</span>
             </div>
           )}
 
           <div className="properties-row">
-            <span className="properties-label">创建时间</span>
+            <span className="properties-label">{uiText("创建时间")}</span>
             <span className="properties-value">{formatTime(entry.birthtime)}</span>
           </div>
 
           <div className="properties-row">
-            <span className="properties-label">修改时间</span>
+            <span className="properties-label">{uiText("修改时间")}</span>
             <span className="properties-value">{formatTime(entry.mtime)}</span>
           </div>
 
           <div className="properties-row">
-            <span className="properties-label">访问时间</span>
+            <span className="properties-label">{uiText("访问时间")}</span>
             <span className="properties-value">{formatTime(entry.atime)}</span>
           </div>
         </div>
@@ -250,10 +251,10 @@ export function PropertiesPanel({ paneId, entry, onClose }: PropertiesPanelProps
         {/* Actions */}
         <div className="properties-actions">
           <button className="properties-action-btn" onClick={handleOpenInExplorer}>
-            在文件资源管理器中打开
+            {uiText("在文件资源管理器中打开")}
           </button>
           <button className="properties-action-btn properties-action-btn-secondary" onClick={onClose}>
-            关闭
+            {uiText("关闭")}
           </button>
         </div>
       </div>

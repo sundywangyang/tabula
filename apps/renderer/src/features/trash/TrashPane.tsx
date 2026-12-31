@@ -4,6 +4,8 @@
  * 当 pane 的 active tab path 为 `trash:///` 时渲染此组件。
  * 显示回收站条目列表，支持排序、右键菜单、键盘快捷键。
  */
+import { language } from '@tabula/core/locale';
+import { uiText } from '@tabula/core/locale';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModal } from '../../components/use-modal';
@@ -18,7 +20,7 @@ import './TrashPane.css';
 export type TrashSortField = 'name' | 'size' | 'deletedTime';
 export type TrashSortDir = 'asc' | 'desc';
 
-const nameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+const nameOrder = new Intl.Collator(language(), { numeric: true, sensitivity: 'base' });
 
 interface Props {
   paneId: string;
@@ -91,7 +93,7 @@ export function TrashPane({ paneId }: Props) {
     else { setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); }
   };
 
-  const selectedCount = trashSelected.size > 1 ? ' ' + trashSelected.size + ' 项' : '';
+  const selectedCount = trashSelected.size > 1 ? ' ' + trashSelected.size + uiText(' 项') : '';
   // Both delete shortcuts go through the keymap. Restore is an explicit action.
   async function actOnSelection(action: 'restore' | 'restoreTo' | 'delete') {
     setCtxMenu(null);
@@ -121,7 +123,7 @@ export function TrashPane({ paneId }: Props) {
       <div className="trash-pane" ref={containerRef} tabIndex={0}>
         <div className="trash-pane-loading" role="status">
           <Trash2 size={36} strokeWidth={1.25} aria-hidden="true" />
-          <div>正在读取回收站…</div>
+          <div>{uiText("正在读取回收站…")}</div>
         </div>
       </div>
     );
@@ -133,7 +135,7 @@ export function TrashPane({ paneId }: Props) {
         <div className="trash-pane-error">
           <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
           <div className="error-message">{trashError}</div>
-          <button className="trash-retry-btn" onClick={() => void loadTrash()}>重试</button>
+          <button className="trash-retry-btn" onClick={() => void loadTrash()}>{uiText("重试")}</button>
         </div>
       </div>
     );
@@ -144,7 +146,7 @@ export function TrashPane({ paneId }: Props) {
       {trashNotice && <div className="trash-notice" role="alert">
         <TriangleAlert size={15} aria-hidden />
         <span>{trashNotice}</span>
-        <button className="trash-retry-btn" disabled={trashLoading} onClick={() => void loadTrash()}>刷新</button>
+        <button className="trash-retry-btn" disabled={trashLoading} onClick={() => void loadTrash()}>{uiText("刷新")}</button>
       </div>}
       {destination && createPortal(<RestoreDestination folder={destination.folder} count={destination.paths.length}
         finish={confirmed => {
@@ -152,7 +154,7 @@ export function TrashPane({ paneId }: Props) {
           if (!confirmed) return;
           const current = useFileStore.getState();
           if (current.trashItems !== destination.snapshot || current.trashLoading)
-            return void current.showToast('回收站内容已变化，请重新选择', 'warn');
+            return void current.showToast(uiText('回收站内容已变化，请重新选择'), 'warn');
           void restoreTrashItems(destination.paths, destination.folder);
         }} />, document.body)}
       {filter && <div className="trash-filter" role="search" onKeyDown={e => {
@@ -162,26 +164,26 @@ export function TrashPane({ paneId }: Props) {
           containerRef.current?.focus();
         }
       }}>
-        <input ref={search} aria-label="回收站名称" placeholder="名称" value={filter.name} onChange={e => updateFilter({ name: e.target.value })} />
-        <input aria-label="回收站原路径" placeholder="原路径" value={filter.path} onChange={e => updateFilter({ path: e.target.value })} />
-        <label>删除日期 <input type="date" aria-label="开始日期" value={filter.from} max={filter.to} onChange={e => updateFilter({ from: e.target.value })} /></label>
-        <label>至 <input type="date" aria-label="结束日期" value={filter.to} min={filter.from} onChange={e => updateFilter({ to: e.target.value })} /></label>
-        <span role="status">{sortedItems.length} / {trashItems.length} 项</span>
-        <button className="trash-refresh-btn" title="清除筛选" onClick={() => updateFilter(null)}><X size={15} /></button>
+        <input ref={search} aria-label={uiText("回收站名称")} placeholder={uiText("名称")} value={filter.name} onChange={e => updateFilter({ name: e.target.value })} />
+        <input aria-label={uiText("回收站原路径")} placeholder={uiText("原路径")} value={filter.path} onChange={e => updateFilter({ path: e.target.value })} />
+        <label>{uiText("删除日期")} <input type="date" aria-label={uiText("开始日期")} value={filter.from} max={filter.to} onChange={e => updateFilter({ from: e.target.value })} /></label>
+        <label>{uiText("至")} <input type="date" aria-label={uiText("结束日期")} value={filter.to} min={filter.from} onChange={e => updateFilter({ to: e.target.value })} /></label>
+        <span role="status">{sortedItems.length} / {trashItems.length} {uiText("项")}</span>
+        <button className="trash-refresh-btn" title={uiText("清除筛选")} onClick={() => updateFilter(null)}><X size={15} /></button>
       </div>}
       {/* 表头 */}
       <div className="trash-header">
-        <SortTh field="name" label="名称" sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-name" />
-        <SortTh field="size" label="大小" sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-size" />
-        <SortTh field="deletedTime" label="删除时间" sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-mtime" />
-        <div className="col col-orig-path">原路径</div>
+        <SortTh field="name" label={uiText("名称")} sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-name" />
+        <SortTh field="size" label={uiText("大小")} sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-size" />
+        <SortTh field="deletedTime" label={uiText("删除时间")} sortBy={sortBy} sortDir={sortDir} onSort={cycleSort} className="col-mtime" />
+        <div className="col col-orig-path">{uiText("原路径")}</div>
       </div>
 
       {/* 列表 */}
       {sortedItems.length === 0 ? (
         <div className="trash-empty">
           <div className="trash-empty-icon"><Trash2 size={42} strokeWidth={1.25} aria-hidden="true" /></div>
-          <div>{trashItems.length ? '没有符合筛选条件的项目' : trashNotice ? '当前未列出项目，请刷新核对' : '回收站为空'}</div>
+          <div>{trashItems.length ? uiText('没有符合筛选条件的项目') : trashNotice ? uiText('当前未列出项目，请刷新核对') : uiText('回收站为空')}</div>
         </div>
       ) : (
         <TrashList sortedItems={sortedItems} setCtxMenu={setCtxMenu} />
@@ -198,16 +200,16 @@ export function TrashPane({ paneId }: Props) {
             className="sidebar-ctxmenu-item"
             onClick={() => actOnSelection('restore')}
           >
-            <RotateCcw size={14} aria-hidden="true" /> 恢复{selectedCount}
+            <RotateCcw size={14} aria-hidden="true" /> {uiText("恢复")}{selectedCount}
           </button>
           <button className="sidebar-ctxmenu-item" onClick={() => void actOnSelection('restoreTo')}>
-            <FolderInput size={14} aria-hidden /> 还原到指定目录…
+            <FolderInput size={14} aria-hidden /> {uiText("还原到指定目录…")}
           </button>
           <button
             className="sidebar-ctxmenu-item danger"
             onClick={() => actOnSelection('delete')}
           >
-            <Trash2 size={14} aria-hidden="true" /> 永久删除{selectedCount}
+            <Trash2 size={14} aria-hidden="true" /> {uiText("永久删除")}{selectedCount}
           </button>
         </div>
       )}
@@ -293,7 +295,7 @@ const TrashList = memo(function TrashList({ sortedItems, setCtxMenu }: {
               onClick={(e) => handleRowClick(item, e)}
               onContextMenu={(e) => handleCtxMenu(e, item)}
               onDoubleClick={() => { void restoreTrashItems([item.itemPath]); }}
-              title={`原始路径: ${item.originalPath ?? '未知'}\n回收站路径: ${item.itemPath}`}
+              title={uiText`原始路径: ${item.originalPath ?? uiText('未知')}\n回收站路径: ${item.itemPath}`}
             >
               <div className="col col-name">
                 <span className="row-icon">{item.isDirectory ? <FolderGlyph /> : <FileGlyph ext={item.name.match(/\.[^.]+$/)?.[0] ?? ''} />}</span>
@@ -301,8 +303,8 @@ const TrashList = memo(function TrashList({ sortedItems, setCtxMenu }: {
               </div>
               <div className="col col-size">{item.isDirectory ? '—' : formatSize(item.size)}</div>
               <div className="col col-mtime">{formatDate(item.deletedTime)}</div>
-              <div className="col col-orig-path" title={item.originalPath ?? '未知'}>
-                {item.originalPath ?? <span className="trash-unknown-path">未知</span>}
+              <div className="col col-orig-path" title={item.originalPath ?? uiText('未知')}>
+                {item.originalPath ?? <span className="trash-unknown-path">{uiText("未知")}</span>}
               </div>
             </div>
           );
@@ -317,13 +319,13 @@ function RestoreDestination({ folder, count, finish }: { folder: string; count: 
   const cancel = useCallback(() => finish(false), [finish]);
   useModal(panel, cancel);
   return <div className="ui-overlay confirm-overlay">
-    <div className="ui-surface confirm-dialog" ref={panel} role="alertdialog" aria-modal="true" aria-label="还原到指定目录">
-      <div className="confirm-title">还原 {count} 项到指定目录</div>
+    <div className="ui-surface confirm-dialog" ref={panel} role="alertdialog" aria-modal="true" aria-label={uiText("还原到指定目录")}>
+      <div className="confirm-title">{uiText("还原")} {count} {uiText("项到指定目录")}</div>
       <div className="confirm-message" style={{ overflowWrap: 'anywhere' }}>{folder}</div>
-      <p>如有同名项目，将自动添加序号，保留两份。</p>
+      <p>{uiText("如有同名项目，将自动添加序号，保留两份。")}</p>
       <div className="confirm-actions">
-        <button className="ui-control-button confirm-btn" onClick={cancel}>取消</button>
-        <button className="ui-control-button confirm-btn" onClick={() => finish(true)}>还原</button>
+        <button className="ui-control-button confirm-btn" onClick={cancel}>{uiText("取消")}</button>
+        <button className="ui-control-button confirm-btn" onClick={() => finish(true)}>{uiText("还原")}</button>
       </div>
     </div>
   </div>;
@@ -339,16 +341,16 @@ export function TrashToolbar() {
   const close = useCallback(() => setConfirm(false), []);
   return (
     <div className="trash-toolbar" data-no-context-menu>
-      <span className="trash-title"><Trash2 size={19} aria-hidden /> 回收站</span>
+      <span className="trash-title"><Trash2 size={19} aria-hidden /> {uiText("回收站")}</span>
       <div className="trash-toolbar-actions">
-        {loading && count > 0 && <span role="status" className="trash-pane-loading trash-refresh-status">处理中…</span>}
-        <button className="trash-refresh-btn" aria-label="筛选回收站" aria-pressed={filtering} title="筛选回收站 (Ctrl+F)"
+        {loading && count > 0 && <span role="status" className="trash-pane-loading trash-refresh-status">{uiText("处理中…")}</span>}
+        <button className="trash-refresh-btn" aria-label={uiText("筛选回收站")} aria-pressed={filtering} title={uiText("筛选回收站 (Ctrl+F)")}
           onClick={() => useFileStore.getState().openTrashFilter()}><Search size={16} /></button>
-        <button className="trash-refresh-btn" disabled={loading} onClick={() => void loadTrash()} title="刷新 (F5)" aria-label="刷新回收站">
+        <button className="trash-refresh-btn" disabled={loading} onClick={() => void loadTrash()} title={uiText("刷新 (F5)")} aria-label={uiText("刷新回收站")}>
           <RefreshCw size={16} aria-hidden />
         </button>
-        <button className="trash-empty-btn" onClick={() => setConfirm(true)} disabled={loading || !!error || !count || filtering} title={filtering ? '请先关闭筛选以清空整个回收站' : '清空回收站'}>
-          清空
+        <button className="trash-empty-btn" onClick={() => setConfirm(true)} disabled={loading || !!error || !count || filtering} title={filtering ? uiText('请先关闭筛选以清空整个回收站') : uiText('清空回收站')}>
+          {uiText("清空")}
         </button>
       </div>
       {confirm && createPortal(<EmptyTrashConfirmation count={count} close={close} />, document.body)}
@@ -361,16 +363,16 @@ function EmptyTrashConfirmation({ count, close }: { count: number; close: () => 
   useModal(panel, close);
   return (
     <div className="ui-overlay confirm-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div ref={panel} className="ui-surface confirm-dialog" role="alertdialog" aria-modal="true" aria-label="清空回收站">
-        <div className="confirm-title"><span className="confirm-icon"><TriangleAlert size={28} aria-hidden /></span>清空回收站</div>
-        <div className="confirm-message">要永久删除回收站中的全部 {count} 项吗？</div>
-        <div className="confirm-warning">清空后无法恢复这些项目。</div>
+      <div ref={panel} className="ui-surface confirm-dialog" role="alertdialog" aria-modal="true" aria-label={uiText("清空回收站")}>
+        <div className="confirm-title"><span className="confirm-icon"><TriangleAlert size={28} aria-hidden /></span>{uiText("清空回收站")}</div>
+        <div className="confirm-message">{uiText("要永久删除回收站中的全部")} {count} {uiText("项吗？")}</div>
+        <div className="confirm-warning">{uiText("清空后无法恢复这些项目。")}</div>
         <div className="confirm-actions">
-          <button className="ui-control-button confirm-btn" onClick={close}>取消</button>
+          <button className="ui-control-button confirm-btn" onClick={close}>{uiText("取消")}</button>
           <button className="ui-control-button confirm-btn confirm-btn-danger" onClick={() => {
             close();
             void useFileStore.getState().emptyTrash();
-          }}>清空</button>
+          }}>{uiText("清空")}</button>
         </div>
       </div>
     </div>
@@ -396,7 +398,7 @@ function SortTh({
       type="button"
       className={`${className} sort-header ${active ? 'sort-active' : ''}`}
       onClick={() => onSort(field)}
-      title={`按${label}排序`}
+      title={uiText`按${label}排序`}
     >
       {label}{active && <SortIcon size={12} className="sort-arrow" aria-hidden="true" />}
     </button>

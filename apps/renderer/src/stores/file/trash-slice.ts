@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import type { DeleteItem, TrashEmptyResult, TrashEntry } from '@tabula/bridge';
 import type { FileSlice, FileStore } from './types';
 import { useLayoutStore } from '../layout-store';
@@ -49,7 +50,7 @@ async function readTrash() {
 function snapshotState(previous: FileStore, result: Awaited<ReturnType<typeof readTrash>>) {
   // Preserve the last known items on read errors. The error view blocks actions
   // until a new snapshot is available.
-  if (!result.ok) return { trashError: '无法读取回收站 · ' + result.error.message, trashLoading: false };
+  if (!result.ok) return { trashError: uiText('无法读取回收站 · ') + result.error.message, trashLoading: false };
   const { trashItems, trashSelectedPaths } = previous;
   const next = result.data.entries;
   if (sameTrashSnapshot(trashItems, next)) return { trashLoading: false };
@@ -85,7 +86,7 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
       const item = items.get(path);
       const originalPath = item?.originalPath ?? undefined;
       try {
-        if (!item) throw new Error('回收站项目已变化，请刷新后重试');
+        if (!item) throw new Error(uiText('回收站项目已变化，请刷新后重试'));
         const res = directory ? await window.tabula.fs.trashRestore(path, originalPath, directory)
           : await window.tabula.fs.trashRestore(path, originalPath);
         report.push(res.ok
@@ -101,7 +102,7 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
       for (const item of report) {
         if (item.status === 'success' && remaining.has(item.path)) {
           item.status = 'failed';
-          item.reason = '项目仍在回收站中，无法确认恢复结果';
+          item.reason = uiText('项目仍在回收站中，无法确认恢复结果');
           delete item.restoredPath;
         }
       }
@@ -119,10 +120,10 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
     if (inRecycleBin(useLayoutStore.getState().activePaneId)) return { ok: failed === 0 };
     if (failed) {
       const restored = report.length - failed;
-      const summary = restored === 0 ? `恢复失败（${failed} 项）` : `已恢复 ${restored} 项，${failed} 项失败`;
+      const summary = restored === 0 ? uiText`恢复失败（${failed} 项）` : uiText`已恢复 ${restored} 项，${failed} 项失败`;
       get().showToast(`${summary}: ${failures[0].reason}`, restored === 0 ? 'error' : 'warn', 5000);
     } else {
-      get().showToast(`已恢复 ${report.length} 项`, 'success', 2000);
+      get().showToast(uiText`已恢复 ${report.length} 项`, 'success', 2000);
     }
     return { ok: failed === 0 };
   },
@@ -138,10 +139,10 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
         const removed = new Set(res.items.filter(item => item.status === 'success').map(item => item.path));
         set({ trashItems: get().trashItems.filter(item => !removed.has(item.itemPath)), trashSelectedPaths: new Set() });
       }
-      get().showToast(`永久删除失败: ${res.error.message}`, 'error', 4000);
+      get().showToast(uiText`永久删除失败: ${res.error.message}`, 'error', 4000);
       return { ok: false, error: res.error.message };
     }
-    get().showToast(`已永久删除 ${itemPaths.length} 项`, 'success', 2500);
+    get().showToast(uiText`已永久删除 ${itemPaths.length} 项`, 'success', 2500);
     const remaining = get().trashItems.filter((x) => !itemPaths.includes(x.itemPath));
     set({ trashItems: remaining, trashSelectedPaths: new Set() });
     return { ok: true };
@@ -159,19 +160,19 @@ export const createTrashSlice: FileSlice<Actions> = (set, get) => ({
     // Windows supplies its verified snapshot. Other providers and interrupted
     // IPC calls must be followed by a new enumeration, even on failure.
     const snapshot = res.snapshot ? { ok: true as const, data: res.snapshot } : await readTrash();
-    let error = res.ok ? '' : res.error.message || '系统未完成清空';
+    let error = res.ok ? '' : res.error.message || uiText('系统未完成清空');
     if (!snapshot.ok) {
-      error = [error, '无法核对清空结果 · ' + snapshot.error.message].filter(Boolean).join('；');
+      error = [error, uiText('无法核对清空结果 · ') + snapshot.error.message].filter(Boolean).join('；');
     } else if (!error && (snapshot.data.entries.length || snapshot.data.total)) {
-      error = '回收站仍有项目，请刷新后重试';
+      error = uiText('回收站仍有项目，请刷新后重试');
     }
-    const notice = error ? '清空未完成 · ' + error : null;
+    const notice = error ? uiText('清空未完成 · ') + error : null;
     set({ ...snapshotState(get(), snapshot), trashNotice: notice, trashError: snapshot.ok ? null : notice });
     if (notice) {
       if (!inRecycleBin(useLayoutStore.getState().activePaneId)) get().showToast(notice, 'error', 5000);
       return { ok: false, error };
     }
-    get().showToast('回收站已清空', 'success', 2500);
+    get().showToast(uiText('回收站已清空'), 'success', 2500);
     return { ok: true };
   },
 

@@ -1,4 +1,5 @@
 /** macOS 废纸篓：Finder 枚举，原子无覆盖恢复，Finder 清空。 */
+import { uiText } from '@tabula/core/locale';
 import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -66,7 +67,7 @@ export class MacosTrashProvider implements TrashProvider {
       const stdout = await this.run(['-l', 'JavaScript', '-e', LIST_SCRIPT], 15_000);
       const items: unknown = JSON.parse(stdout);
       if (!Array.isArray(items) || !items.every(isFinderTrashItem)) {
-        throw new Error('Finder 返回了无效的废纸篓列表');
+        throw new Error(uiText('Finder 返回了无效的废纸篓列表'));
       }
       const entries: TrashEntry[] = items.map((item: FinderTrashItem) => {
         const itemPath = fileURLToPath(item.url);
@@ -89,13 +90,13 @@ export class MacosTrashProvider implements TrashProvider {
   async restore(itemPath: string, originalPath?: string): Promise<Result<void>> {
     try {
       if (!isAbsolute(itemPath) || (originalPath !== undefined && !isAbsolute(originalPath))) {
-        throw new Error('恢复文件需要绝对路径');
+        throw new Error(uiText('恢复文件需要绝对路径'));
       }
       const source = resolve(itemPath);
       const destination = originalPath ? resolve(originalPath) : join(this.home(), 'Desktop', basename(source));
       const stdout = await this.run(['-l', 'JavaScript', '-e', RESTORE_SCRIPT, '--', source, destination], 30_000);
       const result: unknown = JSON.parse(stdout);
-      if (!result || typeof result !== 'object' || !('ok' in result)) throw new Error('无效的恢复结果');
+      if (!result || typeof result !== 'object' || !('ok' in result)) throw new Error(uiText('无效的恢复结果'));
       const status = result as { ok: unknown; errno?: unknown; message?: unknown };
       if (status.ok === true) return { ok: true, data: undefined };
       const code = status.errno === 17 ? 'EEXIST' : status.errno === 2 ? 'ENOENT'
@@ -104,10 +105,10 @@ export class MacosTrashProvider implements TrashProvider {
         ok: false,
         error: {
           code,
-          message: code === 'EEXIST' ? `目标已存在，文件仍保留在废纸篓: ${destination}`
-            : status.errno === 18 ? '无法跨磁盘恢复，文件仍保留在废纸篓，请在 Finder 中恢复'
-              : status.errno === 45 ? '此文件系统不支持安全恢复，文件仍保留在废纸篓，请在 Finder 中恢复'
-                : typeof status.message === 'string' ? status.message : '无法恢复废纸篓项目',
+          message: code === 'EEXIST' ? uiText`目标已存在，文件仍保留在废纸篓: ${destination}`
+            : status.errno === 18 ? uiText('无法跨磁盘恢复，文件仍保留在废纸篓，请在 Finder 中恢复')
+              : status.errno === 45 ? uiText('此文件系统不支持安全恢复，文件仍保留在废纸篓，请在 Finder 中恢复')
+                : typeof status.message === 'string' ? status.message : uiText('无法恢复废纸篓项目'),
         },
       };
     } catch (err) {

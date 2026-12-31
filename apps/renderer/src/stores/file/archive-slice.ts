@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import type { FileSlice } from './types';
 import type { CompressRequest, ExtractRequest } from '@tabula/bridge';
 
@@ -39,27 +40,27 @@ export const createArchiveSlice: FileSlice<Actions> = (set, get) => ({
   // ============ Archive (压缩 / 解压) ============
   startCompress: async (sources: string[], sourcePaneId?: string, format = 'zip') => {
     if (!sources || sources.length === 0) {
-      get().showToast('未选中任何项', 'warn');
-      return { ok: false, error: '未选中任何项' };
+      get().showToast(uiText('未选中任何项'), 'warn');
+      return { ok: false, error: uiText('未选中任何项') };
     }
     // 源目录和所选格式仅提供默认值，最终位置由保存对话框决定。
     const defaultName =
       sources.length === 1
         ? (sources[0].split(/[\\/]/).filter(Boolean).pop() ?? 'archive') + '.' + format
-        : `${sources.length} 项.${format}`;
+        : uiText`${sources.length} 项.${format}`;
     // 取第一个源文件的目录作为输出目录
     const firstDir = sources[0].split(/[\\/]/).slice(0, -1).join('/');
-    const destination = await window.tabula.fs.saveDialog({ title: '保存归档', defaultPath: firstDir + '/' + defaultName, filters: [{ name: format.toUpperCase() + ' 归档', extensions: [format] }] });
-    if (!destination) return { ok: false, error: '已取消' };
+    const destination = await window.tabula.fs.saveDialog({ title: uiText('保存归档'), defaultPath: firstDir + '/' + defaultName, filters: [{ name: format.toUpperCase() + uiText(' 归档'), extensions: [format] }] });
+    if (!destination) return { ok: false, error: uiText('已取消') };
 
     const req: CompressRequest = { sources, destination, sourcePaneId };
     const result = await window.tabula.archive.compress(req);
     if (!result.ok) {
-      get().showToast(`压缩失败: ${result.error.message}`, 'error', 4000);
+      get().showToast(uiText`压缩失败: ${result.error.message}`, 'error', 4000);
       return { ok: false, error: result.error.message };
     }
     const jobId = result.data.jobId;
-    const toastId = get().showToast(`正在压缩 ${defaultName}…`, 'info', 0);
+    const toastId = get().showToast(uiText`正在压缩 ${defaultName}…`, 'info', 0);
     registerJob(set, jobId, toastId, sourcePaneId);
     // A short job can finish before its IPC response reaches the renderer.
     const latest = get().archiveJobs.get(jobId);
@@ -74,13 +75,13 @@ export const createArchiveSlice: FileSlice<Actions> = (set, get) => ({
 
   startExtract: async (archive, destination, sourcePaneId?: string) => {
     if (!archive) {
-      return { ok: false, error: 'archive 不能为空' };
+      return { ok: false, error: uiText('archive 不能为空') };
     }
     // 默认解压目标: 同目录 / 文件名(去后缀)
     let dest: string | null = destination ?? null;
     if (!dest) {
       dest = await window.tabula.fs.pickDirectory();
-      if (!dest) return { ok: false, error: '已取消' };
+      if (!dest) return { ok: false, error: uiText('已取消') };
     }
     // 计算默认输出 zip 文件名(用作 toast)
     const archiveName = archive.split(/[\\/]/).filter(Boolean).pop() ?? archive;
@@ -90,14 +91,14 @@ export const createArchiveSlice: FileSlice<Actions> = (set, get) => ({
     if (!result.ok) {
       // DESTINATION_EXISTS 用更友好的提示
       if (result.error.code === 'DESTINATION_EXISTS') {
-        get().showToast(`目标已存在,解压取消:${result.error.message}`, 'warn', 4000);
+        get().showToast(uiText`目标已存在,解压取消:${result.error.message}`, 'warn', 4000);
       } else {
-        get().showToast(`解压失败: ${result.error.message}`, 'error', 4000);
+        get().showToast(uiText`解压失败: ${result.error.message}`, 'error', 4000);
       }
       return { ok: false, error: result.error.message };
     }
     const jobId = result.data.jobId;
-    const toastId = get().showToast(`正在解压 ${archiveName}…`, 'info', 0);
+    const toastId = get().showToast(uiText`正在解压 ${archiveName}…`, 'info', 0);
     registerJob(set, jobId, toastId, sourcePaneId);
     const latest = get().archiveJobs.get(jobId);
     if (latest && ['done', 'error', 'cancelled'].includes(latest.phase)) get().updateArchiveJob(latest);
@@ -134,7 +135,7 @@ export const createArchiveSlice: FileSlice<Actions> = (set, get) => ({
         if (path) void get().loadDir(paneId, path);
       }
       get().showToast(
-        currentEntry ? `${currentEntry.split(/[\\/]/).pop()} 完成` : '归档完成',
+        currentEntry ? uiText`${currentEntry.split(/[\\/]/).pop()} 完成` : uiText('归档完成'),
         'success',
         2500,
       );
@@ -142,11 +143,11 @@ export const createArchiveSlice: FileSlice<Actions> = (set, get) => ({
       scheduleJobCleanup(set, jobId);
     } else if (phase === 'error' || phase === 'cancelled') {
       get().dismissToast(toastId);
-      const message = phase === 'error' ? `归档失败: ${error?.message ?? '未知错误'}` : '已取消';
+      const message = phase === 'error' ? uiText`归档失败: ${error?.message ?? uiText('未知错误')}` : uiText('已取消');
       const paths = progress.writtenPaths;
       if (paths?.length) {
         get().showToast(
-          `${message}。已写入 ${paths.length} 项，内容可能不完整，请检查`,
+          uiText`${message}。已写入 ${paths.length} 项，内容可能不完整，请检查`,
           phase === 'error' ? 'error' : 'warn', 0, paths,
         );
       } else {
@@ -156,11 +157,11 @@ export const createArchiveSlice: FileSlice<Actions> = (set, get) => ({
     } else {
       // 进行中:更新文案
       const phaseLabel =
-        phase === 'reading' ? '读取'
-          : phase === 'compressing' ? '压缩'
-            : phase === 'writing' ? '写入'
-              : phase === 'extracting' ? '解压'
-                : phase === 'pending' ? '准备' : '处理';
+        phase === 'reading' ? uiText('读取')
+          : phase === 'compressing' ? uiText('压缩')
+            : phase === 'writing' ? uiText('写入')
+              : phase === 'extracting' ? uiText('解压')
+                : phase === 'pending' ? uiText('准备') : uiText('处理');
       const entryLabel = currentEntry
         ? ` ${currentEntry.split(/[\\/]/).pop() ?? currentEntry}`
         : '';

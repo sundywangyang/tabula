@@ -8,6 +8,7 @@
  * openWith:
  *   xdg-open <file>(用户传入的 program 在 Linux 下没标准语义,走默认关联)
  */
+import { uiText } from '@tabula/core/locale';
 import { spawn } from 'node:child_process';
 import type { Result } from '@tabula/bridge';
 import type { ShellProvider } from './types';
@@ -20,7 +21,7 @@ function mapErr(err: unknown): Result<void> {
 export class LinuxShellProvider implements ShellProvider {
   async openTerminal(path: string): Promise<Result<void>> {
     if (!path || typeof path !== 'string') {
-      return { ok: false, error: { code: 'UNKNOWN', message: '路径为空' } };
+      return { ok: false, error: { code: 'UNKNOWN', message: uiText('路径为空') } };
     }
     const candidates: ReadonlyArray<readonly [string, readonly string[]]> = [
       ['x-terminal-emulator', [`--working-directory=${path}`]],

@@ -12,6 +12,7 @@
  * 非图片格式 / 文件过大(> 50MB) / 解码失败 → 返回 Result.error。
  * 渲染端需要负责缓存命中后的展示(本服务不感知)。
  */
+import { uiText } from '@tabula/core/locale';
 import { execFile } from 'node:child_process';
 import { promises as fsp } from 'node:fs';
 import { nativeImage } from 'electron';
@@ -85,7 +86,7 @@ async function readMacImageSize(filePath: string): Promise<{ width: number; heig
   const width = Number(output.match(/^\s*pixelWidth:\s*(\d+)\s*$/m)?.[1]);
   const height = Number(output.match(/^\s*pixelHeight:\s*(\d+)\s*$/m)?.[1]);
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
-    throw new Error('无法读取图片原始尺寸');
+    throw new Error(uiText('无法读取图片原始尺寸'));
   }
   return { width, height };
 }
@@ -140,15 +141,15 @@ async function renderThumbnail(
 ): Promise<Result<ThumbnailResult>> {
   const { originalSize, img } = await loadImage(filePath, info);
   if (img.isEmpty()) {
-    return err('UNKNOWN', '图片解码失败(可能格式不支持或文件损坏)', filePath);
+    return err('UNKNOWN', uiText('图片解码失败(可能格式不支持或文件损坏)'), filePath);
   }
   const imageSize = img.getSize();
   const { width: w0, height: h0 } = originalSize ?? imageSize;
   if (w0 <= 0 || h0 <= 0) {
-    return err('UNKNOWN', '图片尺寸异常', filePath);
+    return err('UNKNOWN', uiText('图片尺寸异常'), filePath);
   }
   if (imageSize.width <= 0 || imageSize.height <= 0) {
-    return err('UNKNOWN', '缩略图尺寸异常', filePath);
+    return err('UNKNOWN', uiText('缩略图尺寸异常'), filePath);
   }
   // 系统缩图可能经过方向校正;按实际缩图比例缩小,不放大小图。
   const maxSide = Math.min(THUMB_MAX_SIDE, Math.max(w0, h0));
@@ -159,14 +160,14 @@ async function renderThumbnail(
   // 此时仅编码小尺寸缩图,不会同步解码原图。
   const jpegBuf = resized.toJPEG(JPEG_QUALITY);
   if (jpegBuf.length === 0) {
-    return err('UNKNOWN', '缩略图编码失败(jpeg buffer 为空)', filePath);
+    return err('UNKNOWN', uiText('缩略图编码失败(jpeg buffer 为空)'), filePath);
   }
   // The shell reopens the path. If it changed after hashing, do not publish
   // the resulting pixels under the previous content fingerprint.
   if (info?.fingerprint) {
     const current = await fsp.stat(filePath);
     if (current.size !== size || current.mtimeMs !== mtime) {
-      return err('UNKNOWN', '生成缩略图时文件已更改', filePath);
+      return err('UNKNOWN', uiText('生成缩略图时文件已更改'), filePath);
     }
   }
   const dataUrl = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
@@ -188,7 +189,7 @@ async function renderThumbnail(
 export async function getThumbnail(filePath: string): Promise<Result<ThumbnailResult>> {
   // 1. 快速判断:不是图片扩展名直接拒(避免无谓的 stat)
   if (!isImagePath(filePath)) {
-    return err('UNKNOWN', `不支持的图片格式: ${filePath}`, filePath);
+    return err('UNKNOWN', uiText`不支持的图片格式: ${filePath}`, filePath);
   }
 
   // 2. stat 拿 mtime + size(同时验证文件存在)
@@ -197,12 +198,12 @@ export async function getThumbnail(filePath: string): Promise<Result<ThumbnailRe
   try {
     const st = await fsp.stat(filePath);
     if (!st.isFile()) {
-      return err('ENOTDIR', '不是文件', filePath);
+      return err('ENOTDIR', uiText('不是文件'), filePath);
     }
     if (st.size > MAX_INPUT_BYTES) {
       return err(
         'UNKNOWN',
-        `文件过大 (${(st.size / 1024 / 1024).toFixed(1)}MB > ${MAX_INPUT_BYTES / 1024 / 1024}MB)`,
+        uiText`文件过大 (${(st.size / 1024 / 1024).toFixed(1)}MB > ${MAX_INPUT_BYTES / 1024 / 1024}MB)`,
         filePath,
       );
     }
@@ -210,8 +211,8 @@ export async function getThumbnail(filePath: string): Promise<Result<ThumbnailRe
     size = st.size;
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return err('ENOENT', '文件不存在', filePath);
-    if (code === 'EACCES') return err('EACCES', '无访问权限', filePath);
+    if (code === 'ENOENT') return err('ENOENT', uiText('文件不存在'), filePath);
+    if (code === 'EACCES') return err('EACCES', uiText('无访问权限'), filePath);
     return err('UNKNOWN', (e as Error).message ?? String(e), filePath);
   }
 

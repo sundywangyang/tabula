@@ -15,6 +15,7 @@
  * 实现说明: 用 Pointer Events 自己实现拖动,不用 HTML5 drag API。
  * HTML5 drag 在 Electron 33 + StrictMode + 嵌套容器下不稳定,改用 Pointer Events 可靠。
  */
+import { uiText } from '@tabula/core/locale';
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -370,7 +371,7 @@ export function TabBar({
             <div
               key={tab.id}
               className={className}
-              title={tab.path === HOME ? '首页' : tab.path ?? tab.title}
+              title={tab.path === HOME ? uiText('首页') : tab.path ?? tab.title}
               data-tab-index={index}
               data-pane-id={paneId}
               style={chipStyle}
@@ -391,7 +392,7 @@ export function TabBar({
                   : tab.path === HOME ? <House size={14} />
                   : tab.path === 'trash:///' ? <Trash2 size={14} /> : <FolderGlyph size={16} />}
               </span>
-              <span className="tab-title">{tab.title || '空'}</span>
+              <span className="tab-title">{tab.title || uiText('空')}</span>
               {tab.closable && (
                 <button
                   type="button"
@@ -402,8 +403,8 @@ export function TabBar({
                   // 否则 chip 会 setPointerCapture(pointerId), 把后续 pointer 事件
                   // 全 capture 到 chip, close button 的 mousedown/mouseup/click 链断裂
                   onPointerDown={(e) => e.stopPropagation()}
-                  title="关闭 (Ctrl+W)"
-                  aria-label="关闭标签"
+                  title={uiText("关闭 (Ctrl+W)")}
+                  aria-label={uiText("关闭标签")}
                   disabled={isTabDragging}
                 >
                   <X size={11} />
@@ -419,8 +420,8 @@ export function TabBar({
         type="button"
         className="tab-add"
         onClick={() => useUiDialogsStore.getState().setNewTabPaneId(paneId)}
-        title="新建标签 (Ctrl+T)"
-        aria-label="新建标签"
+        title={uiText("新建标签 (Ctrl+T)")}
+        aria-label={uiText("新建标签")}
       >
         <Plus size={14} />
       </button>
@@ -431,8 +432,8 @@ export function TabBar({
           type="button"
           className="tab-close pane-close-btn"
           onClick={() => mergePane(paneId)}
-          title="关闭当前窗格 (Ctrl+Alt+Shift+\)"
-          aria-label="关闭当前窗格"
+          title={uiText("关闭当前窗格 (Ctrl+Alt+Shift+\)")}
+          aria-label={uiText("关闭当前窗格")}
         >
           <X size={14} />
         </button>
@@ -454,7 +455,7 @@ export function TabBar({
               }}
             >
               <span className="tab-ctx-icon"><Pin size={13} /></span>
-              <span>取消固定</span>
+              <span>{uiText("取消固定")}</span>
             </button>
           ) : (
             <button
@@ -465,7 +466,7 @@ export function TabBar({
               }}
             >
               <span className="tab-ctx-icon"><Pin size={13} /></span>
-              <span>固定标签</span>
+              <span>{uiText("固定标签")}</span>
             </button>
           )}
           <div className="tab-ctx-divider" />
@@ -474,7 +475,7 @@ export function TabBar({
             closeCtxMenu();
           }}>
             <span className="tab-ctx-icon"><Undo2 size={14} /></span>
-            <span>恢复关闭的标签</span>
+            <span>{uiText("恢复关闭的标签")}</span>
           </button>
           <button
             className="tab-ctx-item"
@@ -484,7 +485,7 @@ export function TabBar({
             }}
           >
             <span className="tab-ctx-icon"><Copy size={13} /></span>
-            <span>克隆标签</span>
+            <span>{uiText("克隆标签")}</span>
           </button>
           <div className="tab-ctx-divider" />
           <button
@@ -498,7 +499,7 @@ export function TabBar({
             }}
           >
             <span className="tab-ctx-icon"><X size={14} /></span>
-            <span>关闭标签</span>
+            <span>{uiText("关闭标签")}</span>
           </button>
         </div>
       )}

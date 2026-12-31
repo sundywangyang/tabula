@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import type { DragEvent } from 'react';
 import { useFileStore, type DragState } from '../../stores/file-store';
 import { getCachedPlatform } from '../../platform-cache';
@@ -15,8 +16,8 @@ function isDirectoryTarget(path?: string): path is string {
 }
 
 export function copyBlockReason(paths: string[], target: string) {
-  if (paths.some(source => sameFilePath(source, target))) return '无法拖放到选中的文件夹自身';
-  if (paths.every(source => sameFilePath(parentPath(source), target))) return '同目录拖动无操作';
+  if (paths.some(source => sameFilePath(source, target))) return uiText('无法拖放到选中的文件夹自身');
+  if (paths.every(source => sameFilePath(parentPath(source), target))) return uiText('同目录拖动无操作');
 }
 
 export function dragOverDirectory(

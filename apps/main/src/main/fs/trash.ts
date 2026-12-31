@@ -5,6 +5,7 @@
  * 平台特定实现见 providers/trash/{macos,windows,linux}.ts
  * 工厂 getTrashProvider() 按 process.platform 选实现.
  */
+import { uiText } from '@tabula/core/locale';
 import { basename, isAbsolute, join, parse } from 'node:path';
 import { pathExists } from './path-safety';
 import type { Result, TrashEmptyResult, TrashListResult, TrashRestoreResult } from '@tabula/bridge';
@@ -23,7 +24,7 @@ export async function trashRestore(
 ): Promise<TrashRestoreResult> {
   const provider = getTrashProvider();
   if (directory === undefined) return provider.restore(itemPath, originalPath);
-  if (!directory || !isAbsolute(directory)) return { ok: false, error: { code: 'UNKNOWN', message: '请选择绝对目录' } };
+  if (!directory || !isAbsolute(directory)) return { ok: false, error: { code: 'UNKNOWN', message: uiText('请选择绝对目录') } };
   if (provider.restoreTo) return provider.restoreTo(itemPath, originalPath, directory);
   const name = basename(originalPath || itemPath);
   const parts = parse(name);

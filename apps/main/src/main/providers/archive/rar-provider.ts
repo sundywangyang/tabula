@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promisify } from 'node:util';
 import { execFile, spawn } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
@@ -29,9 +30,9 @@ const errorFor = (error: unknown): ArchiveError => {
   const raw = (error as { stderr?: Buffer }).stderr;
   const message = raw?.length ? decode(raw).trim() : e.message ?? String(error);
   if (/encrypt|passphrase|password|加密|密码/i.test(message)) return {
-    code: 'ARCHIVE_ENCRYPTED', message: 'RAR 需要密码，系统解压组件不支持解密。请使用支持密码的解压工具。' };
-  if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return unsupported('RAR 目录太大，无法完整列出');
-  if (!e.code || typeof e.code === 'number') return { code: 'ARCHIVE_INVALID', message: 'RAR 损坏或格式不受支持 · ' + message };
+    code: 'ARCHIVE_ENCRYPTED', message: uiText('RAR 需要密码，系统解压组件不支持解密。请使用支持密码的解压工具。') };
+  if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return unsupported(uiText('RAR 目录太大，无法完整列出'));
+  if (!e.code || typeof e.code === 'number') return { code: 'ARCHIVE_INVALID', message: uiText('RAR 损坏或格式不受支持 · ') + message };
   return { code: e.code === 'ENOENT' ? 'ARCHIVE_NOT_FOUND' : e.code === 'EEXIST' ? 'DESTINATION_EXISTS' : 'ARCHIVE_INVALID', message: e.message ?? String(error) };
 };
 
@@ -60,19 +61,19 @@ export class RarArchiveProvider implements ArchiveProvider {
   onJobUpdate(listener: (progress: ArchiveProgress) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   async getJob(id: string): Promise<Result<ArchiveProgress, ArchiveError>> {
     const job = this.jobs.get(id);
-    if (!job) return { ok: false, error: { code: 'JOB_NOT_FOUND', message: '找不到任务' } };
+    if (!job) return { ok: false, error: { code: 'JOB_NOT_FOUND', message: uiText('找不到任务') } };
     const { terminator, cancelled, ...progress } = job; return { ok: true, data: progress };
   }
   async cancelJob(id: string): Promise<Result<void, ArchiveError>> {
     const job = this.jobs.get(id);
-    if (!job) return { ok: false, error: { code: 'JOB_NOT_FOUND', message: '找不到任务' } };
+    if (!job) return { ok: false, error: { code: 'JOB_NOT_FOUND', message: uiText('找不到任务') } };
     if (!['done', 'error', 'cancelled'].includes(job.phase)) { job.cancelled = true; job.terminator?.(); if (job.phase === 'pending') this.emit(job, { phase: 'cancelled' }); }
     return { ok: true, data: undefined };
   }
   async list(path: string): Promise<Result<ArchiveInfo, ArchiveError>> {
     if (!this.executable || !await fs.access(this.executable).then(()=>true,()=>false))
-      return { ok:false, error:unsupported('未找到 Windows 解压组件 tar.exe，请使用其他应用打开 RAR') };
-    if (!isAbsolute(path)) return { ok:false, error:{code:'ARCHIVE_INVALID', message:'请选择有效的归档路径'} };
+      return { ok:false, error:unsupported(uiText('未找到 Windows 解压组件 tar.exe，请使用其他应用打开 RAR')) };
+    if (!isAbsolute(path)) return { ok:false, error:{code:'ARCHIVE_INVALID', message:uiText('请选择有效的归档路径')} };
     try {
       const stat = await fs.stat(path);
       const { stdout } = await execute(this.executable, ['-tvf',path,'--numeric-owner'], {
@@ -83,9 +84,9 @@ export class RarArchiveProvider implements ArchiveProvider {
         if (!line) continue;
         // Numeric uid/gid, size, then the locale-specific month, day and year/time.
         const row = /^([d-])\S+\s+\d+\s+\d+\s+\d+\s+(\d+)\s+\S+\s+\S+\s+\S+ (.+)$/.exec(line);
-        if (!row) throw new Error('无法识别目录或包含不支持的链接');
+        if (!row) throw new Error(uiText('无法识别目录或包含不支持的链接'));
         const name = row[3].replace(/\/$/, '');
-        if (!validMember(name)) throw new Error('归档条目路径无效 · ' + name);
+        if (!validMember(name)) throw new Error(uiText('归档条目路径无效 · ') + name);
         entries.push({ path:name, isDirectory:row[1] === 'd', size:Number(row[2]), compressedSize:0 });
       }
       return { ok:true, data:{format:'rar', entries, totalEntries:entries.length,
@@ -100,17 +101,17 @@ export class RarArchiveProvider implements ArchiveProvider {
     }
   }
   async compress(_request: CompressRequest): Promise<Result<{ jobId: string }, ArchiveError>> {
-    return { ok: false, error: unsupported('暂不支持创建 RAR 文件') };
+    return { ok: false, error: unsupported(uiText('暂不支持创建 RAR 文件')) };
   }
   async extract(request: ExtractRequest): Promise<Result<{ jobId: string }, ArchiveError>> {
-    if (!this.executable) return { ok: false, error: unsupported('当前系统不支持内置 RAR 解压，请使用其他应用打开') };
-    if (!request.archive || !request.destination || !isAbsolute(request.archive) || !isAbsolute(request.destination)) return { ok: false, error: { code: 'IO_ERROR', message: '请选择有效的归档和解压目录' } };
+    if (!this.executable) return { ok: false, error: unsupported(uiText('当前系统不支持内置 RAR 解压，请使用其他应用打开')) };
+    if (!request.archive || !request.destination || !isAbsolute(request.archive) || !isAbsolute(request.destination)) return { ok: false, error: { code: 'IO_ERROR', message: uiText('请选择有效的归档和解压目录') } };
     try { await fs.access(this.executable); }
-    catch { return { ok: false, error: unsupported('未找到 Windows 解压组件，请使用其他应用打开 RAR') }; }
+    catch { return { ok: false, error: unsupported(uiText('未找到 Windows 解压组件，请使用其他应用打开 RAR')) }; }
     try { await fs.access(request.archive); }
     catch (error) { return { ok: false, error: errorFor(error) }; }
     if (request.selectedEntries && (!request.selectedEntries.length || request.selectedEntries.some(name => !validMember(name)))) {
-      return { ok: false, error: { code: 'ARCHIVE_INVALID', message: '归档条目路径无效' } };
+      return { ok: false, error: { code: 'ARCHIVE_INVALID', message: uiText('归档条目路径无效') } };
     }
     const job: Job = { jobId: randomUUID(), phase: 'pending', total: -1, processed: 0, cancelled: false };
     this.jobs.set(job.jobId, job);
@@ -129,7 +130,7 @@ export class RarArchiveProvider implements ArchiveProvider {
         if (path === first || path === dirname(path)) break;
       }
     };
-    const checkCancelled = () => { if (job.cancelled) throw new Error('已取消'); };
+    const checkCancelled = () => { if (job.cancelled) throw new Error(uiText('已取消')); };
     try {
       if (job.cancelled) return;
       temp = await fs.mkdtemp(join(tmpdir(), 'tabula-rar-'));
@@ -144,7 +145,7 @@ export class RarArchiveProvider implements ArchiveProvider {
         let stderr = '';
         child.stderr?.on('data', chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
         child.once('error', reject);
-        child.once('close', code => resolveDone(code === 0 ? undefined : new Error(stderr.trim() || `RAR 解压程序退出 (${code})`)));
+        child.once('close', code => resolveDone(code === 0 ? undefined : new Error(stderr.trim() || uiText`RAR 解压程序退出 (${code})`)));
         if (job.cancelled) child.kill();
       });
       job.terminator = undefined;
@@ -171,25 +172,25 @@ export class RarArchiveProvider implements ArchiveProvider {
       const visit = async (directory: string): Promise<void> => {
         for (const item of await fs.readdir(directory, { withFileTypes: true })) {
           const source = join(directory, item.name); const stat = await fs.lstat(source);
-          if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) throw new Error(`归档包含不支持的链接或特殊文件: ${item.name}`);
+          if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) throw new Error(uiText`归档包含不支持的链接或特殊文件: ${item.name}`);
           const target = resolve(root, relative(staging, source));
-          if (!target.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error('归档路径超出目标目录');
+          if (!target.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error(uiText('归档路径超出目标目录'));
           const name = relative(root, target).split(sep).join('/');
           if (request.selectedEntries && !request.selectedEntries.some(entry =>
             name === entry || name.startsWith(entry + '/') || (stat.isDirectory() && entry.startsWith(name + '/'))))
-            throw new Error('解压工具返回了未勾选的路径 · ' + name);
+            throw new Error(uiText('解压工具返回了未勾选的路径 · ') + name);
           files.push({ source, target, directory: stat.isDirectory() });
           if (stat.isDirectory()) await visit(source);
         }
       };
       await visit(staging);
       if (request.selectedEntries?.some(entry => !files.some(file => file.target === resolve(root, entry))))
-        throw new Error('所选成员不存在，请重新读取目录');
+        throw new Error(uiText('所选成员不存在，请重新读取目录'));
       const checkPath = async (path: string) => {
         let current = path;
         while (true) {
           const stat = await fs.lstat(current).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
-          if (stat?.isSymbolicLink()) throw new Error(`解压路径不能经过链接: ${current}`);
+          if (stat?.isSymbolicLink()) throw new Error(uiText`解压路径不能经过链接: ${current}`);
           const parent = dirname(current); if (parent === current) break; current = parent;
         }
       };
@@ -197,7 +198,7 @@ export class RarArchiveProvider implements ArchiveProvider {
       for (const file of files) {
         await checkPath(file.target);
         const stat = await fs.lstat(file.target).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
-        if (stat && (file.directory ? !stat.isDirectory() : !request.overwrite || !stat.isFile())) throw Object.assign(new Error(`目标已存在: ${file.target}`), { code: 'EEXIST' });
+        if (stat && (file.directory ? !stat.isDirectory() : !request.overwrite || !stat.isFile())) throw Object.assign(new Error(uiText`目标已存在: ${file.target}`), { code: 'EEXIST' });
       }
       this.emit(job, { phase: 'extracting', processed: 0, total: files.length });
       checkCancelled();
@@ -235,7 +236,7 @@ export class RarArchiveProvider implements ArchiveProvider {
         } catch { pending.push(backup ?? target); }
       }
       for (const dir of [...directories].sort((a,b)=>b.length-a.length)) await fs.rmdir(dir).catch(()=>{});
-      if (pending.length) this.emit(job,{phase:'error',error:{code:'IO_ERROR',message:'回滚未完成，请检查 ' + pending.join('、')}});
+      if (pending.length) this.emit(job,{phase:'error',error:{code:'IO_ERROR',message:uiText('回滚未完成，请检查 ') + pending.join('、')}});
       else if (!job.cancelled) this.emit(job, { phase: 'error', error: errorFor(error) });
     } finally {
       if (temp) await fs.rm(temp, { recursive: true, force: true }).catch(() => {});

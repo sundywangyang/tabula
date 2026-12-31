@@ -8,6 +8,7 @@
  * - 单实例锁
  * - P7: 启动屏 + 自动更新 + 错误日志的 wiring
  */
+import { setLanguage, uiText } from '@tabula/core/locale';
 import { app, BrowserWindow, shell } from 'electron';
 import { join } from 'node:path';
 import { externalPath, openInbox } from './window/explorer';
@@ -97,17 +98,18 @@ async function bootstrap() {
 
   // 在创建任何窗口前读取主题,避免浅色启动时先显示深色启动屏。
   const config = await loadConfig();
+  setLanguage(config.language);
 
   // Give a fast main window the first paint without starting a second renderer.
   const splash = scheduleSplash();
 
   // 初始化扩展宿主(后台进程)
-  splash.progress(35, '正在加载扩展…');
+  splash.progress(35, uiText('正在加载扩展…'));
   await initExtensionHost();
   markExtHostReady();
 
   // 创建窗口管理器
-  splash.progress(60, '正在准备窗口…');
+  splash.progress(60, uiText('正在准备窗口…'));
   windowManager = new WindowManager({ isDev });
   const restoredSessions = config.windowSessionsV1 ?? [];
   const mainWindow = windowManager.createMainWindow({
@@ -123,7 +125,7 @@ async function bootstrap() {
   if (isDev) console.debug('[main] mainWindow created, webContents id:', mainWindow.webContents.id);
 
   // 注册所有 IPC
-  splash.progress(80, '正在打开工作区…');
+  splash.progress(80, uiText('正在打开工作区…'));
   registerIpcHandlers({ windowManager, isExternalLaunch: !!launchPath });
   for (const session of restoredSessions.slice(1)) windowManager.createMainWindow({ sessionId: session.id });
   app.on('before-quit', () => windowManager?.prepareForQuit());
@@ -139,7 +141,7 @@ async function bootstrap() {
   updateApplicationMenu();
 
   mainWindow.once('closed', splash.finish);
-  mainWindow.webContents.once('did-finish-load', () => splash.progress(90, '正在加载标签页…'));
+  mainWindow.webContents.once('did-finish-load', () => splash.progress(90, uiText('正在加载标签页…')));
 
   // 捕获 renderer console 输出到 main stderr(打包后没有 DevTools,只能这样看)
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {

@@ -6,6 +6,7 @@
  * P3: 加 clipboard 状态(copy / cut 模式 + 计数)+ 进度提示
  * P4: 加搜索过滤提示 + 全局搜索快捷键提示(Ctrl+P)
  */
+import { uiText } from '@tabula/core/locale';
 import './StatusBar.css';
 import { useKeyboardPane } from '../features/file-list/use-keyboard-pane';
 import { useResultStats } from '../features/library/library';
@@ -26,7 +27,7 @@ function FileCopyHint() {
     <div className="file-copy-hint" role="status">
       {reason ?? <>
         {link ? <Link2 size={16} aria-hidden/> : <Copy size={16} aria-hidden />}
-        {link ? '为 '+drag.paths.length+' 项创建快捷方式到' : '复制 '+drag.paths.length+' 项到'}
+        {link ? uiText('为 ')+drag.paths.length+uiText(' 项创建快捷方式到') : uiText('复制 ')+drag.paths.length+uiText(' 项到')}
         <strong>{basename(drag.targetPath) || drag.targetPath}</strong>
       </>}
     </div>
@@ -34,10 +35,10 @@ function FileCopyHint() {
 }
 
 const SORT_LABELS: Record<SortField, string> = {
-  name: '名称',
-  size: '大小',
-  mtime: '修改时间',
-  type: '类型',
+  name: uiText('名称'),
+  size: uiText('大小'),
+  mtime: uiText('修改时间'),
+  type: uiText('类型'),
 };
 
 function ItemCounts({ activePaneId, inTrash }: { activePaneId: string; inTrash: boolean }) {
@@ -47,7 +48,7 @@ function ItemCounts({ activePaneId, inTrash }: { activePaneId: string; inTrash: 
   const selectedTrash = useFileStore(s => inTrash ? s.trashSelectedPaths.size : 0);
   const selectedCount = inTrash ? selectedTrash : results?.selected ?? paneSelection;
   return <>
-    {count} 项{selectedCount > 0 ? <strong className="status-selected"> · 已选 {selectedCount}</strong> : null}
+    {count} {uiText("项")}{selectedCount > 0 ? <strong className="status-selected"> {uiText("· 已选")} {selectedCount}</strong> : null}
   </>;
 }
 
@@ -63,7 +64,7 @@ export function StatusBar({
   const activePaneId = useLayoutStore(s => s.activePaneId);
   const sortBy = useFileStore(s => s.panes[activePaneId]?.sortBy ?? s.sortBy);
   const sortDir = useFileStore(s => s.panes[activePaneId]?.sortDir !== undefined ? s.panes[activePaneId].sortDir! : s.sortDir);
-  const sortDirText = sortDir === 'asc' ? '↑' : sortDir === 'desc' ? '↓' : '(无)';
+  const sortDirText = sortDir === 'asc' ? '↑' : sortDir === 'desc' ? '↓' : uiText('(无)');
   const clipboard = useFileStore((s) => s.clipboard);
   const progress = useFileStore((s) => s.progress);
   const searchQuery = useFileStore((s) => s.panes[activePaneId]?.searchQuery ?? '');
@@ -80,13 +81,13 @@ export function StatusBar({
             <span className="status-divider">·</span>
             <span
               className="status-item status-filter"
-              title={`当前目录过滤: ${searchQuery}`}
+              title={uiText`当前目录过滤: ${searchQuery}`}
             >
-              <Search size={12} /> 过滤: <strong>{searchQuery}</strong>
+              <Search size={12} /> {uiText("过滤:")} <strong>{searchQuery}</strong>
               <button
                 className="status-filter-clear"
                 onClick={() => clearSearch(activePaneId)}
-                title="清空过滤"
+                title={uiText("清空过滤")}
               >
                 <X size={11} />
               </button>
@@ -102,11 +103,11 @@ export function StatusBar({
               }`}
               title={
                 clipboard.mode === 'cut'
-                  ? `将粘贴 ${clipboard.paths.length} 项(按 Ctrl+V 粘贴到当前目录)`
-                  : `已复制 ${clipboard.paths.length} 项(可粘贴)`
+                  ? uiText`将粘贴 ${clipboard.paths.length} 项(按 Ctrl+V 粘贴到当前目录)`
+                  : uiText`已复制 ${clipboard.paths.length} 项(可粘贴)`
               }
             >
-              {clipboard.mode === 'cut' ? <Scissors size={12} /> : <Copy size={12} />} {clipboard.mode === 'cut' ? '将粘贴' : '已复制'} {clipboard.paths.length} 项
+              {clipboard.mode === 'cut' ? <Scissors size={12} /> : <Copy size={12} />} {clipboard.mode === 'cut' ? uiText('将粘贴') : uiText('已复制')} {clipboard.paths.length} {uiText("项")}
             </span>
           </>
         )}
@@ -122,13 +123,13 @@ export function StatusBar({
       <div className="status-right">
         <TransferPanel />
         {!inTrash && (
-          <span className="status-item" title={`排序:${SORT_LABELS[sortBy]} ${sortDirText}`}>
+          <span className="status-item" title={uiText`排序:${SORT_LABELS[sortBy]} ${sortDirText}`}>
             {SORT_LABELS[sortBy]} {sortDirText}
           </span>
         )}
         {paneCount > 1 && (
-          <span className="status-item" title={`当前窗格 ${activePaneIndex}，共 ${paneCount} 个窗格`}>
-            窗格 {activePaneIndex} / {paneCount}
+          <span className="status-item" title={uiText`当前窗格 ${activePaneIndex}，共 ${paneCount} 个窗格`}>
+            {uiText("窗格")} {activePaneIndex} / {paneCount}
           </span>
         )}
         <ThemeToggle />

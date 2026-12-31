@@ -1,10 +1,11 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import type { GlobalSearchHit } from '../../stores/file/types';
 import { checkResults, moveResults } from '../../stores/file/search-actions';
 import { useFileStore } from '../../stores/file-store';
 import type { SavedResults } from './library';
 
-const labels = { move: '移动到', cut: '剪切', trash: '移入回收站', permanent: '永久删除' };
+const labels = { move: uiText('移动到'), cut: uiText('剪切'), trash: uiText('移入回收站'), permanent: uiText('永久删除') };
 type Action = keyof typeof labels;
 interface Review { action: Action; entries: GlobalSearchHit[]; destination?: string }
 
@@ -60,7 +61,7 @@ export function ResultActions({ page, paneId, select, rerun }: {
       } else {
         const result = await window.tabula.fs.delete(entries.map(item => item.path), action === 'trash', entries);
         completed = result.items?.filter(item => item.status === 'success').map(item => item.path) ?? [];
-        skipped = result.items?.filter(item => item.status !== 'success').map(item => item.path + ' · ' + (item.reason ?? '未执行')) ?? [];
+        skipped = result.items?.filter(item => item.status !== 'success').map(item => item.path + ' · ' + (item.reason ?? uiText('未执行'))) ?? [];
         if (!result.ok) files.showToast(result.error.message, 'error');
       }
       setSkips(skipped);
@@ -69,7 +70,7 @@ export function ResultActions({ page, paneId, select, rerun }: {
       page.search = { ...page.search, page: 0, entries: results, results };
       page.top = 0;
       select(new Set());
-      if (completed.length) files.showToast(`已${labels[action]} ${completed.length} 项`, 'success');
+      if (completed.length) files.showToast(uiText`已${labels[action]} ${completed.length} 项`, 'success');
     } catch (error) { files.showToast(String(error), 'error'); }
     finally { setBusy(false); setReview(undefined); }
   }
@@ -77,16 +78,16 @@ export function ResultActions({ page, paneId, select, rerun }: {
   return <>
     {(Object.keys(labels) as Action[]).map(action => <button key={action} disabled={busy || !selected.length}
       onClick={() => void request(action)}>{labels[action]}{action === 'move' && '…'}</button>)}
-    {!!skips.length && <details className="result-skips"><summary>已跳过 {skips.length} 项，文件发生变化、位置相同或不可用</summary>
+    {!!skips.length && <details className="result-skips"><summary>{uiText("已跳过")} {skips.length} {uiText("项，文件发生变化、位置相同或不可用")}</summary>
       {skips.map(value => <div key={value}>{value}</div>)}</details>}
     {review && <dialog ref={dialog} className="result-review" onCancel={e => { e.preventDefault(); if (!busy) setReview(undefined); }}>
-      <strong>{labels[review.action]} {review.entries.length} 项{review.action === 'permanent' && '？此操作无法撤销。'}</strong>
-      {review.destination && <p>{review.destination} · 同名时自动编号保留两份</p>}
+      <strong>{labels[review.action]} {review.entries.length} {uiText("项")}{review.action === 'permanent' && uiText('？此操作无法撤销。')}</strong>
+      {review.destination && <p>{review.destination} {uiText("· 同名时自动编号保留两份")}</p>}
       <ul>{review.entries.map(row => <li key={row.path}>{row.path}</li>)}</ul>
-      <p>已发生变化的文件将跳过。</p>
-      <footer><button autoFocus disabled={busy} onClick={() => setReview(undefined)}>取消</button>
+      <p>{uiText("已发生变化的文件将跳过。")}</p>
+      <footer><button autoFocus disabled={busy} onClick={() => setReview(undefined)}>{uiText("取消")}</button>
         <button className={review.action === 'permanent' ? 'destructive' : ''} disabled={busy}
-          onClick={() => void apply(review)}>{busy ? '处理中…' : '确认' + labels[review.action]}</button></footer>
+          onClick={() => void apply(review)}>{busy ? uiText('处理中…') : uiText('确认') + labels[review.action]}</button></footer>
     </dialog>}
   </>;
 }

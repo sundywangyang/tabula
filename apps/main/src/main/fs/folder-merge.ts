@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { createHash } from 'node:crypto';
 import { promises as fs, type Stats } from 'node:fs';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import { mapError, ok } from './result';
 export async function planMerge(source: string, destination: string): Promise<FolderPreview> {
   const [from, to] = await Promise.all([fs.realpath(source), fs.realpath(destination)]);
   if (samePath(from, to) || containsPath(from, to) || containsPath(to, from)) {
-    throw fileError('EINVAL', '不能合并相同或互相包含的文件夹');
+    throw fileError('EINVAL', uiText('不能合并相同或互相包含的文件夹'));
   }
   const plan: FolderPreview = {
     mergeRemoved: 0, added: 0, replaced: 0, removed: 0, additions: [], conflicts: [], directories: [], version: '',
@@ -69,7 +70,7 @@ export async function planMerge(source: string, destination: string): Promise<Fo
     }
   };
   if (!directory(await inspect(source)) || !directory(await inspect(destination))) {
-    throw fileError('EINVAL', '只能合并真实文件夹');
+    throw fileError('EINVAL', uiText('只能合并真实文件夹'));
   }
   await walk(source, destination);
   plan.version = version.digest('hex');

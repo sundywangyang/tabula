@@ -4,15 +4,16 @@
  * 单一实现,TitleBar / StatusBar 都用。
  * 点击展开下拉,3 个模式 + 6 个 accent preset。
  */
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Sun, Moon, Monitor, Check } from 'lucide-react';
 import { ACCENT_PRESETS, useThemeStore, type ThemeMode } from '../stores/theme-store';
 import './ThemeToggle.css';
 
 const MODE_OPTIONS: { value: ThemeMode; label: string; icon: ReactNode }[] = [
-  { value: 'light', label: '浅色', icon: <Sun size={14} /> },
-  { value: 'dark', label: '深色', icon: <Moon size={14} /> },
-  { value: 'system', label: '跟随系统', icon: <Monitor size={14} /> },
+  { value: 'light', label: uiText('浅色'), icon: <Sun size={14} /> },
+  { value: 'dark', label: uiText('深色'), icon: <Moon size={14} /> },
+  { value: 'system', label: uiText('跟随系统'), icon: <Monitor size={14} /> },
 ];
 
 export function ThemeToggle({ compact = false }: { compact?: boolean }) {
@@ -49,7 +50,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
       <button
         className="theme-toggle-btn"
         onClick={() => setOpen((o) => !o)}
-        title={`主题:${modeLabel}`}
+        title={uiText`主题:${modeLabel}`}
       >
         <span className="theme-toggle-icon">{modeIcon}</span>
         {!compact && <span className="theme-toggle-label">{modeLabel}</span>}
@@ -59,7 +60,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
           className="theme-dropdown theme-dropdown-anchor"
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <div className="theme-section-title">主题</div>
+          <div className="theme-section-title">{uiText("主题")}</div>
           {MODE_OPTIONS.map((opt) => (
             <button
               key={opt.value}
@@ -74,7 +75,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
               {mode === opt.value && <span className="theme-option-check"><Check size={13} /></span>}
             </button>
           ))}
-          <div className="theme-section-title">重点色</div>
+          <div className="theme-section-title">{uiText("重点色")}</div>
           <div className="theme-accent-row">
             {ACCENT_PRESETS.map((p) => (
               <button

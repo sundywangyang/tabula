@@ -8,6 +8,7 @@
  * - 提供 `loadReadonlyForPath` 拉一次 stat 写缓存(走 `window.tabula.fs.stat`,
  *   因此不在测试中导入 — 测试只覆盖纯函数 + 缓存读写)
  */
+import { uiText } from '@tabula/core/locale';
 import { isReadOnly } from '../utils/permissions';
 
 /** G010: 缓存 path → 上次读到的 POSIX mode */
@@ -46,11 +47,11 @@ export function resolveLockMenuLabel(cachedMode: number | undefined): {
   icon: string;
 } {
   if (cachedMode === undefined) {
-    return { label: '锁定', icon: '🔒' };
+    return { label: uiText('锁定'), icon: '🔒' };
   }
   return isReadOnly(cachedMode)
-    ? { label: '解锁', icon: '🔓' }
-    : { label: '锁定', icon: '🔒' };
+    ? { label: uiText('解锁'), icon: '🔓' }
+    : { label: uiText('锁定'), icon: '🔒' };
 }
 
 /**

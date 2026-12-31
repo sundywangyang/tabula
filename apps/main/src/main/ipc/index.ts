@@ -3,6 +3,7 @@
  *
  * 组合各领域的 IPC 注册，保持主进程 API 的统一入口。
  */
+import { uiText } from '@tabula/core/locale';
 import { ipcMain, dialog, shell, app, clipboard, BrowserWindow, nativeImage } from 'electron';
 import { chmod } from 'node:fs/promises';
 import { openWindowsApplicationChooser } from '../services/open-with';
@@ -102,10 +103,10 @@ export function registerIpcHandlers(ctx: IpcContext) {
   const fileOperations = new FileOperations(historyDir, (path) => shell.trashItem(path), undoManager, {
     shortcut: async (source,destination) => {
       if (process.platform==='win32') {
-        if (!shell.writeShortcutLink(destination,'create',{target:source})) throw Error('创建快捷方式失败');
+        if (!shell.writeShortcutLink(destination,'create',{target:source})) throw Error(uiText('创建快捷方式失败'));
       } else if (process.platform==='darwin') {
-        if (await runAppKit({action:'alias',source,destination})!==true) throw Error('创建替身失败');
-      } else throw Error('当前系统不支持快捷方式，可使用符号链接');
+        if (await runAppKit({action:'alias',source,destination})!==true) throw Error(uiText('创建替身失败'));
+      } else throw Error(uiText('当前系统不支持快捷方式，可使用符号链接'));
     },
     migrate: (mappings, copy) => { tagsStore.migrateTags(mappings, copy); migrateFolderIcons(mappings, copy); }, record: recordActivity,
   });
@@ -119,7 +120,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     }
   }, join(app.getPath('userData'), 'transfers'));
   ipcMain.handle(IpcChannels.TRANSFER_START, (_event, mode, request) => {
-    if (mode !== 'copy' && mode !== 'move') throw new Error('无效的文件任务类型');
+    if (mode !== 'copy' && mode !== 'move') throw new Error(uiText('无效的文件任务类型'));
     return transfers.start(mode, request).id;
   });
   ipcMain.handle(IpcChannels.TRANSFER_LIST, () => transfers.list());
@@ -291,7 +292,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.FS_READ_FILE_CLIPBOARD, async () => {
     try {
       if (process.platform==='darwin') return ok(await macClipboard.read());
-      if (process.platform!=='win32') throw new Error('当前平台不支持原生文件剪贴板');
+      if (process.platform!=='win32') throw new Error(uiText('当前平台不支持原生文件剪贴板'));
       return ok(await readWindowsFileClipboard());
     }
     catch (error) { return mapError(error); }
@@ -299,7 +300,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.FS_WRITE_FILE_CLIPBOARD, async (_e, paths: string[], mode: 'copy' | 'cut') => {
     try {
       if (process.platform==='darwin') return ok(await macClipboard.write(paths,mode));
-      if (process.platform!=='win32' || !['copy','cut'].includes(mode)) throw new Error('不支持的剪贴板操作');
+      if (process.platform!=='win32' || !['copy','cut'].includes(mode)) throw new Error(uiText('不支持的剪贴板操作'));
       return ok(await writeWindowsFileClipboard(paths,mode));
     }
     catch (error) { return mapError(error); }
@@ -307,7 +308,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.FS_CLEAR_FILE_CLIPBOARD, async (_e, sequence: number) => {
     try {
       if (process.platform==='darwin') return ok(await macClipboard.clear(sequence));
-      if (process.platform!=='win32') throw new Error('当前平台不支持原生文件剪贴板');
+      if (process.platform!=='win32') throw new Error(uiText('当前平台不支持原生文件剪贴板'));
       return ok(await clearWindowsFileClipboard(sequence));
     }
     catch (error) { return mapError(error); }
@@ -328,7 +329,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     if (!win) return;
 
     const result = await dialog.showOpenDialog(win, {
-      title: '选择要使用的程序',
+      title: uiText('选择要使用的程序'),
       properties: ['openFile'],
     });
     if (result.canceled || !result.filePaths[0]) return;
@@ -346,9 +347,9 @@ export function registerIpcHandlers(ctx: IpcContext) {
   }) => {
     const win = BrowserWindow.fromWebContents(e.sender);
     const result = await dialog.showSaveDialog(win!, {
-      title: opts?.title ?? '保存文件',
+      title: opts?.title ?? uiText('保存文件'),
       defaultPath: opts?.defaultPath,
-      filters: opts?.filters ?? [{ name: 'ZIP 压缩文件', extensions: ['zip'] }],
+      filters: opts?.filters ?? [{ name: uiText('ZIP 压缩文件'), extensions: ['zip'] }],
     });
     return result.canceled ? null : result.filePath;
   });
@@ -441,7 +442,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     e.sender === ctx.windowManager.getMainWindow()?.webContents ? openInbox.take() : []);
   ipcMain.handle(IpcChannels.WIN_EXPLORER_MENU, (_e, enabled?: boolean) => {
     if (process.platform !== 'win32' || !app.isPackaged) return {
-      ok: false, error: { code: 'UNKNOWN', message: '请在 Windows 安装版或独立版中设置此项' },
+      ok: false, error: { code: 'UNKNOWN', message: uiText('请在 Windows 安装版或独立版中设置此项') },
     };
     return explorerMenu(process.execPath, enabled);
   });
@@ -466,12 +467,12 @@ export function registerIpcHandlers(ctx: IpcContext) {
   const getSenderSession = (sender: Electron.WebContents) => {
     const win = BrowserWindow.fromWebContents(sender);
     const session = win && ctx.windowManager.getSession(win.id);
-    if (!session) throw new Error('窗口会话不可用');
+    if (!session) throw new Error(uiText('窗口会话不可用'));
     return session;
   };
   const saveWindowSession = (sender: Electron.WebContents, snapshot: WindowSessionSnapshot) => {
     const session = getSenderSession(sender);
-    if (!snapshot || !snapshot.rootLayout || !snapshot.activePaneId) throw new Error('窗口会话无效');
+    if (!snapshot || !snapshot.rootLayout || !snapshot.activePaneId) throw new Error(uiText('窗口会话无效'));
     const saved = getConfig('windowSessionsV1') ?? [];
     const index = saved.findIndex(item => item.id === session.id);
     const next = [...saved];
@@ -486,7 +487,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   ipcMain.handle(IpcChannels.WIN_SESSION_SET, (event, snapshot: WindowSessionSnapshot) => saveWindowSession(event.sender, snapshot));
   ipcMain.on(IpcChannels.WIN_SESSION_SET_SYNC, (event, snapshot: WindowSessionSnapshot) => {
     try { saveWindowSession(event.sender, snapshot); event.returnValue = true; }
-    catch (error) { console.warn('窗口会话保存失败', error); event.returnValue = false; }
+    catch (error) { console.warn(uiText('窗口会话保存失败'), error); event.returnValue = false; }
   });
   ipcMain.handle(IpcChannels.WIN_CLOSE, (_e, id: string) => {
     ctx.windowManager.getWindow(id)?.close();
@@ -556,7 +557,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     return { smartCollections, namedWorkspaces, shelfCount: fileShelf?.length ?? 0 };
   });
   const folderKey = (path: string) => {
-    if (typeof path !== 'string' || !path || path.length > 32768) throw new Error('目录路径无效');
+    if (typeof path !== 'string' || !path || path.length > 32768) throw new Error(uiText('目录路径无效'));
     const normalized = path.replace(/[\\/]+/g, '/').replace(/\/$/, '');
     return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
   };
@@ -568,7 +569,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
       (patch.sortBy !== undefined && !['name', 'size', 'mtime', 'type'].includes(patch.sortBy)) ||
       (patch.sortDir !== undefined && patch.sortDir !== null && !['asc', 'desc'].includes(patch.sortDir)) ||
       (patch.columnWidths !== undefined && (!patch.columnWidths || Object.entries(patch.columnWidths).some(([key, value]) => !['size', 'mtime', 'type'].includes(key) || typeof value !== 'number' || !Number.isFinite(value) || value < 60 || value > 600))) ||
-      (patch.visibleColumns !== undefined && (!patch.visibleColumns || Object.entries(patch.visibleColumns).some(([key, value]) => !['size', 'mtime', 'type'].includes(key) || typeof value !== 'boolean')))) throw new Error('目录视图设置无效');
+      (patch.visibleColumns !== undefined && (!patch.visibleColumns || Object.entries(patch.visibleColumns).some(([key, value]) => !['size', 'mtime', 'type'].includes(key) || typeof value !== 'boolean')))) throw new Error(uiText('目录视图设置无效'));
     setFolderView(folderKey(path), patch, rememberDefault === true);
   });
 

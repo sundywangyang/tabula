@@ -1,4 +1,5 @@
 /** Windows uses a fresh, complete snapshot for each read and after every clear. */
+import { uiText } from '@tabula/core/locale';
 import { win32 } from 'node:path';
 import type { Result, TrashEntry, TrashListResult, TrashEmptyResult } from '@tabula/bridge';
 import type { TrashProvider } from './types';
@@ -11,9 +12,9 @@ function appendBatch(entries: TrashEntry[], line: string) {
   try {
     batch = JSON.parse(line);
   } catch {
-    throw new Error('回收站返回的数据格式无效');
+    throw new Error(uiText('回收站返回的数据格式无效'));
   }
-  if (!Array.isArray(batch)) throw new Error('回收站返回的数据格式无效');
+  if (!Array.isArray(batch)) throw new Error(uiText('回收站返回的数据格式无效'));
   for (const item of batch) {
     // The native reader already has the complete original path. Keep its
     // parsed object instead of splitting and rebuilding every path in JS.
@@ -26,7 +27,7 @@ function appendBatch(entries: TrashEntry[], line: string) {
     }
     // PowerShell and earlier bundled readers send a directory and a name.
     if (!item || typeof item.recyclePath !== 'string' || !item.recyclePath) {
-      throw new Error('回收站返回的数据格式无效');
+      throw new Error(uiText('回收站返回的数据格式无效'));
     }
     const name = item.name || win32.basename(item.recyclePath);
     entries.push({
@@ -75,7 +76,7 @@ export class WindowsTrashProvider implements TrashProvider {
     }
     return {
       ok: false,
-      error: { code: toFsErrorCode(failure?.code), message: failure?.message || '回收站读取中断，请重试' },
+      error: { code: toFsErrorCode(failure?.code), message: failure?.message || uiText('回收站读取中断，请重试') },
     };
   }
 
@@ -95,13 +96,13 @@ export class WindowsTrashProvider implements TrashProvider {
     const errors = new Map<string, string>();
     for (const drive of drives) {
       if (!drive) {
-        errors.set('未知磁盘', '无法识别回收站位置，未执行清空');
+        errors.set(uiText('未知磁盘'), uiText('无法识别回收站位置，未执行清空'));
         continue;
       }
       try {
         await clearWindowsDrive(drive);
       } catch (err) {
-        errors.set(drive + ':', (err as Error).message || '清空失败');
+        errors.set(drive + ':', (err as Error).message || uiText('清空失败'));
       }
     }
 
@@ -111,14 +112,14 @@ export class WindowsTrashProvider implements TrashProvider {
       const remaining = new Map<string, number>();
       for (const item of after.data.entries) {
         const drive = driveOf(item);
-        const label = drive ? drive + ':' : '未知磁盘';
+        const label = drive ? drive + ':' : uiText('未知磁盘');
         remaining.set(label, (remaining.get(label) ?? 0) + 1);
       }
       for (const [label, count] of remaining) {
-        if (!errors.has(label)) errors.set(label, '仍有 ' + count + ' 项，请刷新后重试');
+        if (!errors.has(label)) errors.set(label, uiText('仍有 ') + count + uiText(' 项，请刷新后重试'));
       }
     } else {
-      errors.set('无法核对清空结果', after.error.message);
+      errors.set(uiText('无法核对清空结果'), after.error.message);
     }
     const snapshot = after.ok ? after.data : undefined;
     if (errors.size) {

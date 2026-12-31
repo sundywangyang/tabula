@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FsEntry } from '@tabula/bridge';
 
@@ -41,7 +42,7 @@ export function RenameInput({
   const submit = async () => {
     let name = value.trim();
     if (!name) {
-      setError('不能为空');
+      setError(uiText('不能为空'));
       return;
     }
     // 隐藏扩展名模式下,补回扩展名
@@ -54,7 +55,7 @@ export function RenameInput({
       }
     }
     const res = await onSubmit(name);
-    if (!res.ok) setError(res.error ?? '重命名失败');
+    if (!res.ok) setError(res.error ?? uiText('重命名失败'));
   };
 
   return (

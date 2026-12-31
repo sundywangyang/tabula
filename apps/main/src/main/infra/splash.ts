@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { BrowserWindow, app, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,7 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 /** Fast launches never create a second renderer or read the splash icon. */
 export function scheduleSplash() {
-  let latest: SplashStatus = { progress: 15, message: '正在启动…' };
+  let latest: SplashStatus = { progress: 15, message: uiText('正在启动…') };
   let window: BrowserWindow | undefined;
   let loaded = false;
   let finished = false;

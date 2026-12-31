@@ -2,6 +2,7 @@
  * Linux DriveProvider — df 列出挂载, findmnt (util-linux) 拿 fs 类型
  * (不可用时降级 /proc/mounts).
  */
+import { uiText } from '@tabula/core/locale';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import type { DriveInfo } from '@tabula/bridge';
@@ -42,7 +43,7 @@ export class LinuxDriveProvider implements DriveProvider {
           fsType === 'usbfs' || fsType === 'devpts'
         ) ? 'removable' : 'fixed';
 
-        const label = mount === '/' ? '根分区' : (mount.split('/').pop() || mount);
+        const label = mount === '/' ? uiText('根分区') : (mount.split('/').pop() || mount);
         drives.push({ mount, label, totalBytes, freeBytes, type, fsType });
       }
       return drives.length === 0 ? this.fallback() : drives;
@@ -76,6 +77,6 @@ export class LinuxDriveProvider implements DriveProvider {
   }
 
   private fallback(): DriveInfo[] {
-    return [{ mount: '/', label: '根分区', totalBytes: 0, freeBytes: 0, type: 'fixed' }];
+    return [{ mount: '/', label: uiText('根分区'), totalBytes: 0, freeBytes: 0, type: 'fixed' }];
   }
 }

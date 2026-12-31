@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileIdentity, readDigest } from './folder-compare';
@@ -12,15 +13,15 @@ export class FileScanner {
   constructor(private readonly progress: (p: ToolProgress) => void = () => { }) { }
   cancel(id: string) { this.jobs.get(id)?.abort(); }
   private async scan<T>(request: ScanRequest, consume: (path: string, size: number, result: ScanResult<T>, signal: AbortSignal) => Promise<void>): Promise<ScanResult<T>> {
-    if (!request.root || !request.jobId || this.jobs.has(request.jobId)) throw new Error('扫描目录或任务编号无效');
-    if (!(await fs.stat(request.root)).isDirectory()) throw new Error('请选择文件夹');
+    if (!request.root || !request.jobId || this.jobs.has(request.jobId)) throw new Error(uiText('扫描目录或任务编号无效'));
+    if (!(await fs.stat(request.root)).isDirectory()) throw new Error(uiText('请选择文件夹'));
     const controller = new AbortController();
     this.jobs.set(request.jobId, controller);
     const result: ScanResult<T> = { items: [], warnings: [], cancelled: false, truncated: false };
     let count = 0;
     const walk = async (root: string, depth: number): Promise<void> => {
       if (controller.signal.aborted || result.truncated) return;
-      if (depth > Math.min(request.maxDepth ?? 64, 256)) { result.warnings.push(`达到深度上限: ${root}`); return; }
+      if (depth > Math.min(request.maxDepth ?? 64, 256)) { result.warnings.push(uiText`达到深度上限: ${root}`); return; }
       let entries, flags;
       try { entries = await fs.readdir(root, { withFileTypes: true }); flags = await directoryFlags(root); }
       catch (e) { result.warnings.push(`${root}: ${(e as Error).message}`); return; }
@@ -28,7 +29,7 @@ export class FileScanner {
         if (controller.signal.aborted || result.truncated) break;
         if ((!request.includeHidden && entry.name.startsWith('.')) || entry.isSymbolicLink()) continue;
         const path = join(root, entry.name);
-        if (flags.get(entry.name)?.cloudState === 'online') { result.warnings.push('跳过仅在线项：' + path); continue; }
+        if (flags.get(entry.name)?.cloudState === 'online') { result.warnings.push(uiText('跳过仅在线项：') + path); continue; }
         if (++count > 100000 || result.items.length >= 5000) { result.truncated = true; break; }
         if (entry.isDirectory()) await walk(path, depth + 1);
         else if (entry.isFile()) {
@@ -42,7 +43,7 @@ export class FileScanner {
     finally { this.jobs.delete(request.jobId); }
   }
   search(request: ScanRequest & { query: string; caseSensitive?: boolean; }) {
-    if (!request.query.trim()) throw new Error('请输入搜索内容');
+    if (!request.query.trim()) throw new Error(uiText('请输入搜索内容'));
     const needle = request.caseSensitive ? request.query : request.query.toLocaleLowerCase();
     return this.scan<ContentHit>(request, async (path, size, result) => {
       const text = await extractText(path, size);
@@ -75,7 +76,7 @@ export class FileScanner {
           if (controller.signal.aborted) break;
           try {
             const before = await fs.lstat(path);
-            if (before.size !== size) throw new Error('文件扫描期间发生变化');
+            if (before.size !== size) throw new Error(uiText('文件扫描期间发生变化'));
             const digest = await readDigest(path, before, controller.signal);
             versions.set(path, fileIdentity(before));
             if (before.nlink > 1) linked.add(path);

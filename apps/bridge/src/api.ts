@@ -77,6 +77,7 @@ export interface TagsApi {
 export type PlatformType = 'windows' | 'macos' | 'linux';
 
 export interface TabulaAPI {
+  readonly locale?: 'zh-CN'|'en-US';
   transfers: {
     start(mode: 'copy' | 'move', request: MoveOrCopyRequest): Promise<string>;
     list(): Promise<FileTransferJob[]>;

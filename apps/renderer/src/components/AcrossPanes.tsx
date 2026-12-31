@@ -1,3 +1,4 @@
+import { uiText } from '@tabula/core/locale';
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import type { LayoutNode } from '@tabula/bridge';
@@ -22,7 +23,7 @@ export function sameDestination(paths: string[], target: string) {
     paths.some(p => sameFilePath(p, target) || sameFilePath(parentPath(p), target));
 }
 const close = () => useRequest.setState({ value: null });
-const label = { copy: '复制', move: '移动', open: '打开文件夹' };
+const label = { copy: uiText('复制'), move: uiText('移动'), open: uiText('打开文件夹') };
 export function AcrossPanes() {
   const request = useRequest(s => s.value);
   const root = useLayoutStore(s => s.rootLayout);
@@ -49,15 +50,15 @@ export function AcrossPanes() {
       await useFileStore.getState().performBulk(paths, target.path, action, paneId);
     }
   }
-  return <dialog ref={dialog} aria-label="双栏操作" className="ui-surface across-panel" onCancel={close}>
-    <h3>{browse ? '在另一栏打开' : label[action] + '到另一栏'} · {paths.length} 项</h3>
+  return <dialog ref={dialog} aria-label={uiText("双栏操作")} className="ui-surface across-panel" onCancel={close}>
+    <h3>{browse ? uiText('在另一栏打开') : label[action] + uiText('到另一栏')} · {paths.length} {uiText("项")}</h3>
     <div className="across-paths">{paths.map(p => <div key={p}>{p}</div>)}</div>
-    {targets.length === 0 && <p>{browse ? '将新建右侧窗格，只浏览文件夹。' : '请先分屏并打开目标目录。'}</p>}
+    {targets.length === 0 && <p>{browse ? uiText('将新建右侧窗格，只浏览文件夹。') : uiText('请先分屏并打开目标目录。')}</p>}
     {targets.map((t,i) => <label key={t.id}>
       <input type="radio" name="dest" checked={chosen?.id === t.id} onChange={() => setChoice(t.id)}/>
-      目标栏 {i+1}　{t.path || '空窗格'}
+      {uiText("目标栏")} {i+1}　{t.path || uiText('空窗格')}
     </label>)}
-    {chosen && invalid && <p>同目录、选中目录自身或虚拟页面不能作为传输目标。</p>}
-    <footer><button onClick={close}>取消</button><button disabled={invalid} onClick={() => void confirm()}>{label[action]}</button></footer>
+    {chosen && invalid && <p>{uiText("同目录、选中目录自身或虚拟页面不能作为传输目标。")}</p>}
+    <footer><button onClick={close}>{uiText("取消")}</button><button disabled={invalid} onClick={() => void confirm()}>{label[action]}</button></footer>
   </dialog>;
 }
