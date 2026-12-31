@@ -1,0 +1,73 @@
+[
+  {
+    "name": "large-files",
+    "displayName": "大文件排行",
+    "description": "按大小查看当前目录中最大的 10 个文件。",
+    "publisher": "Tabula",
+    "version": "1.0.0",
+    "main": "extension.js",
+    "activationEvents": [
+      "onCommand:large-files.panel"
+    ],
+    "permissions": [],
+    "contributes": {
+      "panels": [
+        {
+          "id": "large-files.panel",
+          "title": "大文件排行",
+          "icon": "📦",
+          "location": "left"
+        }
+      ]
+    },
+    "sha256": "3374a8a4a00e766e48c2dab43a62fbf9c24f9581ca441f4b0abf649dbb801352"
+  },
+  {
+    "name": "empty-folders",
+    "displayName": "空文件夹",
+    "description": "查找当前目录下没有任何内容的子文件夹。",
+    "publisher": "Tabula",
+    "version": "1.0.0",
+    "main": "extension.js",
+    "activationEvents": [
+      "onCommand:empty-folders.panel"
+    ],
+    "permissions": [],
+    "contributes": {
+      "panels": [
+        {
+          "id": "empty-folders.panel",
+          "title": "空文件夹",
+          "icon": "📂",
+          "location": "left"
+        }
+      ]
+    },
+    "sha256": "2b58883c0a7894a4223421c791f86ce0302363331403eabf693ce2002c810163"
+  },
+  {
+    "name": "tab-overview",
+    "displayName": "标签概览",
+    "description": "汇总当前窗口的标签和路径，找出重复打开的目录。",
+    "publisher": "Tabula",
+    "version": "1.0.0",
+    "main": "extension.js",
+    "activationEvents": [
+      "onCommand:tab-overview.panel"
+    ],
+    "permissions": [
+      "layout"
+    ],
+    "contributes": {
+      "panels": [
+        {
+          "id": "tab-overview.panel",
+          "title": "标签概览",
+          "icon": "🗂",
+          "location": "left"
+        }
+      ]
+    },
+    "sha256": "2bcfe6e867df0d4c416d5abf8442e43e6867510804da67a24a1bf6c0008384ae"
+  }
+]

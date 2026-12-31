@@ -1,24 +1,4 @@
-/**
- * @tabula/ext-api
- *
- * 插件 SDK,给扩展作者用。
- *
- * 用法:
- *
- * ```ts
- * import { commands, ExtensionContext } from '@tabula/ext-api';
- *
- * export function activate(ctx: ExtensionContext) {
- *   ctx.subscriptions.push(
- *     commands.registerCommand('myExt.hello', () => {
- *       window.alert('Hi from extension!');
- *     })
- *   );
- * }
- *
- * export function deactivate() {}
- * ```
- */
+/** CommonJS extensions can import this module or use activate(context) directly. */
 export const VERSION = '0.1.0';
 export const API_STATUS = 'live' as const;
 
@@ -47,7 +27,20 @@ export type Layout =
   | {type:'pane';id:string;tabs:LayoutTab[];activeTabId:string|null}
   | {type:'split';dir:'horizontal'|'vertical';sizes:number[];children:Layout[]};
 
+export interface FileEvent { path:string; type:'open'|'change'; name?: string }
+export type SettingValue = string | boolean | number;
+export interface ProviderRequest {path:string; panePath:string}
+export type Provider = (request:ProviderRequest) => unknown | Promise<unknown>;
+export interface Previewer { id:string; extension?:string; mimeType?:string; scheme?:string; priority?:number }
 export interface ExtensionContext {
+  readonly language: 'zh-CN' | 'en-US';
+  pushPanelData(id:string, payload:unknown):void;
+  configuration: {
+    get(key:string, fallback?:SettingValue):SettingValue|undefined;
+    onDidChange(callback:(key:string)=>void):Disposable;
+  };
+  views: { register(view:{ id:string; name:string }, provider:Provider): Disposable };
+  previewers: { register(previewer:Previewer, provider:Provider): Disposable };
   /** Requires permissions ["layout"] and approval for this session. */
   tabs: {
     open(path:string): Promise<LayoutTab>;
@@ -81,6 +74,7 @@ export interface ExtensionContext {
 
   /** 工作区 API（受限制的文件访问） */
   workspace: {
+    onDidChangeFileSystem(callback:(event:FileEvent)=>void):Disposable;
     /** 读取文件内容（UTF-8） */
     readFile(path: string): Promise<string>;
   };
@@ -94,22 +88,24 @@ export interface ExtensionContext {
 
 // ==================== 导出 ====================
 
-// 占位命令 API（插件内部调用）
-// 实际实现由 ext-host 子进程注入
-export const commands = {
-  registerCommand(_cmd: string, _handler: CommandHandler): Disposable {
-    return { dispose: () => {} };
-  },
-};
+function context(): ExtensionContext {
+  const ctx = (globalThis as unknown as { __tabulaContext?: ExtensionContext }).__tabulaContext;
+  if (!ctx) throw Error('Tabula extension API requires an active extension host');
+  return ctx;
+}
 
-export const panels = {
-  register(_panel: PanelDescriptor): Disposable {
-    return { dispose: () => {} };
-  },
-};
-
-export const workspace = {
-  readFile(_path: string): Promise<string> {
-    return Promise.reject(new Error('workspace API is only available in extension host context'));
-  },
-};
+// Resolve lazily so the module can be imported before activate().
+function api<K extends keyof ExtensionContext>(section: K) {
+  return new Proxy({}, {
+    get: (_, property) => Reflect.get(context()[section] as object, property),
+  }) as ExtensionContext[K];
+}
+export const commands = api('commands');
+export const panels = api('panels');
+export const workspace = api('workspace');
+export const configuration = api('configuration');
+export const views = api('views');
+export const previewers = api('previewers');
+export const tabs = api('tabs');
+export const panes = api('panes');
+export const pushPanelData = (id:string, data:unknown) => context().pushPanelData(id, data);

@@ -19,6 +19,8 @@ import type {
   DriveInfo,
   ExtensionManifest,
   ExtensionPanel,
+  StoreExtension,
+  LayoutAccess,
   ExtractRequest,
   FileTypeFilter,
   FileTransferJob,
@@ -338,13 +340,20 @@ export interface TabulaAPI {
     list(): Promise<ExtensionManifest[]>;
     enable(id: string): Promise<Result<void>>;
     disable(id: string): Promise<Result<void>>;
-    install(path: string): Promise<Result<ExtensionManifest>>;
-    uninstall(id: string): Promise<void>;
+    install(path: string, source?: 'zip' | 'store'): Promise<Result<ExtensionManifest>>;
+    uninstall(id: string): Promise<Result<void>>;
+    catalog(refresh?: boolean): Promise<StoreExtension[]>;
+    directory(): Promise<string>;
+    setLayoutAccess(id: string, access: LayoutAccess): Promise<Result<void>>;
+    onChanged(cb: () => void): () => void;
+    configure(id:string, key:string, value:string|boolean|number|null): Promise<Result<void>>;
+    render(id:string, kind:'views'|'previewers', provider:string, path:string): Promise<unknown>;
     invokeCommand(command: string, ...args: unknown[]): Promise<unknown>;
+    invokePanel(extensionId: string, panelId: string, panePath: string): Promise<Result<void>>;
     getPanels(): Promise<ExtensionPanel[]>;
     /** 订阅 ext-host 推送的 panel 数据(主进程→renderer) */
     onPanelData(
-      cb: (data: { panelId: string; extensionId: string; payload: unknown }) => void,
+      cb: (data: { panelId: string; extensionId: string; location?: ExtensionPanel['location']; title?: string; payload: unknown }) => void,
     ): () => void;
   };
 

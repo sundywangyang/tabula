@@ -313,9 +313,20 @@ const api: TabulaAPI = {
     list: () => ipcRenderer.invoke(IpcChannels.EXT_LIST),
     enable: (id) => ipcRenderer.invoke(IpcChannels.EXT_ENABLE, id),
     disable: (id) => ipcRenderer.invoke(IpcChannels.EXT_DISABLE, id),
-    install: (path) => ipcRenderer.invoke(IpcChannels.EXT_INSTALL, path),
+    install: (path, source) => ipcRenderer.invoke(IpcChannels.EXT_INSTALL, path, source),
     uninstall: (id) => ipcRenderer.invoke(IpcChannels.EXT_UNINSTALL, id),
+    catalog: (refresh) => ipcRenderer.invoke(IpcChannels.EXT_CATALOG, refresh),
+    directory: () => ipcRenderer.invoke(IpcChannels.EXT_DIRECTORY),
+    setLayoutAccess: (id, access) => ipcRenderer.invoke(IpcChannels.EXT_LAYOUT_ACCESS, id, access),
+    onChanged: (cb) => {
+      const listener = () => cb();
+      ipcRenderer.on(IpcChannels.EXT_CHANGED, listener);
+      return () => ipcRenderer.removeListener(IpcChannels.EXT_CHANGED, listener);
+    },
+    configure: (id, key, value) => ipcRenderer.invoke(IpcChannels.EXT_CONFIGURE, id, key, value),
+    render: (id, kind, provider, path) => ipcRenderer.invoke(IpcChannels.EXT_RENDER, id, kind, provider, path),
     invokeCommand: (cmd, ...args) => ipcRenderer.invoke(IpcChannels.EXT_INVOKE_COMMAND, cmd, args),
+    invokePanel: (id, panel, path) => ipcRenderer.invoke(IpcChannels.EXT_INVOKE_PANEL, id, panel, path),
     getPanels: () => ipcRenderer.invoke(IpcChannels.EXT_GET_PANELS),
     onPanelData: (cb: (data: { panelId: string; extensionId: string; payload: unknown }) => void) => {
       const listener = (_e: IpcRendererEvent, data: { panelId: string; extensionId: string; payload: unknown }) => cb(data);

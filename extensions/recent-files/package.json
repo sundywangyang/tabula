@@ -1,0 +1,23 @@
+{
+  "name": "recent-files",
+  "displayName": "最近修改",
+  "description": "按修改时间列出当前目录中最新的 10 个文件。",
+  "publisher": "Tabula",
+  "version": "1.0.0",
+  "main": "extension.js",
+  "activationEvents": [
+    "onCommand:recent-files.panel"
+  ],
+  "permissions": [],
+  "contributes": {
+    "panels": [
+      {
+        "id": "recent-files.panel",
+        "title": "最近修改",
+        "icon": "🕘",
+        "location": "left"
+      }
+    ]
+  },
+  "private": true
+}

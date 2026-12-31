@@ -442,7 +442,19 @@ export interface OpenWithTabRequest {
 
 // =================== 扩展 ===================
 
+export type LayoutAccess = 'ask' | 'allow' | 'deny';
+export interface ExtensionPreference {
+  id: string;
+  version: string;
+  enabled: boolean;
+  denyLayout: boolean;
+  store: boolean;
+}
+
 export interface ExtensionManifest {
+  layoutAccess?: LayoutAccess;
+  fromStore?: boolean;
+  activationError?: string;
   permissions?: 'layout'[];
   id: string;
   name: string;
@@ -453,11 +465,17 @@ export interface ExtensionManifest {
   main: string;
   engines: { app: string };
   activationEvents: string[];
+  configurationValues?: ExtensionValues;
   contributes: ExtensionContributions;
   path: string;          // 本地路径
   enabled: boolean;
   builtin: boolean;
 }
+
+export type StoreExtension = Pick<ExtensionManifest, 'id' | 'displayName' | 'version' | 'description' | 'permissions' | 'publisher'> & {
+  remote: boolean;
+  update?: boolean;
+};
 
 /** 运行时扩展面板(注册到侧边栏) */
 export interface ExtensionPanel {
@@ -468,7 +486,18 @@ export interface ExtensionPanel {
   location: 'left' | 'right' | 'bottom';
 }
 
+export interface ExtensionSetting {
+  type: 'boolean' | 'string' | 'number';
+  title?: string;
+  description?: string;
+  default?: string | boolean | number;
+  enum?: (string | number)[];
+  minimum?: number;
+  maximum?: number;
+}
+export type ExtensionValues = Record<string, string | boolean | number>;
 export interface ExtensionContributions {
+  configuration?: { title?: string; properties: Record<string, ExtensionSetting> };
   commands?: CommandContribution[];
   panels?: PanelContribution[];
   previewers?: PreviewerContribution[];
@@ -511,6 +540,7 @@ export interface ThemeContribution {
   id: string;
   label: string;
   type: 'light' | 'dark' | 'hc';
+  colors?: Record<string,string>;
 }
 
 export interface KeybindingContribution {
@@ -577,6 +607,9 @@ export interface AppConfig {
   confirmDelete: boolean;
   openInNewTab: boolean;
   extensionsDir: string;
+  extensionSettings?: {id:string; values:ExtensionValues}[];
+  extensionTheme?: string;
+  extensionPreferences?: ExtensionPreference[];
 }
 
 // =================== 快捷键 (P7 v1) ===================
@@ -597,6 +630,7 @@ export interface KeyCombo {
 
 /** 可自定义的命令元信息。 */
 export interface CommandSpec {
+  extensionId?: string;
   /** 命令 id,如 `file.open` */
   id: string;
   /** 显示名,如「打开选中项」 */

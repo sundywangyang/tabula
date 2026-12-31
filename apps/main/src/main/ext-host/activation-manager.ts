@@ -6,11 +6,9 @@
  * - 按 activationEvents 触发激活
  * - 调用插件的 activate() 函数
  */
-import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ExtensionManifest } from '@tabula/bridge';
 import type { JsonRpcChannel } from './json-rpc-channel';
-import { ExtHostMethods } from './json-rpc-types';
 
 export interface ActivatedExtension {
   manifest: ExtensionManifest;
@@ -25,6 +23,11 @@ export class ActivationManager {
   }
 
   private activated = new Map<string, ActivatedExtension>();
+
+  forget(id: string) {
+    this.layoutTokens.delete(id);
+    this.activated.delete(id);
+  }
 
   getActivated(id: string): ActivatedExtension | undefined {
     return this.activated.get(id);
@@ -55,14 +58,6 @@ export class ActivationManager {
       rootPath: manifest.path,
     }).catch(error => { this.layoutTokens.delete(manifest.id); throw error; });
 
-    // 注册命令（从 contributions 里提取，发给主进程）
-    if (manifest.contributes?.commands) {
-      for (const cmd of manifest.contributes.commands) {
-        // 这些命令会在 ext-host 那边被真正注册
-        // 主进程收到 mainHost.registerCommand 通知后，在这里记录
-      }
-    }
-
     this.activated.set(manifest.id, {
       manifest,
       subscriptions: [],
@@ -87,49 +82,5 @@ export class ActivationManager {
     }
 
     this.activated.delete(id);
-  }
-
-  /**
-   * 检查插件是否匹配某个 activation event
-   */
-  matchesActivationEvent(
-    activationEvents: string[],
-    event: string,
-  ): boolean {
-    for (const ae of activationEvents) {
-      // 支持通配符和前缀匹配
-      if (ae === '*' || ae === event) return true;
-      if (ae === 'onStartup') return true; // special: always matches
-      if (ae.startsWith('onCommand:')) {
-        const cmd = ae.slice('onCommand:'.length);
-        if (event === `onCommand:${cmd}`) return true;
-      }
-      if (ae.startsWith('onFileSystem:')) {
-        const scheme = ae.slice('onFileSystem:'.length);
-        if (event === `onFileSystem:${scheme}`) return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * 触发 startup 激活（app ready 时调用）
-   * 所有声明了 onStartup 的插件此时激活
-   */
-  async activateOnStartup(
-    extensions: ExtensionManifest[],
-    rpcChannel: JsonRpcChannel,
-  ): Promise<void> {
-    const startupExtensions = extensions.filter((ext) =>
-      ext.enabled &&
-      ext.activationEvents.some(
-        (ae) => ae === '*' || ae === 'onStartup',
-      ),
-    );
-
-    console.log(`[ext-host] activating ${startupExtensions.length} startup extensions`);
-    await Promise.allSettled(
-      startupExtensions.map((ext) => this.activate(ext, rpcChannel)),
-    );
   }
 }

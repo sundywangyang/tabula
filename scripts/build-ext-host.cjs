@@ -35,6 +35,19 @@ const dst = path.join(dstDir, 'ext-host-bootstrap.mjs');
 
 fs.mkdirSync(dstDir, { recursive: true });
 
+// Expose the same SDK to user ZIPs and built-ins, without installing packages in their folders.
+buildSync({
+  entryPoints: [path.join(root, 'packages/ext-api/src/index.ts')],
+  outfile: path.join(dstDir, 'sdk/@tabula/ext-api.js'),
+  bundle: true, format: 'cjs', target: 'node20', platform: 'node',
+});
+
+// Node resolves a linked workspace dependency before the host's NODE_PATH.
+// Keep the workspace CommonJS entry identical to the packaged runtime.
+const apiDir = path.join(root, 'packages/ext-api/dist');
+fs.mkdirSync(apiDir, { recursive: true });
+fs.copyFileSync(path.join(dstDir, 'sdk/@tabula/ext-api.js'), path.join(apiDir, 'index.cjs'));
+
 const result = buildSync({
   entryPoints: [src],
   bundle: false, // we want to keep the source structure (no inlining)

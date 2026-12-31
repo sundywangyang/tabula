@@ -16,6 +16,7 @@ import { uiText } from '@tabula/core/locale';
 import { BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { IpcChannels } from '@tabula/bridge';
 import type { RunCommandError, RunCommandResult } from '@tabula/bridge';
+import { getKeymapManager } from './keymap-manager';
 import { getCommandSpec } from './command-catalog';
 
 /** 失败结果工厂(给 IPC handler 返,渲染端拿 ok=false) */
@@ -40,7 +41,7 @@ export function dispatchRunCommand(
   if (typeof commandId !== 'string' || commandId.length === 0) {
     return errResult('UNKNOWN_COMMAND', uiText('命令 id 必须是非空字符串'));
   }
-  const spec = getCommandSpec(commandId);
+  const spec = getCommandSpec(commandId) ?? getKeymapManager().getAllCommands().find(c=>c.extensionId && c.id===commandId);
   if (!spec) {
     return errResult('UNKNOWN_COMMAND', uiText`未知命令: ${commandId}`);
   }

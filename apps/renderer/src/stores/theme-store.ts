@@ -59,7 +59,7 @@ function effectiveFor(mode: ThemeMode): EffectiveTheme {
   return mode === 'system' ? resolveSystem() : mode;
 }
 
-function applyTheme(effective: EffectiveTheme, accent: string): void {
+export function applyTheme(effective: EffectiveTheme, accent: string): void {
   if (typeof document === 'undefined') return;
   document.documentElement.setAttribute('data-theme', effective);
   document.documentElement.style.setProperty('--accent', accent);

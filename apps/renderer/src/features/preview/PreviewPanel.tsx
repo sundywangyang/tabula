@@ -16,6 +16,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, ChevronLeft, ChevronRight, Lightbulb, Minus, Plus, TriangleAlert, X } from 'lucide-react';
 import { FileGlyph } from '../../components/FileGlyph';
 import 'highlight.js/styles/atom-one-dark.css';
+import { ExtensionContent } from '../../components/ExtensionContent';
+import { useExtensions, findPreviewer } from '../../stores/extension-store';
 import { useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import './PreviewPanel.css';
@@ -99,6 +101,8 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const entry = preview?.entry ?? null;
+  const extensions=useExtensions(s=>s.enabled);
+  const provider=entry && findPreviewer(extensions,entry.ext,mimeFromExt(entry.ext));
   // kind: 文件名/扩展名直接嗅探; 无扩展名时若已加载到 text 则按 head 二次嗅探
   const kind: PreviewKind = (() => {
     if (!entry) return 'unsupported';
@@ -133,7 +137,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
 
   // 加载内容(在 preview.loading 翻为 true / entry 变化时重跑)
   useEffect(() => {
-    if (!entry || !preview) return;
+    if (!entry || !preview || provider) return;
     if (!preview.loading) return; // 已经有内容了
     if (preview.blobUrl !== null || preview.text !== null) return; // 已有缓存(blobUrl=null 表示未缓存,允许是空文本)
 
@@ -262,7 +266,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entry?.path, entry?.mtime, entry?.size, preview?.loading]);
+  }, [entry?.path, entry?.mtime, entry?.size, preview?.loading, provider?.owner, provider?.id]);
 
   // Esc 关闭 / ←/→ 切换同目录文件
   useEffect(() => {
@@ -378,14 +382,15 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
               <ChevronRight size={22} aria-hidden="true" />
             </button>
           )}
-          {preview.loading && !preview.error && (
+          {provider && <ExtensionContent key={entry.path+entry.mtime} owner={provider.owner} kind="previewers" id={provider.id} path={entry.path}/>}
+          {!provider && preview.loading && !preview.error && (
             <div className="preview-loading">
               <div className="loading-spinner" />
               <div>{uiText("加载中…")}</div>
             </div>
           )}
 
-          {preview.error && (
+          {!provider && preview.error && (
             <div className="preview-error">
               <div className="error-icon"><TriangleAlert size={36} strokeWidth={1.5} aria-hidden="true" /></div>
               <div className="error-message">{preview.error}</div>
@@ -397,7 +402,7 @@ export function PreviewPanel({ side }: { side?: Side } = {}) {
             </div>
           )}
 
-          {!preview.error && !preview.loading && (
+          {!provider && !preview.error && !preview.loading && (
             <>
               {kind === 'image' && !preview.blobUrl && <ImageView key={entry.path} entry={entry} />}
               {kind === 'image' && preview.blobUrl && (

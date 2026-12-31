@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { join, isAbsolute, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ExtensionManifest } from '@tabula/bridge';
 
 // ==================== 类型 ====================
@@ -26,10 +27,18 @@ interface ExtContextCommands {
 }
 
 interface ExtContextPanels {
-  register(panel: { id: string; title: string; icon?: string }): Disposable;
+  register(panel: { id: string; title: string; icon?: string; location?:string }): Disposable;
 }
 
+type Callback = (value:any)=>unknown;
+const fileListeners = new Set<Callback>(), configListeners = new Set<Callback>();
+let values: Record<string, unknown> = {};
+const providers = new Map<string,Callback>();
+function publish(listeners:Set<Callback>, value:unknown) {
+  for (const f of listeners) void Promise.resolve().then(()=>f(value)).catch(console.error);
+}
 interface ExtContextWorkspace {
+  onDidChangeFileSystem(cb:Callback):Disposable;
   readFile(path: string): Promise<string>;
 }
 
@@ -63,6 +72,7 @@ interface LoadedPlugin {
 }
 
 const loadedPlugins = new Map<string, LoadedPlugin>();
+const invokingWindow = new AsyncLocalStorage<number | undefined>();
 
 // ==================== ExtensionContext 实现 ====================
 
@@ -70,6 +80,7 @@ let nextLayoutRequest = 0;
 const pendingLayout = new Map<number, (error?:string,value?:unknown)=>void>();
 
 class ExtensionContextImpl implements ExtensionContext {
+  readonly language = process.env.TABULA_LANGUAGE === 'en-US' ? 'en-US' : 'zh-CN';
   readonly tabs;
   readonly panes;
   subscriptions: Disposable[] = [];
@@ -107,10 +118,37 @@ class ExtensionContextImpl implements ExtensionContext {
   pushPanelData(panelId: string, payload: unknown): void {
     sendNotification('mainHost.panelData', {
       panelId,
+      windowId: invokingWindow.getStore(),
       extensionId: this.extensionId,
       payload,
     });
   }
+
+  private listen(listeners:Set<Callback>, fn:Callback) {
+    listeners.add(fn);
+    const disposable = {dispose:()=>{listeners.delete(fn)}};
+    this.subscriptions.push(disposable);
+    return disposable;
+  }
+  configuration = {
+    get: (key:string, fallback?:unknown) => Object.hasOwn(values,key) ? values[key] : fallback,
+    onDidChange:(fn:Callback)=>this.listen(configListeners,fn),
+  };
+  private register(kind:string, descriptor:{id:string}, fn:Callback) {
+    if (!descriptor.id || typeof fn !== 'function') throw Error('Invalid extension provider');
+    const key = kind+'/'+descriptor.id;
+    providers.set(key,fn);
+    sendNotification('mainHost.provider',{kind, descriptor});
+    const disposable = {dispose:()=>{
+      if (providers.get(key) !== fn) return;
+      providers.delete(key);
+      sendNotification('mainHost.unregister',{kind,id:descriptor.id});
+    }};
+    this.subscriptions.push(disposable);
+    return disposable;
+  }
+  views = { register:(view:{id:string},fn:Callback)=>this.register('views',view,fn) };
+  previewers = { register:(preview:{id:string},fn:Callback)=>this.register('previewers',preview,fn) };
 
   commands: ExtContextCommands = {
     registerCommand: (cmd: string, handler: CommandHandler): Disposable => {
@@ -119,7 +157,9 @@ class ExtensionContextImpl implements ExtensionContext {
 
       const disposable: Disposable = {
         dispose: () => {
+          if (commandHandlers.get(cmd) !== handler) return;
           commandHandlers.delete(cmd);
+          sendNotification('mainHost.unregister',{kind:'commands',id:cmd});
         },
       };
       this.subscriptions.push(disposable);
@@ -134,16 +174,22 @@ class ExtensionContextImpl implements ExtensionContext {
         title: panel.title,
         icon: panel.icon,
         extensionId: this.extensionId,
-        location: 'left',
+        location: panel.location,
       });
 
-      const disposable: Disposable = { dispose: () => {} };
+      const disposable: Disposable = { dispose: () => {
+        if (activePanels.get(panel.id) !== disposable) return;
+        activePanels.delete(panel.id);
+        sendNotification('mainHost.unregister',{kind:'panels',id:panel.id});
+      } };
+      activePanels.set(panel.id,disposable);
       this.subscriptions.push(disposable);
       return disposable;
     },
   };
 
   workspace: ExtContextWorkspace = {
+    onDidChangeFileSystem: callback => this.listen(fileListeners,callback),
     readFile: async (path: string): Promise<string> => {
       const absolutePath = isAbsolute(path) ? path : resolve(this.rootPath, path);
       const content = readFileSync(absolutePath, 'utf-8');
@@ -152,6 +198,7 @@ class ExtensionContextImpl implements ExtensionContext {
   };
 }
 
+const activePanels = new Map<string,Disposable>();
 const commandHandlers = new Map<string, CommandHandler>();
 
 // ==================== JSON-RPC 通信 ====================
@@ -239,6 +286,21 @@ async function dispatch(msg: RpcMessage): Promise<unknown> {
       return { ok: true };
     }
 
+    case 'extHost.configuration': {
+      const params=msg.params as {values:Record<string,unknown>;key?:string};
+      values=params.values;
+      if (params.key) publish(configListeners,params.key);
+      return true;
+    }
+    case 'extHost.fileSystem':
+      publish(fileListeners,msg.params);
+      return true;
+    case 'extHost.render': {
+      const {kind,id,path,windowId}=msg.params as {kind:string;id:string;path:string;windowId:number};
+      const fn = providers.get(kind+'/'+id) ?? commandHandlers.get(id);
+      if (!fn) throw Error('Provider not registered: '+id);
+      return invokingWindow.run(windowId,()=>fn({path,panePath:path}));
+    }
     case '$activateExtension': {
       // 激活插件
       const params = msg.params as { id: string; mainPath: string; rootPath: string; layoutToken?:string };
@@ -255,12 +317,12 @@ async function dispatch(msg: RpcMessage): Promise<unknown> {
     }
 
     case 'extHost.invokeCommand': {
-      const params = msg.params as { command: string; args: unknown[] };
+      const params = msg.params as { command: string; args: unknown[]; windowId?: number };
       const handler = commandHandlers.get(params.command);
       if (!handler) {
         throw new Error(`Command not found: ${params.command}`);
       }
-      return handler(...params.args);
+      return invokingWindow.run(params.windowId, () => handler(...params.args));
     }
 
     default:
@@ -280,6 +342,8 @@ async function activateExtension(
 
   console.log(`[ext-host-bootstrap] activating: ${id}`);
 
+  const ctx = new ExtensionContextImpl(id, rootPath, token);
+  Object.defineProperty(globalThis,'__tabulaContext',{value:ctx, configurable:true});
   const require = createRequire(import.meta.url);
 
   // 解析入口文件
@@ -303,7 +367,7 @@ async function activateExtension(
     throw new Error(`Extension ${id} does not export an activate function`);
   }
 
-  const ctx = new ExtensionContextImpl(id, rootPath, token);
+
 
   try {
     const result = activateFn(ctx);

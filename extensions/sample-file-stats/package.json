@@ -1,13 +1,14 @@
 {
   "name": "sample-file-stats",
   "displayName": "文件统计",
-  "version": "1.0.0",
-  "description": "示例扩展：在侧边栏面板显示当前目录的文件数量和大小统计",
+  "version": "1.1.0",
+  "description": "统计当前目录的文件数量、总大小和类型分布。",
+  "publisher": "Tabula",
   "main": "./extension.js",
   "engines": {
-    "app": "^1.0.0"
+    "app": ">=0.1.2-0"
   },
-  "activationEvents": ["onStartup"],
+  "activationEvents": ["onCommand:sample-file-stats.panel"],
   "contributes": {
     "panels": [
       {

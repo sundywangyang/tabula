@@ -16,6 +16,12 @@ files:
 
 # 把生成好的多尺寸 icon 资源打进 release 包 (resources/ 与 out/ 平级)
 extraResources:
+  - from: 'extensions'
+    to: 'extensions'
+    filter: ['sample-file-stats/package.json', 'sample-file-stats/extension.js', 'recent-files/package.json', 'recent-files/extension.js']
+  - from: 'extension-store'
+    to: 'extension-store'
+    filter: ['catalog.json', '*/extension.js']
   - from: 'LICENSE'
     to: 'LICENSE.tabula.txt'
   - from: 'docs/PRIVACY.md'

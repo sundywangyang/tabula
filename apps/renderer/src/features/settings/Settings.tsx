@@ -16,11 +16,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Palette, Files, MousePointer2, Globe2, Keyboard, Puzzle, Info, Check, X } from 'lucide-react';
 import { appIcon } from '../../components/app-icon';
 import { useModal } from '../../components/use-modal';
+import { themesOf, useExtensions } from '../../stores/extension-store';
 import { ACCENT_PRESETS, useThemeStore, type ThemeMode } from '../../stores/theme-store';
 import { useSettingsStore, type SortField, type SortDir, type Language } from '../../stores/settings-store';
 import { getCachedPlatform } from '../../platform-cache';
 import { makeFolderTab, useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
+import { ExtensionManager } from './ExtensionManager';
 import { Shortcuts } from './Shortcuts';
 import { FolderDefault } from './FolderDefault';
 import { UpdateSettings } from '../update/UpdateNotification';
@@ -181,6 +183,8 @@ export function Settings({ onClose }: SettingsProps) {
   const mode = useThemeStore((s) => s.mode);
   const accentColor = useThemeStore((s) => s.accentColor);
   const themeSetMode = useThemeStore((s) => s.setMode);
+  const { enabled,theme:extensionTheme,chooseTheme }=useExtensions();
+  const extraThemes=themesOf(enabled);
   const themeSetAccent = useThemeStore((s) => s.setAccent);
 
   // settings store
@@ -204,10 +208,11 @@ export function Settings({ onClose }: SettingsProps) {
   // 同步 theme → themeStore + settingsStore
   const handleThemeChange = useCallback(
     (v: ThemeMode) => {
+      if (extensionTheme) chooseTheme('');
       themeSetMode(v);
       setTheme(v);
     },
-    [themeSetMode, setTheme],
+    [themeSetMode, setTheme, chooseTheme, extensionTheme],
   );
 
   const handleAccentChange = useCallback(
@@ -290,6 +295,9 @@ export function Settings({ onClose }: SettingsProps) {
                   </div>
                 </div>
 
+                {extraThemes.length>0 && <Select label={uiText("扩展主题")} options={[{value:'',label:uiText('使用内置主题')},
+                  ...extraThemes.map(t=>({value:t.key,label:t.label}))]}
+                  value={extraThemes.some(t=>t.key===extensionTheme)?extensionTheme:''} onChange={chooseTheme}/>}
                 <div className="settings-group">
                   <div className="settings-group-label">{uiText("重点色")}</div>
                   <div className="settings-accent-row">
@@ -382,11 +390,7 @@ export function Settings({ onClose }: SettingsProps) {
 
             {activeTab === 'shortcuts' && <Shortcuts />}
 
-            {activeTab === 'extensions' && (
-              <SettingsSection title="扩展">
-                <ExtensionManager />
-              </SettingsSection>
-            )}
+            {activeTab === 'extensions' && <ExtensionManager onClose={onClose} />}
 
             {activeTab === 'about' && (
               <SettingsSection title={uiText("关于与诊断")}>
@@ -432,78 +436,6 @@ export function Settings({ onClose }: SettingsProps) {
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-/** P6 v1:扩展管理组件 */
-function ExtensionManager() {
-  const [extensions, setExtensions] = useState<
-    Array<{ id: string; name: string; displayName: string; version: string; description?: string; builtin: boolean; enabled: boolean }>
-  >([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const list = await window.tabula.extensions.list();
-        if (!cancelled) setExtensions(list);
-      } catch (e) {
-        if (!cancelled) setError(String(e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
-    return () => { cancelled = true; };
-  }, []);
-
-  const handleToggle = useCallback(async (id: string, enabled: boolean) => {
-    const r = enabled
-      ? await window.tabula.extensions.enable(id)
-      : await window.tabula.extensions.disable(id);
-    if (!r.ok) {
-      useFileStore.getState().showToast(`操作失败: ${r.error.message}`, 'error', 2500);
-      return;
-    }
-    setExtensions((prev) =>
-      prev.map((ext) => (ext.id === id ? { ...ext, enabled } : ext)),
-    );
-  }, []);
-
-  if (loading) return <div className="settings-loading">加载中…</div>;
-  if (error) return <div className="settings-error">{error}</div>;
-  if (extensions.length === 0) {
-    return <div className="settings-empty">暂未安装任何扩展</div>;
-  }
-
-  return (
-    <div className="settings-extension-list">
-      {extensions.map((ext) => (
-        <div key={ext.id} className="settings-extension-item">
-          <div className="settings-extension-info">
-            <div className="settings-extension-name">
-              {ext.displayName || ext.name}
-              {ext.builtin && <span className="settings-extensionBuiltin">内置</span>}
-            </div>
-            <div className="settings-extension-desc">{ext.description ?? ext.id}</div>
-            <div className="settings-extension-meta">v{ext.version}</div>
-          </div>
-          <div className="settings-extension-actions">
-            <button
-              className={`settings-toggle ${ext.enabled ? 'on' : 'off'}`}
-              role="switch"
-              aria-checked={ext.enabled}
-              onClick={() => handleToggle(ext.id, !ext.enabled)}
-              title={ext.enabled ? '禁用' : '启用'}
-            >
-              <span className="settings-toggle-thumb" />
-            </button>
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

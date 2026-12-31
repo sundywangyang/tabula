@@ -11,6 +11,7 @@ import { sameFilePath } from '../stores/file/paths';
 import { virtualPage } from '../stores/file/locations';
 import { useFavoritesStore } from '../stores/favorites-store';
 import { useLayoutStore } from '../stores/layout-store';
+import { useExtensions } from '../stores/extension-store';
 import { HOME, openHome } from '../features/library/library';
 import { Organizer } from '../features/organizer/Organizer';
 import { SidebarSection, type SectionState } from './SidebarSection';
@@ -436,33 +437,41 @@ function ExtensionPanels(props: SectionState) {
   >([]);
 
   useEffect(() => {
-    let cancelled = false;
+    let serial = 0;
     const load = async () => {
+      const request = ++serial;
       try {
         const list = await window.tabula.extensions.getPanels();
-        if (!cancelled) setPanels(list);
+        if (request === serial) setPanels(list);
       } catch (e) {
         console.warn('[ExtensionPanels] getPanels failed', e);
       }
     };
+    const off = window.tabula.extensions.onChanged?.(load);
     void load();
-    return () => { cancelled = true; };
+    return () => { serial++; off?.(); };
   }, []);
 
-  if (panels.length === 0) return null;
+  const enabled = useExtensions(s=>s.enabled);
+  const views=enabled.flatMap(ext=>(ext.contributes?.views ?? []).map(view=>({...view,owner:ext.id})));
+  if (panels.length === 0 && views.length===0) return null;
   return (
-    <SidebarSection title="扩展" {...props}>
+    <SidebarSection title={uiText("扩展")} {...props}>
+      {views.map(view=><button className="sidebar-item" key={view.owner+'/'+view.id} title={view.name}
+        onClick={()=>window.dispatchEvent(new CustomEvent('tabula-view',{detail:view}))}>
+        <span className="sidebar-name">{view.name}</span>
+      </button>)}
       {panels.map(panel => (
-        <button key={panel.id} className="sidebar-item" title={`${panel.title} (${panel.extensionId})`}
+        <button key={panel.extensionId + '/' + panel.id} className="sidebar-item" title={`${panel.title} (${panel.extensionId})`}
           onClick={() => {
             const id = useLayoutStore.getState().activePaneId;
             const panePath = useFileStore.getState().panes[id]?.currentPath ?? '';
-            void window.tabula.extensions.invokeCommand(panel.id, { panePath }).catch(err => {
-              useFileStore.getState().showToast(`打开面板失败，${String(err)}`, 'error', 3000);
-            });
+            void window.tabula.extensions.invokePanel(panel.extensionId, panel.id, panePath)
+              .then(result => { if (!result.ok) useFileStore.getState().showToast(result.error.message, 'error', 4000); })
+              .catch(err => useFileStore.getState().showToast(String(err), 'error'));
           }}>
           <span className="sidebar-icon">{panel.icon ?? <Plug size={16} />}</span>
-          <span className="sidebar-name">{panel.title}</span>
+          <span className="sidebar-name">{uiText(panel.title)}</span>
         </button>
       ))}
     </SidebarSection>

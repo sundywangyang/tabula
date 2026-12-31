@@ -38,16 +38,19 @@ export function registerLayout(host:ExtensionHost, current:()=>BrowserWindow|nul
   for (const [channel,method] of Object.entries(commands))
     ipcMain.handle(channel,(event,...args)=>dispatch(event.sender,method,args));
 
-  const decisions = new WeakMap<object,Promise<boolean>>();
-  host.layoutHandler = async (ext,method,args,active)=>{
+  host.promptLayout = async ext => {
     const window = current();
-    if (!window || window.isDestroyed()) throw Error('没有可用窗口');
-    if (!decisions.has(ext)) decisions.set(ext,dialog.showMessageBox(window,{
-      type:'question',buttons:['拒绝','本次允许'],cancelId:0,defaultId:0,
-      message:'允许扩展访问标签和窗格？',
-      detail:ext.displayName + ' (' + ext.id + ') 将能读取打开的路径、打开和关闭标签并调整分栏。仅在本次运行期间有效。',
-    }).then(result=>result.response===1));
-    if (!await decisions.get(ext) || !active()) throw Error('PERMISSION_DENIED · 未授权访问布局');
+    if (!window || window.isDestroyed()) throw Error(uiText('没有可用窗口'));
+    return dialog.showMessageBox(window,{
+      type:'question',buttons:[uiText('拒绝'),uiText('本次允许')],cancelId:0,defaultId:0,
+      message:uiText('允许扩展访问标签和窗格？'),
+      detail:ext.displayName + ' (' + ext.id + uiText(') 将能读取打开的路径、打开和关闭标签并调整分栏。仅在本次运行期间有效。'),
+    }).then(result=>result.response===1);
+  };
+  host.layoutHandler = async (_ext,method,args,active)=>{
+    const window = current();
+    if (!window || window.isDestroyed()) throw Error(uiText('没有可用窗口'));
+    if (!active()) throw Error(uiText('PERMISSION_DENIED · 未授权访问布局'));
     return dispatch(window.webContents,method,args);
   };
 }

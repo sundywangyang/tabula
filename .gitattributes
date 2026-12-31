@@ -1,1 +1,2 @@
 patches/*.patch text eol=lf
+extension-store/*/extension.js text eol=lf

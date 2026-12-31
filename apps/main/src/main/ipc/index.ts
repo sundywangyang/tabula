@@ -47,6 +47,7 @@ import * as trashService from '../fs/trash';
 import * as dirSizeService from '../fs/dir-size';
 import { getThumbnail } from '../fs/thumbnail';
 import { getConfig, setConfig, getAllConfig, setFolderView } from '../store/config';
+import { registerExtensions } from './extensions';
 import { registerLayout } from './layout';
 import { extensionHost } from '../ext-host/extension-host';
 import { getLogPaths, readTail, installLogSink } from '../infra/logger';
@@ -79,6 +80,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
   const watchedSenders = new Set<number>();
   const directoryWatch = new DirectoryWatchManager((id, event) => {
     const target = ctx.windowManager.getAllWindows().find((window) => !window.isDestroyed() && window.webContents.id === id);
+    if (target && !event.error && !event.names) void extensionHost.fileSystem(event.path,'change');
     target?.webContents.send(IpcChannels.FS_DIRECTORY_CHANGED, event);
   });
   ipcMain.handle(IpcChannels.FS_WATCH_DIRECTORY, (event, paneId: string, path: string, token: string, incremental?: boolean) => {
@@ -87,7 +89,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
       watchedSenders.add(id);
       event.sender.once('destroyed', () => { directoryWatch.stopOwner(id); watchedSenders.delete(id); });
     }
-    try { directoryWatch.start(id, paneId, path, token, incremental === true && process.platform === 'win32' && /^[a-z]:[\\/]/i.test(path)); return { ok: true, data: undefined }; }
+    try { directoryWatch.start(id, paneId, path, token, incremental === true && process.platform === 'win32' && /^[a-z]:[\\/]/i.test(path)); void extensionHost.fileSystem(path,'open'); return { ok: true, data: undefined }; }
     catch (error) { return { ok: false, error: { code: 'UNKNOWN', message: String(error) } }; }
   });
   ipcMain.handle(IpcChannels.FS_READ_WATCH_BATCH, (event, paneId: string, path: string, token: string, names: string[]) => {
@@ -521,28 +523,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     ctx.windowManager.getWindow(id)?.focus();
   });
 
-  // =================== Extensions (P6) ===================
-  ipcMain.handle(IpcChannels.EXT_LIST, () => extensionHost.list());
-  ipcMain.handle(IpcChannels.EXT_ENABLE, (_e, id: string) => extensionHost.enable(id));
-  ipcMain.handle(IpcChannels.EXT_DISABLE, (_e, id: string) => extensionHost.disable(id));
-  ipcMain.handle(IpcChannels.EXT_INSTALL, async (_e, sourcePath: string) => {
-    try {
-      const userExtensionsDir = getConfig('extensionsDir');
-      const manifest = await extensionHost.install(sourcePath, userExtensionsDir);
-      return { ok: true, data: manifest };
-    } catch (err) {
-      const error = err as Error;
-      return { ok: false, error: { code: 'UNKNOWN' as FsErrorCode, message: error.message } };
-    }
-  });
-  ipcMain.handle(IpcChannels.EXT_UNINSTALL, async (_e, id: string) => {
-    const userExtensionsDir = getConfig('extensionsDir');
-    await extensionHost.uninstall(id, userExtensionsDir);
-  });
-  ipcMain.handle(IpcChannels.EXT_INVOKE_COMMAND, async (_e, command: string, args: unknown[]) => {
-    return extensionHost.invokeCommand(command, ...(args ?? []));
-  });
-  ipcMain.handle(IpcChannels.EXT_GET_PANELS, () => extensionHost.getRegisteredPanels());
+  registerExtensions();
 
   // =================== Config ===================
   ipcMain.handle(IpcChannels.CFG_GET, (_e, key: keyof AppConfig) => getConfig(key));

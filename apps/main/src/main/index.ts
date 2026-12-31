@@ -22,7 +22,7 @@ import { initExtensionHost } from './ext-host/extension-host';
 import { initLogger } from './infra/logger';
 import { scheduleSplash } from './infra/splash';
 import { scheduleUpdateChecks } from './infra/updater';
-import { initKeymap } from './keymap/keymap-manager';
+
 import { markWhenReady, markWindowReady, markExtHostReady, startMemorySampling } from './perf/perf-service';
 
 
@@ -134,10 +134,7 @@ async function bootstrap() {
   // 关键路径上的后台 timer,setInterval + unref,不阻塞进程退出
   startMemorySampling();
 
-  // P7: 初始化快捷键(必须先于 IPC 内部用 initKeymap 派发的 handler 注册,
-  // 实际 registerShortcutsHandlers 内部已读 store,所以这里读时机一致)
-  // 注意:initKeymap() 内部会用内置命令目录,不传 specs 也行
-  initKeymap();
+  // registerExtensions has initialized built-in and extension shortcuts.
   updateApplicationMenu();
 
   mainWindow.once('closed', splash.finish);

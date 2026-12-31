@@ -7,7 +7,7 @@
  * - 持久化:用户通过 UI 改动 → 写回 store
  * - 冲突检测:同一 combo 不可被两个命令同时占用(命令自己的默认 combo 不算冲突)
  * - 系统保留组合(由 command-catalog.HARD_RESERVED 提供)不可被任何命令占用
- * - 预留:ext-host 后续注册的命令可与本表合并(本里程碑先只支持内置命令)
+ * - 扩展注册和停用时重建命令，内置快捷键优先
  */
 import { uiText } from '@tabula/core/locale';
 import { planWindowsPreset } from './windows-preset';
@@ -88,6 +88,12 @@ class KeymapManager {
         const parsed = parseKeyCombo(userVal);
         out.set(id, parsed ?? spec.defaultCombo);
       }
+    }
+    const taken: KeyCombo[] = [];
+    for (const [id, combo] of out) {
+      if (!combo) continue;
+      if (this.specById.get(id)?.extensionId && (isReservedCombo(combo) || taken.some(k=>isSameCombo(k, combo)))) out.set(id,null);
+      else taken.push(combo);
     }
     this.resolved = out;
   }

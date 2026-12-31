@@ -19,6 +19,7 @@
  */
 import { uiText } from '@tabula/core/locale';
 import type { LayoutNode, KeyCombo } from '@tabula/bridge';
+import { useKeymapStore } from './stores/keymap-store';
 import { useFileStore } from './stores/file-store';
 import { inRecycleBin, requestDeletion } from './stores/file/deletion';
 import { useLayoutStore } from './stores/layout-store';
@@ -113,6 +114,13 @@ export function runCommandById(commandId: string): boolean {
 
   const active = findActivePane();
   const path = active?.type === 'pane' ? active.tabs.find(t => t.id === active.activeTabId)?.path : '';
+  const extensionCommand = useKeymapStore.getState().commands.find(c=>c.id===commandId && c.extensionId);
+  if (extensionCommand) {
+    void window.tabula.extensions.invokeCommand(commandId,{panePath:path ?? '', selectedPaths:[...(file.panes[activePaneId]?.selectedPaths ?? [])]})
+      .then(result=>{ if (typeof result==='string' && result) showToast(result, 'info'); })
+      .catch(error=>showToast(String(error),'error',4000));
+    return true;
+  }
   if (path?.startsWith('tabula://results/') || path?.startsWith('tabula://collection/')) {
     // Result pages own a separate selection. Never act on the last directory behind the tab.
     if (commandId.startsWith('file.') && !['file.undo', 'file.redo', 'file.redo-alternate', 'file.path-bar'].includes(commandId)) {

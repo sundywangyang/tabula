@@ -1,20 +1,3 @@
-/**
- * 示例扩展：文件统计面板
- *
- * 展示如何在 P6 扩展系统中注册侧边栏面板 + 推送 panel 数据。
- *
- * 功能:
- * - 注册一个 "文件统计" 面板 + 同名命令
- * - 用户点 Sidebar 中的 "文件统计" 入口 → invokeCommand('sample-file-stats.panel', { panePath })
- * - ext-host 收到命令后,读 panePath 下的目录,统计文件数/目录数/总大小
- * - 通过 context.pushPanelData() 把数据推给 renderer
- * - renderer 顶层的 <ExtensionPanelView> 渲染成浮层
- *
- * 运行环境: ext-host 子进程(Node.js)
- *
- * @module sample-file-stats
- */
-
 'use strict';
 
 const { readdirSync, statSync } = require('node:fs');
@@ -41,14 +24,14 @@ function formatBytes(bytes) {
  * 浅层统计一个目录(不递归,深递归可能非常慢)
  * 跳过无法访问的子目录(权限/符号链接环)
  */
-function statDirShallow(dirPath) {
+function statDirShallow(dirPath, en) {
   const result = {
     path: dirPath,
     fileCount: 0,
     dirCount: 0,
     totalSize: 0,
     largestFile: null,
-    fileTypes: {},
+    fileTypes: Object.create(null),
     error: null,
   };
 
@@ -56,7 +39,7 @@ function statDirShallow(dirPath) {
   try {
     entries = readdirSync(dirPath, { withFileTypes: true });
   } catch (err) {
-    result.error = `无法读取目录: ${err.message}`;
+    result.error = (en ? 'Cannot read folder: ' : '无法读取目录: ') + err.message;
     return result;
   }
 
@@ -74,7 +57,7 @@ function statDirShallow(dirPath) {
         }
         // 简单按扩展名分类
         const dot = ent.name.lastIndexOf('.');
-        const ext = dot >= 0 ? ent.name.slice(dot + 1).toLowerCase() : '(无扩展名)';
+        const ext = dot >= 0 ? ent.name.slice(dot + 1).toLowerCase() : (en ? '(no extension)' : '(无扩展名)');
         result.fileTypes[ext] = (result.fileTypes[ext] || 0) + 1;
       } else if (ent.isSymbolicLink()) {
         // 跳过符号链接,避免环
@@ -86,76 +69,23 @@ function statDirShallow(dirPath) {
   return result;
 }
 
-/**
- * 激活函数
- */
-async function activate(context) {
-  console.log('[sample-file-stats] 扩展已激活');
-
-  // 1. 注册面板
-  context.subscriptions.push(
-    context.panels.register({
-      id: PANEL_ID,
-      title: '文件统计',
-      icon: '📊',
-      location: 'left',
-    }),
-  );
-  console.log(`[sample-file-stats] 面板已注册: ${PANEL_ID}`);
-
-  // 2. 注册同名命令 — Sidebar 点击触发
-  context.subscriptions.push(
-    context.commands.registerCommand(PANEL_ID, async (args) => {
-      const panePath = (args && args.panePath) || '';
-      console.log(`[sample-file-stats] 统计目录: ${panePath || '(空)'}`);
-
-      if (!panePath) {
-        context.pushPanelData(PANEL_ID, {
-          error: '当前 pane 没有路径,请先打开一个目录',
-          path: '',
-        });
-        return;
-      }
-
-      const stats = statDirShallow(panePath);
-      // 推给 renderer
-      context.pushPanelData(PANEL_ID, {
-        path: stats.path,
-        fileCount: stats.fileCount,
-        dirCount: stats.dirCount,
-        totalSize: stats.totalSize,
-        totalSizeFormatted: formatBytes(stats.totalSize),
-        largestFile: stats.largestFile
-          ? { ...stats.largestFile, sizeFormatted: formatBytes(stats.largestFile.size) }
-          : null,
-        fileTypes: stats.fileTypes,
-        error: stats.error,
-        scannedAt: new Date().toISOString(),
-      });
-    }),
-  );
-
-  // 3. 注册刷新命令(供命令面板 / 快捷键用)
-  context.subscriptions.push(
-    context.commands.registerCommand('sample-file-stats.refresh', async () => {
-      console.log('[sample-file-stats] 刷新命令被调用');
-    }),
-  );
-
-  // 4. 演示 workspace API
-  try {
-    const pkg = await context.workspace.readFile('package.json');
-    const manifest = JSON.parse(pkg);
-    console.log(`[sample-file-stats] 版本: ${manifest.version}`);
-  } catch (err) {
-    console.log(`[sample-file-stats] 无法读 package.json: ${err.message}`);
-  }
-
-  console.log('[sample-file-stats] 激活完成');
-}
-
-function deactivate() {
-  console.log('[sample-file-stats] 扩展已停用');
-}
-
-module.exports = { activate, deactivate };
+exports.activate = context => {
+  const en = context.language === 'en-US';
+  context.panels.register({ id: PANEL_ID, title: '文件统计', icon: '📊' });
+  context.commands.registerCommand(PANEL_ID, ({ panePath } = {}) => {
+    if (!panePath) throw Error(en ? 'Open a folder first' : '请先打开一个文件夹');
+    const stats = statDirShallow(panePath, en);
+    if (stats.error) throw Error(stats.error);
+    const largest = stats.largestFile;
+    const types = Object.entries(stats.fileTypes).sort((a, b) => b[1] - a[1]);
+    context.pushPanelData(PANEL_ID, {
+      [en ? 'Folder' : '所在目录']: stats.path,
+      [en ? 'Files' : '文件数量']: stats.fileCount,
+      [en ? 'Subfolders' : '子文件夹数量']: stats.dirCount,
+      [en ? 'File size in this folder' : '本层文件大小']: formatBytes(stats.totalSize),
+      [en ? 'Largest file' : '最大文件']: largest ? largest.name + ' · ' + formatBytes(largest.size) : (en ? 'None' : '无'),
+      [en ? 'File types' : '文件类型']: types.slice(0, 30).map(([ext, count]) => ext + ' × ' + count).join(en ? ', ' : '，') || (en ? 'None' : '无'),
+      [en ? 'Updated' : '统计时间']: new Date().toLocaleString(context.language || 'zh-CN', {hour12: false}),
+    });
+  });
+};

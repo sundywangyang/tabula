@@ -33,6 +33,7 @@ import { PropertiesPanel } from './features/file-list/PropertiesPanel';
 import { BatchRenameDialog } from './features/file-list/BatchRenameDialog';
 const FileToolsDialog = lazy(() => import('./features/tools/FileToolsDialog').then(module => ({ default: module.FileToolsDialog })));
 import { ContextMenu } from './components/ContextMenu';
+import { useExtensionRegistry } from './stores/extension-store';
 import { ExtensionPanelView } from './components/ExtensionPanelView';
 import { CommandPalette } from './features/command-palette/CommandPalette';
 import { runCommandById } from './command-dispatcher';
@@ -83,6 +84,7 @@ function FileOverlays() {
 }
 
 export function App({ initialSidebarWidth }: { initialSidebarWidth?: number }) {
+  useExtensionRegistry();
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const statusVisible = useFileStore(s => s.statusVisible);
   useEffect(()=>{

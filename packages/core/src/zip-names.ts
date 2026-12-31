@@ -27,7 +27,8 @@ function decodeLegacyName(bytes: Uint8Array, fallback: string): string {
 }
 
 /** Call once for each fflate filter callback, including skipped entries. */
-export function createZipNameReader(bytes: Uint8Array): (key: string) => string {
+export function createZipNameReader(bytes: Uint8Array,
+  inspect?: (crc: number, mode: number, flags: number) => void): (key: string) => string {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (pos: number) => view.getUint16(pos, true);
   const u32 = (pos: number) => view.getUint32(pos, true);
@@ -46,6 +47,7 @@ export function createZipNameReader(bytes: Uint8Array): (key: string) => string 
 
   return key => {
     if (offset + 46 > end || u32(offset) !== 0x02014b50) throw invalid();
+    inspect?.(u32(offset + 16), u16(offset + 40), u16(offset + 8));
     const flagged = (u16(offset + 8) & 0x800) !== 0;
     const start = offset + 46;
     const extra = start + u16(offset + 28);

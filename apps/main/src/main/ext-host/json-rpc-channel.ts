@@ -5,14 +5,14 @@
  * 每条消息以单个换行符(\n)分隔。
  */
 import { spawn, ChildProcess } from 'node:child_process';
-import { join } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
 import { app } from 'electron';
+import { language } from '@tabula/core/locale';
 import type {
   JsonRpcRequest,
   JsonRpcResponse,
   JsonRpcNotification,
 } from './json-rpc-types';
-import { MainHostMethods } from './json-rpc-types';
 
 export type NotificationHandler = (method: string, params?: unknown) => void;
 
@@ -22,6 +22,7 @@ interface PendingRequest {
 }
 
 export class JsonRpcChannel {
+  onExit?: () => void;
   private proc: ChildProcess | null = null;
   private nextId = 1;
   private pending = new Map<number, PendingRequest>();
@@ -55,6 +56,8 @@ export class JsonRpcChannel {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        TABULA_LANGUAGE: language(),
+        NODE_PATH: [join(dirname(extHostScript), 'sdk'), process.env.NODE_PATH].filter(Boolean).join(delimiter),
         TABULA_EXT_HOST: '1',
         // electron 二进制需要此 env var 才会以 Node 模式运行而非启动 app
         ELECTRON_RUN_AS_NODE: '1',
@@ -68,14 +71,19 @@ export class JsonRpcChannel {
     });
 
     // stdout 接收 JSON-RPC 消息
-    this.proc.stdout?.on('data', (chunk: Buffer) => {
-      this.messageBuffer += chunk.toString();
+    this.proc.stdout?.setEncoding('utf8');
+    this.proc.stdout?.on('data', (chunk: string) => {
+      this.messageBuffer += chunk;
       this.processMessages();
     });
 
+    this.proc.stdin?.on('error', err => console.warn('[ext-host] input closed', err.message));
     this.proc.on('error', (err) => {
       console.error('[ext-host] process error:', err);
       this._ready = false;
+      for (const pending of this.pending.values()) pending.reject(err);
+      this.pending.clear();
+      this.onExit?.();
     });
 
     this.proc.on('exit', (code, signal) => {
@@ -86,6 +94,7 @@ export class JsonRpcChannel {
         pending.reject(new Error(`ext-host process exited: ${code}`));
       }
       this.pending.clear();
+      this.onExit?.();
     });
 
     console.log('[ext-host] child process started, pid:', this.proc.pid);
@@ -126,16 +135,17 @@ export class JsonRpcChannel {
     const req: JsonRpcRequest = { id, method, params };
 
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      this.sendRaw(req);
-
-      // 超时：30s
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (this.pending.has(id)) {
           this.pending.delete(id);
           reject(new Error(`RPC request timeout: ${method}`));
         }
-      }, 30_000);
+      }, method === '$deactivateExtension' ? 3000 : 30_000);
+      this.pending.set(id, {
+        resolve: value => { clearTimeout(timer); resolve(value as T); },
+        reject: error => { clearTimeout(timer); reject(error); },
+      });
+      this.sendRaw(req);
     });
   }
 
