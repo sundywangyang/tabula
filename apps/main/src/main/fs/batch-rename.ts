@@ -68,6 +68,6 @@ export async function batchRename(items: RenameItem[]): Promise<Result<void>> {
     }
     return mapError(rollbackErrors.length
       ? new Error(`${String(error)}; 回滚未完成: ${rollbackErrors.join('; ')}`)
-      : error);
+      : error, (error as NodeJS.ErrnoException)?.path);
   }
 }

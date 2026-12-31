@@ -200,6 +200,7 @@ export interface GlobalSearchState {
   elapsedMs: number;
   criteria?: Pick<SearchRequest, 'minSize' | 'maxSize' | 'modifiedAfter' | 'modifiedBefore'>;
   truncated?: boolean;
+  continuation?: string;
   coverage?: import('@tabula/bridge').SearchCoverage;
   allDepths?: boolean;
   limit?: number;
@@ -299,6 +300,7 @@ export interface FileStore {
   cancelLoading: (paneId: string) => void;
   loadDir: (paneId: string, path: string) => Promise<number | null>;
   requestRefresh: (paneId: string) => void;
+  watchBatch: (paneId: string, path: string, token: string, names: string[], active: () => boolean) => Promise<void>;
   refresh: (paneId: string, preserveSelection?: boolean) => Promise<void>;
 
   // ============ Per-pane: 视图设置(每个 pane 独立)===========
@@ -436,7 +438,7 @@ export interface FileStore {
   // ============ P4: 全局搜索(Ctrl+P / Ctrl+Shift+F)============
   openGlobalSearch: () => Promise<void>;
   /** P4 v1: 执行递归搜索 */
-  runGlobalSearch: (query: string, rootPath: string, fileType: FileTypeFilter, criteria?: Pick<SearchRequest, 'minSize' | 'maxSize' | 'modifiedAfter' | 'modifiedBefore'>, allDepths?: boolean, limit?: number) => Promise<void>;
+  runGlobalSearch: (query: string, rootPath: string, fileType: FileTypeFilter, criteria?: Pick<SearchRequest, 'minSize' | 'maxSize' | 'modifiedAfter' | 'modifiedBefore'>, allDepths?: boolean, limit?: number, continuation?: string) => Promise<void>;
   cancelGlobalSearch: () => void;
   closeGlobalSearch: () => void;
   setGlobalSearchQuery: (q: string) => void;

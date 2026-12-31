@@ -21,7 +21,15 @@ export function listenExternal() {
   let serial = Promise.resolve();
   const drain = () => {
     serial = serial.then(async () => {
-      for (const path of await api.takeExternal()) await openExternal(path);
+      // takeExternal consumes the entire batch. One rejected IPC call must
+      // not discard the rest of it or change the order of the tabs.
+      for (const path of await api.takeExternal()) {
+        try { await openExternal(path); }
+        catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          useFileStore.getState().showToast('无法打开 ' + path + ' · ' + reason, 'error', 6000);
+        }
+      }
     }).catch(err => { useFileStore.getState().showToast(String(err), 'error'); });
   };
   const off = api.onExternalReady(drain);

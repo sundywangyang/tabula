@@ -2,8 +2,10 @@
 // without dispatching thousands of asynchronous stat operations in Electron.
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 
 static class TabulaDirectoryFlags
 {
@@ -76,20 +78,22 @@ static class TabulaDirectoryFlags
         return (epoch / 10000000) * 1000.0 + (epoch % 10000000) / 10000.0;
     }
 
-    static void WriteStat(BinaryWriter output, string parent, string name)
+    static bool ReadStat(string path, out FileStat file)
     {
         const int FileStatBasicByNameInfo = 3;
         const int Disk = 7;
-        FileStat file;
-        if (!GetFileInformationByName(parent + name, FileStatBasicByNameInfo, out file, StatSize)
-            || file.DeviceType != Disk || (file.Attributes & ~Ordinary) != 0
-            || file.Id == 0 || file.IdHigh != 0 || file.Id != file.IdLow
-            || file.Created <= 0 || file.Changed <= 0 || file.Modified <= 0 || file.Accessed <= 0)
-            return;
+        return GetFileInformationByName(path, FileStatBasicByNameInfo, out file, StatSize)
+            && file.DeviceType == Disk && (file.Attributes & ~Ordinary) == 0
+            && file.Id != 0 && file.IdHigh == 0 && file.Id == file.IdLow
+            && file.Created > 0 && file.Changed > 0 && file.Modified > 0 && file.Accessed > 0;
+    }
+
+    static void WriteStat(BinaryWriter output, string name, ref FileStat file, byte[] bytes)
+    {
         // UTF-16 name byte length and name, then a fixed 54-byte record.
-        byte[] bytes = Encoding.Unicode.GetBytes(name);
-        output.Write((ushort)bytes.Length);
-        output.Write(bytes);
+        int length = Encoding.Unicode.GetBytes(name, 0, name.Length, bytes, 0);
+        output.Write((ushort)length);
+        output.Write(bytes, 0, length);
         output.Write((ushort)(((file.Attributes & FileAttributes.ReadOnly) != 0) ? 33060 : 33206));
         output.Write((uint)file.Volume);
         output.Write((double)file.Id);
@@ -98,6 +102,44 @@ static class TabulaDirectoryFlags
         output.Write(Milliseconds(file.Accessed));
         output.Write(Milliseconds(file.Modified));
         output.Write(Milliseconds(file.Changed));
+    }
+
+    // Query batches in parallel with enumeration. A batch owns its buffers
+    // until the enumerating thread writes it to stdout in directory order.
+    sealed class StatBatch
+    {
+        readonly string[] names = new string[512];
+        readonly FileStat[] files = new FileStat[512];
+        int count;
+        Task query;
+
+        public bool Add(string name)
+        {
+            names[count++] = name;
+            return count == names.Length;
+        }
+
+        public void Start(string parent)
+        {
+            query = Task.Factory.StartNew(() => {
+                try
+                {
+                    for (int i = 0; i < count; ++i)
+                        if (!ReadStat(parent + names[i], out files[i])) files[i].Id = 0;
+                }
+                // Older Windows builds still return flags for special files.
+                catch (EntryPointNotFoundException) { count = 0; }
+                catch (DllNotFoundException) { count = 0; }
+            });
+        }
+
+        public void Write(BinaryWriter output, byte[] bytes)
+        {
+            query.Wait();
+            for (int i = 0; i < count; ++i)
+                if (files[i].Id != 0) WriteStat(output, names[i], ref files[i], bytes);
+            count = 0;
+        }
     }
 
     static bool IsLocalDrive(string parent)
@@ -112,18 +154,32 @@ static class TabulaDirectoryFlags
         using (var flags = new StringWriter(System.Globalization.CultureInfo.InvariantCulture))
         using (var output = new BinaryWriter(stream))
         {
-            bool query = IsLocalDrive(parent);
+            int limit = Math.Min(8, Environment.ProcessorCount);
+            var pending = new Queue<StatBatch>();
+            var bytes = new byte[520];
+            var batch = IsLocalDrive(parent) ? new StatBatch() : null;
             do
             {
-                if (query && (data.Attributes & ~Ordinary) == 0)
+                if (batch == null || (data.Attributes & ~Ordinary) != 0) WriteFlags(flags, ref data);
+                else if (batch.Add(data.Name))
                 {
-                    try { WriteStat(output, parent, data.Name); }
-                    catch (EntryPointNotFoundException) { query = false; }
-                    catch (DllNotFoundException) { query = false; }
+                    batch.Start(parent);
+                    pending.Enqueue(batch);
+                    if (pending.Count == limit)
+                    {
+                        batch = pending.Dequeue();
+                        batch.Write(output, bytes);
+                    }
+                    else batch = new StatBatch();
                 }
-                else WriteFlags(flags, ref data);
             } while (FindNextFile(search, out data));
             if (Marshal.GetLastWin32Error() != 18) return 1;
+            if (batch != null)
+            {
+                batch.Start(parent);
+                pending.Enqueue(batch);
+            }
+            while (pending.Count != 0) pending.Dequeue().Write(output, bytes);
             output.Write((ushort)0);
             flags.WriteLine(".");
             output.Write(Encoding.ASCII.GetBytes(flags.ToString()));

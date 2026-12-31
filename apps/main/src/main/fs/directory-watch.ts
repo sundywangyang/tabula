@@ -1,41 +1,88 @@
 import { watch, type FSWatcher } from 'node:fs';
 
-export interface DirectoryWatchEvent { paneId: string; path: string; token: string; error?: string }
-type WatchEntry = { owner: number; paneId: string; path: string; token: string; watcher: FSWatcher; timer?: ReturnType<typeof setTimeout> };
+import type { DirectoryWatchEvent } from '@tabula/bridge';
+
+export const MAX_WATCH_NAMES = 64;
+export const validWatchName = (name: unknown): name is string =>
+  typeof name === 'string' && name.length > 0 && name.length <= 255 && !/[\\/:*?"<>|\x00-\x1f\ufffd]|[. ]$/.test(name);
+
+type WatchEntry = {
+  owner: number; paneId: string; path: string; token: string; watcher: FSWatcher;
+  incremental: boolean; names: Set<string>; uncertain?: boolean; streaming?: boolean;
+  timer?: ReturnType<typeof setTimeout>; batch?: ReturnType<typeof setTimeout>;
+};
 
 /** One watcher per window and pane. Tokens prevent stale cleanup removing a newer watcher. */
 export class DirectoryWatchManager {
   private entries = new Map<string, WatchEntry>();
   constructor(private readonly notify: (owner: number, event: DirectoryWatchEvent) => void, private readonly createWatcher = watch) {}
 
-  start(owner: number, paneId: string, path: string, token: string): void {
+  start(owner: number, paneId: string, path: string, token: string, incremental = false): void {
     if (!paneId || !path || !token) throw new Error('目录监听参数无效');
     const key = `${owner}:${paneId}`;
     this.close(key);
     const event = { paneId, path, token };
-    const watcher = this.createWatcher(path, { persistent: false }, () => {
+    const watcher = this.createWatcher(path, { persistent: false }, (_kind, name) => {
       const entry = this.entries.get(key);
-      if (!entry || entry.token !== token) return;
-      if (entry.timer) clearTimeout(entry.timer);
-      entry.timer = setTimeout(() => {
-        if (this.entries.get(key)?.token === token) this.notify(owner, event);
-      }, 200);
+      if (!entry || entry.watcher !== watcher) return;
+      if (incremental && !entry.uncertain) {
+        if (validWatchName(name)) entry.names.add(name);
+        else entry.uncertain = true;
+        if (entry.names.size > MAX_WATCH_NAMES) entry.uncertain = true;
+      }
+
+      // The deadline never moves. A trailing full read reconciles lost and
+      // coalesced notifications even when all provisional updates succeeded.
+      const flush = () => {
+        if (this.entries.get(key) !== entry) return;
+        clearTimeout(entry.batch);
+        entry.batch = undefined;
+        entry.streaming = true;
+        const names = incremental && !entry.uncertain ? [...entry.names] : undefined;
+        entry.names.clear();
+        entry.uncertain = false;
+        this.notify(owner, names ? { ...event, names } : event);
+      };
+      if (!entry.batch) entry.batch = setTimeout(flush, incremental ? 500 : 1500);
+      const reconcile = () => {
+        if (this.entries.get(key) !== entry) return;
+        clearTimeout(entry.batch);
+        entry.batch = entry.timer = undefined;
+        entry.streaming = entry.uncertain = false;
+        entry.names.clear();
+        this.notify(owner, event);
+      };
+      clearTimeout(entry.timer);
+      if (entry.streaming && incremental) {
+        // Drain the last short batch during the quiet interval. Keep a single
+        // full read at 320 ms even if the 500 ms deadline was just missed.
+        entry.timer = setTimeout(() => {
+          if (this.entries.get(key) !== entry) return;
+          if (entry.batch && !entry.uncertain && entry.names.size) flush();
+          entry.timer = setTimeout(reconcile, 140);
+        }, 180);
+      } else entry.timer = setTimeout(reconcile, 200);
     });
-    this.entries.set(key, { owner, paneId, path, token, watcher });
+    this.entries.set(key, { owner, paneId, path, token, watcher, incremental, names: new Set() });
     watcher.on('error', (error) => {
-      if (this.entries.get(key)?.token !== token) return;
+      if (this.entries.get(key)?.watcher !== watcher) return;
       this.close(key);
       this.notify(owner, { ...event, error: error.message });
     });
+  }
+
+  accepts(owner: number, paneId: string, path: string, token: string) {
+    const entry = this.entries.get(`${owner}:${paneId}`);
+    return entry?.incremental && entry.path === path && entry.token === token;
   }
 
   suspendDrive(mount: string) {
     const stopped = [...this.entries].filter(([, entry]) => entry.path.toLowerCase().startsWith(mount.toLowerCase()));
     for (const [key] of stopped) this.close(key);
     return () => {
-      for (const [key, { owner, paneId, path, token }] of stopped) {
+      for (const [key, { owner, paneId, path, token, incremental }] of stopped) {
         if (this.entries.has(key)) continue;
-        try { this.start(owner, paneId, path, token); }
+        try { this.start(owner, paneId, path, token, incremental); }
         catch (error) { this.notify(owner, { paneId, path, token, error: String(error) }); }
       }
     };
@@ -55,6 +102,7 @@ export class DirectoryWatchManager {
     if (!entry) return;
     this.entries.delete(key);
     if (entry.timer) clearTimeout(entry.timer);
+    clearTimeout(entry.batch);
     entry.watcher.close();
   }
 }

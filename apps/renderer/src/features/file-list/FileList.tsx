@@ -18,6 +18,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import type { FsEntry } from '@tabula/bridge';
+import { scrollFileWindow } from './views/use-file-window';
 import { Search, TriangleAlert } from 'lucide-react';
 import { createShortcuts } from '../../stores/file/shortcuts';
 import { dragOverDirectory, dropIntoDirectory, leaveDirectory, shortcutDrag } from './file-drag';
@@ -111,6 +112,29 @@ export function FileList({ paneId, onOpenEntry }: Props) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [gridCols, setGridCols] = useState(4);
   const jump = useTypeahead(paneId, sortedEntries, bodyRef, gridCols, paneData);
+
+  // Keep the top visible file at the same vertical offset when a watcher
+  // inserts rows above it. At the top, let new items appear immediately.
+  const activeCols = viewMode === 'grid' ? gridCols : 1;
+  const activeSize = viewMode === 'grid' ? thumbnailSize : 0;
+  const viewportKey = JSON.stringify([paneData?.location, currentPath, viewMode, groupBy, sortBy, sortDir,
+    paneData?.searchQuery, paneData?.fileType, showDotFiles, showHidden, showSystem, activeCols, activeSize]);
+  const previousList = useRef<{ key: string; visible: FsEntry[] }>();
+  useLayoutEffect(() => {
+    const prior = previousList.current;
+    previousList.current = { key: viewportKey, visible: sortedEntries };
+    const body = bodyRef.current;
+    if (!body || !prior || prior.key !== viewportKey || prior.visible.length === sortedEntries.length ||
+        groupBy !== 'none' || (viewMode !== 'details' && viewMode !== 'list' && viewMode !== 'grid')) return;
+    const height = viewMode === 'grid' ? gridRowHeight(thumbnailSize) : FILE_VIEW_METRICS.rowHeight;
+    const columns = viewMode === 'grid' ? gridCols : 1;
+    const top = body.scrollTop;
+    const row = Math.floor(top / height);
+    const anchor = prior.visible[row * columns];
+    if (!row || !anchor || sortedEntries[row * columns]?.path === anchor.path) return;
+    const index = sortedEntries.findIndex(entry => entry.path === anchor.path);
+    if (index >= 0) scrollFileWindow(body, top + (Math.floor(index / columns) - row) * height);
+  }, [sortedEntries, viewportKey, groupBy, viewMode, gridCols, thumbnailSize]);
 
   // G004: rubber-band 状态。当前鼠标位置 + 起点的 clientX/Y。
   // 当不为 null 时,说明正在拖框;UI 会渲染 .rubber-band-rect overlay。
@@ -290,23 +314,27 @@ export function FileList({ paneId, onOpenEntry }: Props) {
     });
   };
 
-  // Keep an offscreen selection visible when switching between layouts or zoom levels.
+  // Keep an offscreen selection visible when switching layouts or zoom levels.
+  // A resize of the inactive grid must not recenter a list while it is scrolling.
   useLayoutEffect(()=>{
     if (viewMode==='gallery' || !cursorPath || !bodyRef.current) return;
-    const height=viewMode==='grid'?gridRowHeight(thumbnailSize):FILE_VIEW_METRICS.rowHeight;
-    const columns=viewMode==='grid'?gridCols:1;
+    const height = viewMode === 'grid' ? gridRowHeight(activeSize) : FILE_VIEW_METRICS.rowHeight;
+    const columns = activeCols;
     const idx=sortedEntries.findIndex(item=>item.path===cursorPath);
     if (idx<0) return;
     const bounds=groupBy==='none' ? {top:Math.floor(idx/columns)*height,height} :
       buildViewRows(sortedEntries,groupBy,columns,height).find(row=>row.entries.includes(sortedEntries[idx]));
     if (!bounds) return;
+    const original = bodyRef.current;
+    const offset = original.scrollTop;
     const frame=requestAnimationFrame(()=>{
       const el=bodyRef.current;
-      if (el && (bounds.top<el.scrollTop || bounds.top+bounds.height>el.scrollTop+el.clientHeight))
+      if (el !== original || el.scrollTop !== offset) return;
+      if (bounds.top < el.scrollTop || bounds.top + bounds.height > el.scrollTop + el.clientHeight)
         el.scrollTop=Math.max(0,bounds.top-(el.clientHeight-bounds.height)/2);
     });
     return ()=>cancelAnimationFrame(frame);
-  },[viewMode,gridCols,thumbnailSize]);
+  },[viewMode,activeCols,activeSize]);
 
   // 容器 mount 后自动 focus,接收键盘事件
   useEffect(() => {

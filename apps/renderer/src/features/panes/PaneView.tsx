@@ -16,6 +16,7 @@
 import { lazy, Suspense, useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { LibraryPage } from '../library/LibraryPage';
 import { HOME } from '../library/library';
+import { canPatchListing, watchQueue } from '../../stores/file/live-directory';
 import { locationKey, virtualPage } from '../../stores/file/locations';
 import { FolderGlyph } from '../../components/FileGlyph';
 import type { LayoutNode, Tab } from '@tabula/bridge';
@@ -83,19 +84,27 @@ export function PaneView({
     if (!path || loading || error || isTrash || virtualPage(path) || path !== activeTabPath || !window.tabula.fs.watchDirectory) return;
     const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let active = true;
+    const pane = useFileStore.getState().panes[paneId];
+    const incremental = !!pane && canPatchListing(pane.entries);
+    const update = watchQueue(async names => {
+      const files = useFileStore.getState();
+      if (!active || files.panes[paneId]?.currentPath !== path) return;
+      if (names) await files.watchBatch(paneId, path, token, names, () => active);
+      else await files.refresh(paneId, true);
+    });
     const off = window.tabula.fs.onDirectoryChanged((event) => {
       if (!active || event.paneId !== paneId || event.token !== token || event.path !== path) return;
       if (event.error) {
         useFileStore.getState().showToast(`目录自动刷新不可用: ${event.error}；请手动刷新`, 'warn', 4000);
         return;
       }
-      if (useFileStore.getState().panes[paneId]?.currentPath === path) void useFileStore.getState().refresh(paneId, true);
+      void update(event.names);
     });
-    void window.tabula.fs.watchDirectory(paneId, path, token).then((result) => {
+    void window.tabula.fs.watchDirectory(paneId, path, token, incremental).then((result) => {
       if (active && !result.ok) useFileStore.getState().showToast(`目录自动刷新不可用: ${result.error.message}；请手动刷新`, 'warn', 4000);
     }).catch((error) => { if (active) useFileStore.getState().showToast(`目录自动刷新不可用: ${String(error)}；请手动刷新`, 'warn', 4000); });
     return () => { active = false; off(); void window.tabula.fs.unwatchDirectory(paneId, token).catch(() => undefined); };
-  }, [paneId, currentPath, loading, error, activeTabPath, isTrash]);
+  }, [paneId, currentPath, loading, error, activeTabPath, activeTab?.id, isTrash]);
   useEffect(() => {
     if (!activeTab) return;
     if (!activeTabPath) return;

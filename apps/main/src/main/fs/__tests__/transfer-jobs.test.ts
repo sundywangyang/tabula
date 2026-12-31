@@ -2,7 +2,7 @@
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FileOperations } from '../operations';
 import { TransferJournal } from '../transfer-journal';
 import { transferSnapshot } from '../transfer-guard';
@@ -24,6 +24,33 @@ beforeEach(async () => {
 afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
 describe('file transfer jobs', () => {
+  it('limits progress across files, publishes exact counts and only one final state', async () => {
+    const path = join(source, 'sample');
+    await writeFile(path, Buffer.alloc(8000));
+    const operations = new FileOperations(join(dir, 'backups'), async () => {}, new UndoManager());
+    const events: FileTransferJob[] = [];
+    const jobs = new TransferJobs(operations, job => events.push(job));
+    let time = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => time);
+    try {
+      vi.spyOn(operations, 'copy').mockImplementation(async (_, control) => {
+        for (let i = 0; i < 8000; i++) {
+          time = Math.floor(i / 1000) * 50;
+          control!.onFile('child-' + i);
+          control!.onBytes(1);
+        }
+        await control!.onItem(path);
+        expect(jobs.list()[0]).toMatchObject({ completedItems: 1, completedBytes: 8000, currentPath: 'child-7999' });
+        return { ok: true, data: undefined };
+      });
+      await jobs.start('copy', { sources: [path], destination }).result;
+    } finally { clock.mockRestore(); }
+    const progress = events.filter(e => e.status === 'running' && e.completedBytes > 0);
+    expect(progress.map(e => e.completedBytes)).toEqual([1, 3000, 6000]);
+    expect(events.filter(e => e.status === 'completed')).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ status: 'completed', completedBytes: 8000, completedItems: 1, currentPath: null });
+  });
+
   it('copies real files and supports undo and redo', async () => {
     const path = join(source, '测试.txt'); await writeFile(path, 'hello');
     const history = new UndoManager();
@@ -54,9 +81,29 @@ describe('file transfer jobs', () => {
     expect(await readFile(first, 'utf8')).toBe('first');
     expect(history.getUndoSize()).toBe(0);
     const retry = jobs.retry(job.id)!;
+    expect(jobs.retry(job.id)).toBeNull();
+    expect(jobs.list().find(item => item.id === job.id)?.retriedAs).toBe(retry);
+    expect(jobs.list().find(item => item.id === retry)?.retryOf).toBe(job.id);
     await jobs.waitForIdle();
     expect(jobs.list().find((item) => item.id === retry)?.status).toBe('completed');
     expect((await readdir(destination)).sort()).toEqual(['a.txt', 'big.bin']);
+  });
+
+  it('links repeated failures and only resubmits the last attempt once', async () => {
+    const path = join(source, 'missing.txt');
+    const jobs = new TransferJobs(new FileOperations(join(dir,'backups'), async () => {}, new UndoManager()), () => {});
+    const first = jobs.start('copy', { sources: [path], destination });
+    expect((await first.result).ok).toBe(false);
+    const second = jobs.retry(first.id)!;
+    await jobs.waitForIdle();
+    expect(jobs.list().find(item => item.id === second)).toMatchObject({ status: 'failed', retryOf: first.id });
+    expect(jobs.retry(first.id)).toBeNull();
+    await writeFile(path, 'available');
+    const third = jobs.retry(second)!;
+    expect(jobs.retry(second)).toBeNull();
+    await jobs.waitForIdle();
+    expect(jobs.list().filter(item => !item.retriedAs)).toMatchObject([{ id: third, retryOf: second, status: 'completed' }]);
+    expect(await readFile(join(destination, 'missing.txt'), 'utf8')).toBe('available');
   });
 
   it('restores both the source and an overwritten target when a move is cancelled', async () => {

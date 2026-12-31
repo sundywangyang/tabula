@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { basename } from '../stores/file/paths';
 import { ListChecks, X } from 'lucide-react';
 import type { FileTransferJob } from '@tabula/bridge';
+import { FileLockNotice } from './FileLockNotice';
 import './TransferPanel.css';
 
 function formatBytes(bytes: number): string {
@@ -26,7 +27,19 @@ export function TransferPanel() {
     }).catch(console.warn);
     return () => { active = false; off(); };
   }, []);
-  const activeCount = jobs.filter((job) => ['interrupted', 'queued', 'running', 'pausing', 'paused', 'cancelling'].includes(job.status)).length;
+  const byId = new Map(jobs.map(job => [job.id, job]));
+  const previous = new Set(jobs.map(job => job.retryOf));
+  const current = jobs.filter(job => !job.retriedAs && !previous.has(job.id));
+  function history(job: FileTransferJob) {
+    const attempts: FileTransferJob[] = [];
+    let prior = job.retryOf && byId.get(job.retryOf);
+    while (prior && !attempts.includes(prior)) {
+      attempts.push(prior);
+      prior = prior.retryOf && byId.get(prior.retryOf);
+    }
+    return attempts;
+  }
+  const activeCount = current.filter((job) => ['interrupted', 'queued', 'running', 'pausing', 'paused', 'cancelling'].includes(job.status)).length;
   return <>
     <button className="transfer-toggle" type="button" onClick={() => setOpen((value) => !value)} title="文件任务" aria-label="文件任务">
       <ListChecks size={13} /> 文件任务{activeCount > 0 ? ` ${activeCount}` : ''}
@@ -35,10 +48,11 @@ export function TransferPanel() {
       <header><strong>文件任务</strong><button onClick={() => setOpen(false)} aria-label="关闭文件任务面板"><X size={15} /></button></header>
       <div className="transfer-list">
         {jobs.length === 0 && <div className="transfer-empty">暂无文件任务</div>}
-        {[...jobs].sort((a, b) => {
+        {current.sort((a, b) => {
           const rank = (j: FileTransferJob) => ['running', 'paused', 'pausing', 'cancelling'].includes(j.status) ? 0 : j.queuePosition ?? Infinity;
           return rank(a) - rank(b);
         }).map((job) => {
+          const attempts = history(job);
           const from = job.currentPath || job.source || '';
         const percent = job.totalBytes && job.totalBytes > 0 ? Math.min(100, Math.round(job.completedBytes * 100 / job.totalBytes)) : job.status === 'completed' ? 100 : null;
           return <article className="transfer-job" key={job.id}>
@@ -49,11 +63,22 @@ export function TransferPanel() {
             {job.status === 'interrupted' && <div className="transfer-meta" role="status">
               {job.verified ? `核对通过，将跳过 ${job.completedItems} 项，重试 ${job.totalItems - job.completedItems} 项` : '核对源和目标后可重试，取消恢复会保留已完成的文件。'}
             </div>}
-            {job.error && <div className="transfer-error">{job.error}</div>}
+            {job.lock && <FileLockNotice lock={job.lock} />}
+            {job.error && (!job.lock || !job.failures?.length) && <div className="transfer-error">{job.error}</div>}
             {job.rollback && <div className="transfer-meta">{job.rollback === 'complete' ? '整批已回滚，需重新执行' : job.rollback === 'incomplete' ? '回滚未完成，请检查备份和目标' : '尚未写入，无需回滚'}</div>}
             {!!job.failures?.length && <details><summary>失败清单（{job.failures.length}）</summary>
               {job.failures.map((f,i) => <div style={{overflowWrap:'anywhere'}} key={i}>{f.path} · {f.message}</div>)}</details>}
             {job.warning && <div className="transfer-error">{job.warning}</div>}
+            {!!attempts.length && <details className="transfer-history">
+              <summary>{'重试历史'} · {attempts.length}</summary>
+              {attempts.map(item => <div key={item.id} style={{overflowWrap:'anywhere'}}>
+                <strong>{statusText[item.status]} · {item.completedItems}/{item.totalItems}</strong>
+                {item.rollback === 'complete' && <span> · {'已整批回滚'}</span>}
+                {item.error && <div>{item.error}</div>}
+                {item.failures?.map((failure, i) => <div key={i}>{failure.path} · {failure.message}</div>)}
+                {item.warning && <div>{item.warning}</div>}
+              </div>)}
+            </details>}
             <div className="transfer-actions">
               {job.status === 'interrupted' && <>
                 <button onClick={() => void window.tabula.transfers.control(job.id,'verify')}>核对源和目标</button>

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { unpackDirectory } from '@tabula/bridge';
 import { decodeDirectoryFlags, decodeListing } from '../attributes';
 
 const encoded = (name: string) => Buffer.from(name, 'utf16le').toString('base64');
@@ -66,6 +67,30 @@ describe('large directory metadata', () => {
     const listing = decodeListing(Buffer.from('\0\0' + '4:513:1234:' + encoded(name) + '\n.\n'));
     expect(listing.localFile?.(name, name)).toBeUndefined();
     expect(listing.flags.get(name)).toEqual({ cloudState: 'online', size: 513, mtime: 1234 });
+  });
+
+  it('packs in readdir order and refuses to pair changed names, missing stats or flags by position', () => {
+    const files = [{ name }, { name: 'other.TXT' }];
+    const first = record(name, 0o100444), second = record(files[1].name);
+    const complete = Buffer.from('\0\0.\r\n');
+    const native = Buffer.concat([first, second, complete]);
+    const ordered = attributes(native);
+    expect(ordered).toStrictEqual(attributes(Buffer.concat([second, first, complete])));
+    expect(ordered[0]).toMatchObject({ name, ext: '.txt', mode: 0o100444 });
+    expect(ordered[1]).toMatchObject({ name: files[1].name, mode: 0o100666 });
+    const raced = decodeListing(native, [{ name: 'renamed' }, files[1]]);
+    expect(raced.records).toBeUndefined();
+    expect(raced.localFile?.('renamed', 'C:/renamed')).toBeUndefined();
+    expect(decodeListing(Buffer.concat([first, complete]), files).records).toBeUndefined();
+    expect(decodeListing(Buffer.concat([first, end]), files).flags.get(hidden)).toEqual({ isHidden: true });
+    for (const bad of [native.subarray(0, -3), native.subarray(0, -6), Buffer.concat([record(name, 0), second, complete]),
+      Buffer.concat([first, first, complete])]) expect(() => decodeListing(bad, files)).toThrow();
+
+    function attributes(output: Buffer) {
+      const { records } = decodeListing(output, files);
+      expect(records?.byteLength).toBe(108);
+      return unpackDirectory({ path: 'C:/', prefix: 'C:/', total: 2, names: JSON.stringify(files.map(f => f.name)), records: records! }).entries;
+    }
   });
 
   it('rejects truncation, invalid modes, conflicting attributes, odd names and duplicates', () => {

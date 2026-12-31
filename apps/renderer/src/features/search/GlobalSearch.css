@@ -347,7 +347,7 @@
 }
 
 .gs-stats { white-space: normal; overflow-y: auto; max-height: 190px; flex-shrink: 0; line-height: 1.55; color: var(--fg-secondary); }
-.gs-scope, .gs-reasons { overflow-wrap: anywhere; }
+.gs-scope, .gs-reasons, .gs-progress { overflow-wrap: anywhere; }
 .gs-stats button { color: var(--fg-primary); background: var(--accent-soft); border: 1px solid var(--border-strong); font-size: 12px; padding: 3px 9px; border-radius: 6px; margin: 4px 4px 0; cursor: pointer; }
 .gs-stats summary { cursor: pointer; }
 

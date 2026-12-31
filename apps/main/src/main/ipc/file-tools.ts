@@ -10,7 +10,9 @@ export function registerFileToolsHandlers(ctx: IpcContext, operations: FileOpera
   const tools = new FileToolsService(progress => {
     for (const window of ctx.windowManager.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IpcChannels.TOOLS_PROGRESS, progress);
   }, operations, path => shell.trashItem(path));
-  ipcMain.handle(IpcChannels.TOOLS_RUN, (_event, method, input) => tools.run(method, input));
+  ipcMain.handle(IpcChannels.TOOLS_RUN, ({ sender }, method, input) => tools.run(method, input, progress => {
+    if (!sender.isDestroyed()) sender.send(IpcChannels.TOOLS_PROGRESS, progress);
+  }));
 
 }
 

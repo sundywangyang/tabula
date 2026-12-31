@@ -97,10 +97,11 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
   },
 
   /** P4 v1: 执行递归搜索 */
-  runGlobalSearch: async (query, rootPath, fileType, criteria = get().globalSearch.criteria ?? {}, allDepths = false, limit = 500) => {
+  runGlobalSearch: async (query, rootPath, fileType, criteria = get().globalSearch.criteria ?? {}, allDepths = false, limit = 500, continuation) => {
     interrupt();
     const requestId = searchSequence;
-    const { roots, indexed, refreshIndex } = get().globalSearch;
+    const previous = get().globalSearch;
+    const { roots, indexed, refreshIndex } = previous;
     if (indexed) allDepths = true;
     if (!query.trim() && fileType === 'all' && Object.values(criteria).every(value => value === undefined)) {
       set((s) => ({
@@ -118,8 +119,8 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
     set((s) => ({
       globalSearch: {
         ...s.globalSearch, query, fileType, rootPath, scanning: true, refreshIndex: false, scanError: null, criteria,
-        cancelled: false, allDepths, limit, coverage: undefined, hasSearched: false,
-        entries: [], results: [], page: 0, selectedIndex: 0, truncated: false,
+        cancelled: false, allDepths, limit, coverage: undefined, hasSearched: false, continuation: undefined,
+        ...(!continuation && { entries: [], results: [], page: 0, selectedIndex: 0 }), truncated: false,
       },
     }));
 
@@ -133,7 +134,7 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
       ...criteria,
     };
     let res;
-    try { res = await window.tabula.fs.search(request); } catch (error) { res = { ok: false as const, error: { message: String(error) } }; }
+    try { res = await window.tabula.fs.search(continuation ? { ...request, continuation } : request); } catch (error) { res = { ok: false as const, error: { message: String(error) } }; }
     if (requestId !== searchSequence || !get().globalSearch.open) return;
 
     if (!res.ok) {
@@ -148,7 +149,7 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
       return;
     }
 
-    const entries: GlobalSearchHit[] = res.data.entries.map((e) => ({
+    const page: GlobalSearchHit[] = res.data.entries.map((e) => ({
       name: e.name,
       path: e.path,
       isDirectory: e.isDirectory,
@@ -159,7 +160,9 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
       score: e.score,
       matchType: e.matchType,
     }));
-
+    const entries = continuation
+      ? previous.entries.concat(page).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      : page;
     set((s) => ({
       globalSearch: {
         ...s.globalSearch,
@@ -168,7 +171,8 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
         results: entries,
         selectedIndex: 0,
         page: 0,
-        elapsedMs: res.data.elapsedMs, request, queriedAt: Date.now(),
+        elapsedMs: (continuation ? previous.elapsedMs : 0) + res.data.elapsedMs, request, queriedAt: Date.now(),
+        continuation: res.data.continuation,
         truncated: res.data.truncated,
         coverage: res.data.coverage,
         cancelled: res.data.coverage?.cancelled,
@@ -179,7 +183,8 @@ export const createSearchSlice: FileSlice<Actions> = (set, get) => {
 
   closeGlobalSearch: () => {
     interrupt();
-    set((s) => ({ globalSearch: { ...s.globalSearch, open: false, query: '' } }));
+    if (get().globalSearch.continuation) void window.tabula.fs.cancelSearch?.().catch(() => {});
+    set((s) => ({ globalSearch: { ...s.globalSearch, open: false, continuation: undefined, query: '' } }));
   },
 
   setGlobalSearchQuery: (q) => {

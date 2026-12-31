@@ -171,9 +171,10 @@ export interface TabulaAPI {
     readFileClipboard(): Promise<Result<NativeFileClipboard>>;
     writeFileClipboard(paths: string[], mode: 'copy' | 'cut'): Promise<Result<NativeFileClipboard>>;
     clearFileClipboard(sequence: number): Promise<Result<boolean>>;
-    watchDirectory(paneId: string, path: string, token: string): Promise<Result<void>>;
+    watchDirectory(paneId: string, path: string, token: string, incremental?: boolean): Promise<Result<void>>;
+    readWatchBatch?(paneId: string, path: string, token: string, names: string[]): Promise<FsEntry[] | null>;
     unwatchDirectory(paneId: string, token: string): Promise<void>;
-    onDirectoryChanged(listener: (event: { paneId: string; path: string; token: string; error?: string }) => void): () => void;
+    onDirectoryChanged(listener: (event: import('./types').DirectoryWatchEvent) => void): () => void;
     readFile(path: string, encoding?: 'utf-8' | 'binary'): Promise<Result<string | ArrayBuffer>>;
     readRtf(path: string): Promise<Result<string>>;
     /** Create an empty file exclusively. Never replace an existing entry. */
@@ -351,7 +352,7 @@ export interface TabulaAPI {
     get<K extends keyof AppConfig>(key: K): Promise<AppConfig[K]>;
     set<K extends keyof AppConfig>(key: K, value: AppConfig[K]): Promise<void>;
     all(): Promise<AppConfig>;
-    organizer?(): Promise<Pick<AppConfig, 'smartCollections' | 'namedWorkspaces'>>;
+    organizer?(): Promise<Pick<AppConfig, 'smartCollections' | 'namedWorkspaces'> & { shelfCount?: number }>;
     getFolderView(path: string): Promise<FolderViewSettings | null>;
     setFolderView(path: string, patch: FolderViewSettings, rememberDefault?: boolean): Promise<void>;
   };

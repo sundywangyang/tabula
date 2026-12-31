@@ -173,10 +173,11 @@ const api: TabulaAPI = {
     readFileClipboard: () => ipcRenderer.invoke(IpcChannels.FS_READ_FILE_CLIPBOARD),
     writeFileClipboard: (paths, mode) => ipcRenderer.invoke(IpcChannels.FS_WRITE_FILE_CLIPBOARD, paths, mode),
     clearFileClipboard: (sequence) => ipcRenderer.invoke(IpcChannels.FS_CLEAR_FILE_CLIPBOARD, sequence),
-    watchDirectory: (paneId, path, token) => ipcRenderer.invoke(IpcChannels.FS_WATCH_DIRECTORY, paneId, path, token),
+    watchDirectory: (paneId, path, token, incremental) => ipcRenderer.invoke(IpcChannels.FS_WATCH_DIRECTORY, paneId, path, token, incremental),
+    readWatchBatch: (paneId, path, token, names) => ipcRenderer.invoke(IpcChannels.FS_READ_WATCH_BATCH, paneId, path, token, names),
     unwatchDirectory: (paneId, token) => ipcRenderer.invoke(IpcChannels.FS_UNWATCH_DIRECTORY, paneId, token),
     onDirectoryChanged: (listener) => {
-      const wrapped = (_event: IpcRendererEvent, payload: { paneId: string; path: string; token: string; error?: string }) => listener(payload);
+      const wrapped = (_event: IpcRendererEvent, payload: import('@tabula/bridge').DirectoryWatchEvent) => listener(payload);
       ipcRenderer.on(IpcChannels.FS_DIRECTORY_CHANGED, wrapped);
       return () => ipcRenderer.removeListener(IpcChannels.FS_DIRECTORY_CHANGED, wrapped);
     },

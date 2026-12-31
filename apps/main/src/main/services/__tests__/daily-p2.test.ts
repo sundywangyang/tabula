@@ -6,6 +6,7 @@ import { FileOperations } from '../../fs/operations';
 import { UndoManager } from '../../undo/undo-manager';
 import { getArchiveProvider } from '../../providers/archive';
 import { collectionFiles } from '../collections';
+import { editShelf, planShelf } from '../file-shelf';
 import { compareFolders, incrementalCopy } from '../folder-compare';
 import { FileScanner } from '../scanner';
 import { recycleDuplicates } from '../duplicate-cleanup';
@@ -52,6 +53,47 @@ describe('12 · smart collections', () => {
   });
 });
 
+describe('file shelf', () => {
+  async function reference(path: string) {
+    const stat = await fs.stat(path);
+    return { path, birthtime: stat.birthtimeMs, isDirectory: stat.isDirectory(),
+      fileId: [stat.dev, stat.ino, stat.ctimeMs].join(':') };
+  }
+  it('deduplicates paths, reserves originals and clears references without touching either source', async () => {
+    const other = join(root, 'C');
+    await fs.mkdir(other);
+    const files = [join(left,'icon.png'),join(other,'icon.png'),join(other,'icon (2).png')];
+    for (const [i, file] of files.entries()) await fs.writeFile(file, String(i));
+    const refs = await Promise.all(files.map(reference));
+    const saved = editShelf([], { add: [...refs, refs[0]] });
+    const plan = await planShelf(saved, right);
+    expect(plan.map(row => row.destination)).toEqual(['icon.png', 'icon (3).png', 'icon (2).png'].map(x => join(right,x)));
+    expect(plan[1].conflict).toBe(true);
+    expect(editShelf(saved, { remove: files })).toEqual([]);
+    expect(await Promise.all(files.map(path => fs.readFile(path,'utf8')))).toEqual(['0','1','2']);
+    expect(await fs.readdir(right)).toEqual([]);
+  });
+  it('distinguishes edits, replacement, lost files, unavailable parents and recursive copies', async () => {
+    const path = join(left, 'source');
+    await fs.writeFile(path, 'a');
+    const ref = await reference(path);
+    await fs.appendFile(path, 'b');
+    const [plan] = await planShelf([ref], right);
+    expect(plan.state).toBe('ready');
+    await fs.rename(path, path + '.old');
+    await fs.writeFile(path, 'xy');
+    expect((await planShelf([ref]))[0].state).toBe('replaced');
+    const blocked = await operations.copy({ sources: [path], destination: right, expectedSources: [plan.version!] });
+    expect(blocked.ok).toBe(false);
+    expect(await fs.readdir(right)).toEqual([]);
+    await fs.unlink(path);
+    expect((await planShelf([ref]))[0].state).toBe('missing');
+    expect((await planShelf([await reference(left)], left))[0].state).toBe('recursive');
+    await fs.rename(left, left + '.offline');
+    expect((await planShelf([ref]))[0].state).toBe('offline');
+  });
+});
+
 describe('14 · directory comparison',()=>{
   it('compares content, skips excluded directories, preserves destination and copies nested additions',async()=>{
     await fs.mkdir(join(left,'Temp'));await fs.writeFile(join(left,'Temp','omit'),'ignored');
@@ -71,6 +113,26 @@ describe('14 · directory comparison',()=>{
     expect(await fs.readFile(join(right,'dir','new'),'utf8')).toBe('yes');
     expect(await fs.readdir(right)).not.toContain('Temp');
     expect((await compareFolders(request)).items.filter(i=>i.copy)).toHaveLength(0);
+  });
+  it('publishes classified differences without authority to execute, then checks even unselected bytes', async () => {
+    const target = join(right, 'unselected');
+    await fs.writeFile(target, 'old');
+    await fs.writeFile(join(left, 'new'), 'source');
+    await fs.writeFile(join(left, 'same'), 'hi');
+    await fs.writeFile(join(right, 'same'), 'hi');
+    let token: string | undefined;
+    const plan = await compareFolders(request, partial => {
+      token = partial.version;
+      expect(partial.equal).toBe(1);
+      expect(partial.items.map(row => row.status)).toEqual(['left', 'right']);
+    });
+    expect(token).toBe('');
+    await expect(incrementalCopy({ ...request, version: token! }, operations)).rejects.toThrow('尚未核对');
+    const time = (await fs.stat(target)).mtime;
+    await fs.writeFile(target, 'NEW');
+    await fs.utimes(target, time, time);
+    await expect(incrementalCopy({ ...request, version: plan.version, selected: ['new'] }, operations)).rejects.toThrow('重新比较');
+    expect(await fs.readdir(right)).not.toContain('new');
   });
   it('reverses direction and refuses stale plans, including same-size edits',async()=>{
     const a=join(left,'file'),b=join(right,'file');

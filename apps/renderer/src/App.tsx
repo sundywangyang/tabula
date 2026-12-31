@@ -11,6 +11,7 @@
  *     重组件(Settings/PreviewPanel/GlobalSearch)走 React.lazy + Suspense 懒加载
  */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useShelf } from './stores/file/shelf';
 import { ensureStartupDirectory } from './stores/startup-directory';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -59,6 +60,7 @@ import './styles/app.css';
 const PreviewPanel = lazy(() =>
   import('./features/preview/PreviewPanel').then((m) => ({ default: m.PreviewPanel })),
 );
+const FileShelf = lazy(() => import('./features/organizer/FileShelf'));
 const GlobalSearch = lazy(() =>
   import('./features/search/GlobalSearch').then((m) => ({ default: m.GlobalSearch })),
 );
@@ -68,10 +70,12 @@ const Settings = lazy(() =>
 
 function FileOverlays() {
   const previewOpen = useFileStore(s => !!s.previewState);
+  const shelfPane = useShelf(state => state.paneId);
   const searchOpen = useFileStore(s => s.globalSearch.open);
   return (
     <>
       {previewOpen && <Suspense fallback={null}><PreviewPanel /></Suspense>}
+      {shelfPane && <Suspense fallback={null}><FileShelf paneId={shelfPane}/></Suspense>}
       {searchOpen && <Suspense fallback={null}><GlobalSearch /></Suspense>}
     </>
   );

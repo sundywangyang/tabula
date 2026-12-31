@@ -8,12 +8,13 @@
  *  - listDrives:走 DriveProvider(Win PowerShell / macOS df+mount / Linux df+findmnt)
  *  - 其他:全平台一致(Node fs API)
  */
+import { randomUUID } from 'node:crypto';
 import nodeFs, { promises as fs, statfsSync, type Stats } from 'node:fs';
 import { join, basename, extname, isAbsolute, sep } from 'node:path';
-import type { DriveInfo, FsEntry, ListDirResult, Result, SearchRequest, SearchResult, SearchHit, SearchCoverage, FileTypeFilter } from '@tabula/bridge';
+import type { DriveInfo, FsEntry, ListDirResult, LocalFileTransfer, Result, SearchRequest, SearchResult, SearchHit, SearchCoverage, FileTypeFilter } from '@tabula/bridge';
 import { pathKey } from './path-safety';
 import { folderShortcut } from './open-path';
-import { directoryFlags, fileFlags, listingMetadata } from './attributes';
+import { fileFlags, listingMetadata, ordinaryWatchFile } from './attributes';
 import { isVisible } from '@tabula/core/visibility';
 import { getDriveProvider } from '../providers/drive';
 export { move } from './move';
@@ -52,7 +53,7 @@ export async function checkDirectory(path: string, shell?: Pick<Electron.Shell, 
 
 // Only IPC pane listings can consume a lazy sequence. Keep the array contract
 // for callers that sort, filter or otherwise retain the results.
-type LocalFiles = { path: string; prefix: string; total: number; entries: Iterable<FsEntry> };
+type LocalFiles = LocalFileTransfer & { entries: Iterable<{ name: string; path: string }> };
 export function listDir(path: string, signal?: AbortSignal, scope?: 'folders'): Promise<Result<ListDirResult>>;
 export function listDir(path: string, signal: AbortSignal, scope: 'folders' | undefined, streamFiles: boolean): Promise<Result<ListDirResult | LocalFiles>>;
 export async function listDir(path: string, signal?: AbortSignal, scope?: 'folders', streamFiles = false): Promise<Result<ListDirResult | LocalFiles>> {
@@ -63,22 +64,22 @@ export async function listDir(path: string, signal?: AbortSignal, scope?: 'folde
     // Follow links only when needed to decide whether the target is a directory.
     const entries = scope === 'folders' ? raw.filter(item => item.isDirectory() || item.isSymbolicLink()) : raw;
     if (!entries.length) return ok({ path, entries: [], total: 0 });
-    const metadata = await listingMetadata(path, raw.length, signal, scope === 'folders');
-    const attributes = metadata.flags;
-    signal?.throwIfAborted();
     // readdir supplies single names. Normalize the shared parent once.
     const prefix = isAbsolute(path) ? join(path, sep) : null;
+    const metadata = await listingMetadata(path, raw, signal, scope === 'folders', streamFiles && !!prefix);
+    const attributes = metadata.flags;
+    signal?.throwIfAborted();
     // No folder-icon enrichment or link resolution is needed in this case.
     // Avoid retaining an entire second array of metadata during IPC packing.
-    const { localFile, hasFile } = metadata;
-    if (streamFiles && prefix && localFile && hasFile &&
-        entries.every(item => item.isFile() && hasFile(item.name))) {
-      const files = {
+    if (streamFiles && prefix && metadata.records) {
+      const names = entries.map(item => item.name);
+      // Tags and rename tracking only need paths. Build them on demand.
+      const paths = {
         *[Symbol.iterator]() {
-          for (const { name } of entries) yield localFile!(name, prefix + name)!;
+          for (const name of names) yield { name, path: prefix + name };
         },
       };
-      return ok({ path, prefix, total: entries.length, entries: files });
+      return ok({ path, prefix, total: names.length, entries: paths, names: JSON.stringify(names), records: metadata.records });
     }
     const items = new Array<FsEntry>(entries.length);
     let next = 0;
@@ -231,6 +232,28 @@ export async function exists(path: string): Promise<boolean> {
   }
 }
 
+export async function readWatchBatch(folder: string, names: string[]): Promise<FsEntry[] | null> {
+  const entries: FsEntry[] = [];
+  try {
+    for (let i = 0; i < names.length; i += 8) {
+      const chunk = await Promise.all(names.slice(i, i + 8).map(async name => {
+        const path = join(folder, name);
+        if (!await ordinaryWatchFile(path, name)) return null;
+        const s = await fs.lstat(path);
+        if (!s.isFile() || s.isSymbolicLink() || !s.ino) return null;
+        return { path, name, ext: extname(name).toLowerCase(), isFile: true, isDirectory: false, isSymlink: false,
+          mode: s.mode, size: s.size, fileId: `${s.dev}:${s.ino}:${s.ctimeMs}`, mtime: s.mtimeMs,
+          ctime: s.ctimeMs, birthtime: s.birthtimeMs, atime: s.atimeMs };
+      }));
+      for (const entry of chunk) {
+        if (!entry) return null;
+        entries.push(entry);
+      }
+    }
+    return entries;
+  } catch { return null; }
+}
+
 export async function stat(path: string): Promise<Result<FsEntry>> {
   try {
     const s = await fs.stat(path);
@@ -316,7 +339,15 @@ function computeMatchScore(name: string, query: string): { score: number; matchT
  * 递归搜索目录
  */
 interface IndexedName { name: string; directory: boolean; link: boolean; isHidden?: boolean; isSystem?: boolean }
-export interface SearchIndex { key?: string; created?: number; folders?: Map<string, IndexedName[]> }
+interface SearchFrame { path: string; depth: number; offset: number; entries?: IndexedName[] }
+interface SearchCursor {
+  key: string; token: string; stacks: SearchFrame[][]; next: number;
+  visited: Set<string>; coverage: SearchCoverage;
+}
+export interface SearchIndex {
+  key?: string; created?: number; folders?: Map<string, IndexedName[]>;
+  cursor?: SearchCursor;
+}
 
 export async function search(req: SearchRequest, signal?: AbortSignal, index?: SearchIndex): Promise<Result<SearchResult>> {
   const startTime = Date.now();
@@ -339,57 +370,86 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
     return mapError(new Error('搜索范围无效，最多支持 32 个根目录'), path);
   }
   const indexKey = JSON.stringify([roots, req.visibility]);
-  if (index && (!req.indexed || !index.folders || req.refreshIndex || index.key !== indexKey)) {
+  const key = JSON.stringify([indexKey, path, query, maxDepth, req.allDepths, maxResults, fileType,
+    req.indexed, req.minSize, req.maxSize, req.modifiedAfter, req.modifiedBefore]);
+  const prior = req.continuation ? index?.cursor : undefined;
+  if (req.continuation && (!prior || prior.key !== key || prior.token !== req.continuation || req.refreshIndex)) {
+    return mapError(new Error('搜索进度已失效，请重新搜索'), path);
+  }
+  if (index) index.cursor = undefined;
+  if (index && !prior && (!req.indexed || !index.folders || req.refreshIndex || index.key !== indexKey)) {
     index.key = indexKey;
     index.created = Date.now();
     index.folders = req.indexed ? new Map() : undefined;
   }
   const cache = req.indexed ? index?.folders : undefined;
-  const seen = new Set<string>();
-  let currentRoot = path;
   const results: SearchHit[] = [];
-
-  const coverage: SearchCoverage = {
+  // Reserve explicit roots before traversal, so a nested root always has its
+  // own depth budget, independent of which parent gets the first turn.
+  const visited = prior?.visited ?? new Set<string>();
+  const stacks: SearchFrame[][] = prior?.stacks ?? roots.map(root => {
+    const id = pathKey(root);
+    if (visited.has(id)) return [];
+    visited.add(id);
+    return [{ path: root, depth: 0, offset: 0 }];
+  });
+  const coverage: SearchCoverage = prior ? structuredClone(prior.coverage) : {
     ...(cache && { indexedAt: index?.created }),
+    roots: roots.map((path, i) => ({ path, scanned: 0, state: stacks[i].length ? 'pending' : 'complete' })),
     depthLimited: 0, unreadable: 0, hidden: 0, links: 0, skippedPaths: [],
     hitLimit: false, scanLimit: false, cancelled: false, scanned: 0,
   };
+  coverage.hitLimit = coverage.scanLimit = false;
+  const rootStats = coverage.roots!;
+  const scanEnd = coverage.scanned + 100000;
+  let next = prior?.next ?? 0;
+  let yieldAt = coverage.scanned + 4096;
   const skip = (reason: 'depthLimited' | 'unreadable' | 'hidden' | 'links', path: string) => {
     coverage[reason]++;
     if (coverage.skippedPaths.length < 20) coverage.skippedPaths.push(path);
   };
-  const stopped = () => {
-    if (signal?.aborted) coverage.cancelled = true;
-    return coverage.cancelled || coverage.hitLimit || coverage.scanLimit;
-  };
   const criteria = req;
   const needle = query.trim();
   const visibility = req.visibility ?? { showHidden: false, showDotFiles: false, showSystem: false };
-  const visit = async (dirPath: string, currentDepth: number): Promise<void> => {
-    if (stopped()) return;
-    if (roots.length > 1) {
-      const key = pathKey(dirPath);
-      if (seen.has(key)) return;
-      seen.add(key);
-    }
-    let entries = cache?.get(dirPath);
-    try {
-      if (!entries) {
-        const raw = await fs.readdir(dirPath, { withFileTypes: true });
-        const flags = await directoryFlags(dirPath);
-        entries = raw.slice(0, 100001 - coverage.scanned).map(e => ({
-          name: e.name, directory: e.isDirectory(), link: e.isSymbolicLink(), ...flags.get(e.name),
-        }));
-        if (cache && !signal?.aborted) cache.set(dirPath, entries);
+
+  async function scanTurn(i: number) {
+    const stack = stacks[i];
+    const progress = rootStats[i];
+    const currentRoot = roots[i];
+    progress.state = 'partial';
+    let remaining = Math.min(512, Math.max(1, Math.floor(maxResults / roots.length)));
+    while (stack.length && !signal?.aborted) {
+      const frame = stack[stack.length - 1];
+      const dirPath = frame.path;
+      if (frame.entries && frame.offset >= frame.entries.length) { stack.pop(); continue; }
+      if (remaining <= 0 || coverage.scanned >= scanEnd || results.length >= maxResults) break;
+      if (!frame.entries) {
+        try {
+          let entries = cache?.get(dirPath);
+          if (!entries) {
+            const raw = await fs.readdir(dirPath, { withFileTypes: true });
+            if (signal?.aborted) return;
+            const { flags } = await listingMetadata(dirPath, raw, signal, true);
+            if (signal?.aborted) return;
+            // An index never caches a prefix cut off by this page's quota.
+            entries = raw.map(e => ({
+              name: e.name, directory: e.isDirectory(), link: e.isSymbolicLink(), ...flags.get(e.name),
+            }));
+            cache?.set(dirPath, entries);
+          }
+          frame.entries = entries;
+          continue;
+        } catch (error) {
+          if (frame.depth === 0 && roots.length === 1) throw error;
+          if (frame.depth === 0) progress.state = 'unreadable';
+          skip('unreadable', dirPath);
+          stack.pop();
+          continue;
+        }
       }
-    } catch (error) {
-      if (currentDepth === 0 && roots.length === 1) throw error;
-      skip('unreadable', dirPath);
-      return;
-    }
-    for (const entry of entries) {
-      if (stopped()) return;
-      if (coverage.scanned >= 100000) { coverage.scanLimit = true; return; }
+      const entry = frame.entries[frame.offset++];
+      remaining--;
+      progress.scanned++;
       coverage.scanned++;
       const fullPath = join(dirPath, entry.name);
       if (!isVisible(entry, visibility)) {
@@ -427,33 +487,48 @@ export async function search(req: SearchRequest, signal?: AbortSignal, index?: S
           score: matchResult.score,
           matchType: matchResult.matchType,
         });
-
-
-        if (results.length >= maxResults) { coverage.hitLimit = true; return; }
       }
-      if (entry.link) {
-        skip('links', fullPath);
-      } else if (entry.directory) {
-        if (!req.allDepths && currentDepth >= maxDepth) skip('depthLimited', fullPath);
-        else await visit(fullPath, currentDepth + 1);
+      // Save pending descent even if this directory itself filled the hit page.
+      if (entry.link) skip('links', fullPath);
+      else if (entry.directory) {
+        const id = pathKey(fullPath);
+        if (visited.has(id)) continue;
+        if (!req.allDepths && frame.depth >= maxDepth) skip('depthLimited', fullPath);
+        else {
+          visited.add(id);
+          stack.push({ path: fullPath, depth: frame.depth + 1, offset: 0 });
+        }
       }
     }
-  };
-  try {
-    for (const root of roots) {
-      currentRoot = root;
-      await visit(root, 0);
-      if (stopped()) break;
-    }
-  } catch (error) {
-    return mapError(error, path);
+    if (!stack.length && progress.state !== 'unreadable') progress.state = 'complete';
   }
+  try {
+    while (!signal?.aborted && stacks.some(stack => stack.length)) {
+      if (results.length >= maxResults) { coverage.hitLimit = true; break; }
+      if (coverage.scanned >= scanEnd) { coverage.scanLimit = true; break; }
+      const i = next;
+      next = (next + 1) % stacks.length;
+      if (stacks[i].length) await scanTurn(i);
+      // Indexed no-match scans would otherwise monopolize the event loop.
+      if (coverage.scanned >= yieldAt) {
+        yieldAt = coverage.scanned + 4096;
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+    }
+  } catch (error) { return mapError(error, path); }
 
+  coverage.cancelled = !!signal?.aborted;
+  let continuation: string | undefined;
+  if (index && !coverage.cancelled && (coverage.scanLimit || coverage.hitLimit)) {
+    continuation = randomUUID();
+    index.cursor = { key, token: continuation, stacks, next, visited, coverage };
+  }
   // 按分数降序排序
   results.sort((a, b) => b.score - a.score);
 
   return ok({
     entries: results,
+    ...(continuation && { continuation }),
     total: results.length,
     elapsedMs: Date.now() - startTime,
     coverage,

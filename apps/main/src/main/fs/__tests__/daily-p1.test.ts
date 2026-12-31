@@ -38,6 +38,26 @@ it('07 searches independent roots, deduplicates overlapping paths and refreshes 
   expect(index.folders).toBeUndefined();
 });
 
+it('rotates roots and continues a matching directory exactly once across hit pages', async () => {
+  const child = join(from, 'result');
+  await fs.mkdir(child);
+  await fs.writeFile(join(child, 'result.txt'), 'a');
+  await fs.writeFile(join(to, 'result.txt'), 'b');
+  const index: SearchIndex = {};
+  const req = { path: from, roots: [from, to, child], maxResults: 1, query: 'result', indexed: true };
+  const first = await search(req, undefined, index);
+  if (!first.ok || !first.data.continuation) throw Error('expected cursor');
+  expect(first.data.entries.map(x => x.path)).toEqual([child]);
+  const second = await search({ ...req, continuation: first.data.continuation }, undefined, index);
+  if (!second.ok || !second.data.continuation) throw Error('expected cursor');
+  expect(second.data.entries.map(x => x.path)).toEqual([join(to, 'result.txt')]);
+  expect((await search({ ...req, continuation: first.data.continuation }, undefined, index)).ok).toBe(false);
+  const third = await search({ ...req, continuation: second.data.continuation }, undefined, index);
+  expect(third).toMatchObject({ ok: true, data: { entries: [{ path: join(child, 'result.txt') }],
+    coverage: { scanned: 3 }, truncated: false } });
+  expect(index.cursor).toBeUndefined();
+});
+
 async function pausedJob() {
   const file = join(from, 'first.dat');
   await fs.writeFile(file, Buffer.alloc(4 * 1024 * 1024, 7));

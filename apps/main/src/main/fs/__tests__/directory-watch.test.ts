@@ -50,6 +50,37 @@ describe('directory watch subscriptions', () => {
     expect(watchers[1].close).toHaveBeenCalledOnce();
   });
 
+  it('batches continuous names with a fixed deadline and always reconciles at idle', () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    let change!: (event: string, name: string | null) => void;
+    const manager = new DirectoryWatchManager(notify, ((_path: string, _opts: object, handler: typeof change) => {
+      change = handler;
+      return Object.assign(new EventEmitter(), { close: vi.fn() });
+    }) as unknown as typeof watch);
+    manager.start(5, 'p', 'C', 'live', true);
+    expect(manager.accepts(6, 'p', 'C', 'live')).toBeFalsy();
+    for (let i = 0; i < 5; i++) {
+      change('change', i < 3 ? 'x' : 'y');
+      vi.advanceTimersByTime(100);
+    }
+    expect(notify.mock.calls[0][1].names).toEqual(['x', 'y']);
+    change('change', 'z');
+    vi.advanceTimersByTime(180);
+    expect(notify.mock.calls[1][1].names).toEqual(['z']);
+    vi.advanceTimersByTime(140);
+    expect(notify.mock.calls[2][1].names).toBeUndefined();
+    for (let i = 0; i < 5; i++) {
+      change('rename', '../escape');
+      vi.advanceTimersByTime(100);
+    }
+    expect(notify.mock.calls[3][1].names).toBeUndefined();
+    change('change', null);
+    manager.stopOwner(5);
+    vi.runAllTimers();
+    expect(notify).toHaveBeenCalledTimes(4);
+  });
+
   it('reports watcher failures and releases the subscription', () => {
     const watcher = Object.assign(new EventEmitter(), { close: vi.fn() });
     const notify = vi.fn();

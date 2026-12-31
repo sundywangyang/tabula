@@ -9,6 +9,7 @@ import { copy } from './copy';
 import { move } from './move';
 import { assertAbsent, containsPath, fileError, pathExists, pathKey, samePath } from './path-safety';
 import { mapError, ok } from './result';
+import { fileLocks, operationError } from './file-locks';
 import { checkCancelled, copyControlled, type TransferControl } from './transfer-control';
 async function matchesSearch(path: string, versions: SearchVersion[]) {
   const expected = versions.find(item => item.path === path);
@@ -26,7 +27,7 @@ export interface OperationHooks {
 }
 
 function unwrap<T>(result: Result<T>): T {
-  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+  if (!result.ok) throw Object.assign(new Error(result.error.message), result.error);
   return result.data;
 }
 
@@ -90,7 +91,7 @@ export class FileOperations {
       });
       return ok(undefined);
     } catch (error) {
-      return mapError(error);
+      return operationError(error);
     }
   }
 
@@ -183,7 +184,8 @@ export class FileOperations {
           if (activeControl) checkCancelled(activeControl.signal);
           activeControl?.onFile(plan.source);
           await activeControl?.checkpoint?.();
-          if (expected && !await matchesSearch(plan.source, expected)) throw fileError('EBUSY', `搜索后已变化，已停止移动 ${plan.source}`);
+          if (expected && !await matchesSearch(plan.source, expected)) throw fileError('EBUSY',
+            mode === 'copy' ? '源文件在预演后已变化，请重新确认' : `搜索后已变化，已停止移动 ${plan.source}`);
           plan.copiedStage = false;
           plan.removalStarted = false;
           // Write to a private name first. A failed copy must not remove a racing destination.
@@ -494,7 +496,12 @@ export class FileOperations {
           }
         });
         return { ...ok(undefined), items };
-      } catch (error) { return { ...mapError(error), items }; }
+      } catch (error) {
+        const result = await operationError(error);
+        const item = pending.find(item => item.status === 'failed');
+        if (item && result.error.lock) item.lock = result.error.lock;
+        return { ...result, items };
+      }
     }
 
     const backup = join(this.backupRoot, randomUUID());
@@ -504,6 +511,7 @@ export class FileOperations {
     }));
     let backedUp = false;
     let active = pending[0];
+    let trashFailure: string | undefined;
     const result = await this.execute(`删除 ${plans.length} 项`, async () => {
       for (const plan of plans) {
         active = plan.item;
@@ -528,7 +536,8 @@ export class FileOperations {
         for (const plan of plans) {
           active = plan.item;
           await assertUnchanged(plan.path, plan.signature!);
-          await this.trashItem(plan.path);
+          try { await this.trashItem(plan.path); }
+          catch (error) { trashFailure = plan.path; throw error; }
           deleted.push(plan);
           plan.item.status = 'success';
           plan.restored = false;
@@ -555,7 +564,15 @@ export class FileOperations {
         plan.signature = await fingerprint(plan.path);
       }
     }, backup, pending.map(item => item.path));
-    if (!result.ok) failed(active, result.error.message);
+    if (!result.ok) {
+      failed(active, result.error.message);
+      // Electron's shell.trashItem may reject without a Node errno or path.
+      if (trashFailure && !result.error.path) {
+        const lock = await fileLocks(trashFailure);
+        if (lock) result.error.lock = lock;
+      }
+      if (result.error.lock) active.lock = result.error.lock;
+    }
     return { ...result, items };
   }
 }

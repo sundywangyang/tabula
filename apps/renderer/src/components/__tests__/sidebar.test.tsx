@@ -78,7 +78,9 @@ it('starts compact and restores folder choices and group visibility after remoun
   await act(async () => root.render(null));
   await render();
   expect(container.textContent).toContain('音乐');
-  expect(buttons('.organizer .sidebar-item')).toHaveLength(4);
+  expect(buttons('.organizer .sidebar-item').map(el => el.textContent)).toEqual([
+    '暂存区', '智能文件夹', '工作区', '目录比较', '云盘与网络',
+  ]);
   expect(buttons('.sidebar-drive')).toHaveLength(0);
   await click('.sidebar-edit');
   await click('.sidebar-popup button:last-child');

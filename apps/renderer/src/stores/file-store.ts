@@ -16,7 +16,9 @@ import { unpackDirectory, type FsEntry, type AppConfig, type FolderViewSettings,
 import { useLayoutStore } from './layout-store';
 import type { FileStore, ClipboardState, ViewMode, SortDir, SortField, ConflictItem } from './file/types';
 import { emptyPaneData } from './file/pane-data';
+import { fileErrorMessage } from './file/error-message';
 import { addressPath, needsSpecialPath, pathToBreadcrumb, joinPath, parentPath, basename, findPaneInLayout, sameFilePath } from './file/paths';
+import { canPatchListing, mergeWatchBatch } from './file/live-directory';
 import { displayEntries } from './file/view-selectors';
 import { primeDirectoryTags } from './file/tag-cache';
 import { createSelectionSlice } from './file/selection-slice';
@@ -181,7 +183,11 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       await get().refresh(paneId, true);
     }
     if (!result.ok) {
-      get().showToast(`已删除 ${count} 项，失败 ${items.filter(i => i.status === 'failed').length || 1} 项 · ${result.error.message}`, 'error', 4000);
+      // The modal already shows the owner and retry action. A second toast
+      // could otherwise outlive a successful retry and still report a lock.
+      if (!items.some(item => item.lock)) {
+        get().showToast(`已删除 ${count} 项，失败 ${items.filter(i => i.status === 'failed').length || 1} 项 · ${fileErrorMessage(result.error)}`, 'error', 4000);
+      }
       return { ok: false, error: result.error.message, count };
     }
     if (!useTrash) get().showToast(`已永久删除 ${count} 项`, 'success', 2500);
@@ -479,6 +485,21 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       void get().refresh(paneId);
       manualRefresh.set(paneId, { start: now, last: now, repeated: false });
     },
+    watchBatch: async (paneId, path, token, names, active) => {
+      const before = get().panes[paneId];
+      if (!active() || before?.currentPath !== path || before.loading || refreshing.has(paneId)) return;
+      const request = directoryRequests.get(paneId);
+      const changes = canPatchListing(before.entries) && window.tabula.fs.readWatchBatch
+        ? await window.tabula.fs.readWatchBatch(paneId, path, token, names).catch(() => null) : null;
+      const pane = get().panes[paneId];
+      if (!active() || request !== directoryRequests.get(paneId) || pane?.currentPath !== path ||
+          pane.loading || pane.entries !== before.entries) return;
+      const direction = pane.sortDir === undefined ? get().sortDir : pane.sortDir;
+      const entries = direction && pane.viewMode !== 'columns' && changes?.length === names.length
+        ? mergeWatchBatch(pane.entries, changes) : null;
+      if (!entries) return get().refresh(paneId, true);
+      set(s => ({ panes: { ...s.panes, [paneId]: { ...pane, entries } } }));
+    },
     refresh: async (paneId, preserveSelection = false) => {
       const data = get().panes[paneId];
       if (!data?.currentPath) return;
@@ -675,7 +696,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
       }
       const res = await window.tabula.fs.rename(oldPath, newPath);
       if (!res.ok) {
-        const msg = `重命名失败: ${res.error.message}`;
+        const msg = `重命名失败: ${fileErrorMessage(res.error)}`;
         get().showToast(msg, 'error', 4000);
         return { ok: false, error: msg };
       }
@@ -1096,7 +1117,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
             return;
           }
           if (result.ok) success = operations.length;
-          else firstError = result.error.message;
+          else firstError = fileErrorMessage(result.error);
           get().setProgress(null);
           if (pc.mode === 'move' && !firstError) await completeCut(completedSources);
           if (firstError) {
@@ -1268,7 +1289,7 @@ export const useFileStore = create<FileStore>((set, get, store) => {
           return { ok: false, moved: 0, error: result.error.message };
         }
         if (result.ok) success = autoResolved.length;
-        else firstError = result.error.message;
+        else firstError = fileErrorMessage(result.error);
         get().setProgress(null);
         if (firstError) {
           get().showToast(`${verb}失败: ${firstError} (成功 ${success}/${autoResolved.length})`, 'error', 4000);

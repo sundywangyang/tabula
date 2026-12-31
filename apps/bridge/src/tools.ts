@@ -10,7 +10,18 @@ export interface DuplicateGroup {
   linked?: string[];
 }
 export interface CleanupChoice { group: DuplicateGroup; remove: string[] }
+export interface ShelfReference {
+  path: string; isDirectory: boolean; fileId?: string; birthtime: number;
+}
+export interface ShelfRow {
+  source: ShelfReference;
+  state: 'ready' | 'missing' | 'offline' | 'replaced' | 'unsupported' | 'recursive';
+  version?: import('./types').SearchVersion;
+  destination?: string;
+  conflict?: boolean;
+}
 export interface CompareRequest {
+  jobId?: string;
   left: string; right: string;
   exclude: string[]; direction: 'left-to-right' | 'right-to-left';
 }
@@ -27,8 +38,10 @@ export interface FileActivity { id: string; timestamp: number; operation: string
 export interface LinkInfo { path: string; kind: 'symlink' | 'junction' | 'hardlink' | 'file' | 'directory'; target?: string; links: number; inode: string }
 export interface NetworkRequest { protocol: 'smb' | 'nfs'; server: string; share: string; drive?: string; username?: string; password?: string }
 export interface NetworkMount { path: string; remote: string; protocol: 'smb' | 'nfs' }
-export interface ToolProgress { jobId: string; scanned: number; matched: number; currentPath: string }
+export interface ToolProgress { comparison?: Comparison; jobId: string; scanned: number; matched: number; currentPath: string }
 export interface ToolMethods {
+  shelfEdit: { input: { add?: ShelfReference[]; remove?: string[] }; output: ShelfReference[] };
+  shelfPlan: { input: { sources: ShelfReference[]; destination?: string }; output: ShelfRow[] };
   tagNames: { input: undefined; output: string[] };
   collection: { input: import('./types').SmartCollection; output: ScanResult<import('./types').SearchHit> };
   syncRoots: { input: undefined; output: SyncRoot[] };

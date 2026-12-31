@@ -17,14 +17,27 @@ export async function readDigest(path: string, before: Stats, signal?: AbortSign
   return hash.digest('hex');
 }
 
-interface RecordInfo { path: string; folder: boolean; digest: string; version: string; size: number; time: number }
+interface RecordInfo { path: string; full: string; folder: boolean; digest?: string; stat: Stats }
+
+async function bounded<T>(items: T[], work: (item: T) => Promise<void>) {
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const item = items[next++];
+      try { await work(item); }
+      catch (error) { next = items.length; throw error; }
+    }
+  }
+  const settled = await Promise.allSettled(Array.from({ length: Math.min(8, items.length) }, worker));
+  for (const result of settled) if (result.status === 'rejected') throw result.reason;
+}
 const key = (p: string) => process.platform === 'win32' ? p.toLowerCase() : p;
 function inside(parent: string, child: string) {
   const rel = relative(parent, child);
   return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep);
 }
 
-export async function compareFolders(req: CompareRequest): Promise<Comparison> {
+export async function compareFolders(req: CompareRequest, preview?: (partial: Comparison) => void, expected?: string): Promise<Comparison> {
   if (!isAbsolute(req.left) || !isAbsolute(req.right)) throw Error('请选择两个绝对路径');
   const [left, right] = await Promise.all([fs.realpath(req.left), fs.realpath(req.right)]);
   if (inside(left, right) || inside(right, left)) throw Error('不能比较相同目录或互相包含的目录');
@@ -33,55 +46,76 @@ export async function compareFolders(req: CompareRequest): Promise<Comparison> {
   let ignored = 0;
   const scan = async (root: string) => {
     const index = new Map<string, RecordInfo>();
-    const visit = async (sub: string) => {
-      const folder = join(root,sub);
-      const attrs = await directoryFlags(folder);
-      const entries = await fs.readdir(folder,{ withFileTypes: true });
-      for (const item of entries) {
-        const path = join(sub,item.name);
-        if (item.isDirectory() && (skip.has(key(item.name)) || skip.has(key(path)))) { ignored++; continue; }
+    const pending = [''];
+    while (pending.length) {
+      const sub = pending.pop()!;
+      const folder = join(root, sub);
+      const [attrs, entries] = await Promise.all([directoryFlags(folder), fs.readdir(folder, { withFileTypes: true })]);
+      await bounded(entries, async item => {
+        const path = join(sub, item.name);
+        if (item.isDirectory() && (skip.has(key(item.name)) || skip.has(key(path)))) { ignored++; return; }
         if (item.isSymbolicLink() || attrs.get(item.name)?.cloudState === 'online') {
-          blocked.add(key(path)); ignored++; continue;
+          blocked.add(key(path)); ignored++; return;
         }
-        const full = join(root,path);
+        const full = join(root, path);
         const stat = await fs.lstat(full);
-        if (!stat.isDirectory() && !stat.isFile()) { ignored++; blocked.add(key(path)); continue; }
+        if (!stat.isDirectory() && !stat.isFile()) { ignored++; blocked.add(key(path)); return; }
         if (index.has(key(path))) throw Error('重名冲突：' + full);
-        index.set(key(path), {
-          path, folder: stat.isDirectory(), digest: stat.isDirectory() ? '' : await readDigest(full, stat),
-          version: fileIdentity(stat), size: stat.size, time: stat.mtimeMs,
-        });
-        if (stat.isDirectory()) await visit(path);
-      }
-    };
-    await visit('');
+        index.set(key(path), { path, full, folder: stat.isDirectory(), stat });
+        if (stat.isDirectory()) pending.push(path);
+      });
+    }
     return index;
   };
-  const a = await scan(left), b = await scan(right);
+  const [a, b] = await Promise.all([scan(left), scan(right)]);
+  const paths = [...new Set([...a.keys(), ...b.keys()])].sort();
+  const metadata = createHash('sha256').update(JSON.stringify([left, right, req.direction, req.exclude, [...blocked].sort()]));
+  const describe = (r?: RecordInfo) => r && [r.path, r.folder, fileIdentity(r.stat)];
+  const paired: RecordInfo[] = [], deferred: RecordInfo[] = [];
+  for (const path of paths) {
+    const l = a.get(path), r = b.get(path);
+    metadata.update(JSON.stringify([path, describe(l), describe(r)]));
+    if (l && r && !l.folder && !r.folder && l.stat.size === r.stat.size) paired.push(l, r);
+    else {
+      if (l && !l.folder) deferred.push(l);
+      if (r && !r.folder) deferred.push(r);
+    }
+  }
+
+  // Metadata is sufficient to reject stale plans, never to authorize writes.
+  const prefix = metadata.digest('hex') + '.';
+  if (expected !== undefined && !expected.startsWith(prefix)) throw Error('目录在预演后发生变化，请重新比较');
+  const digest = async (record: RecordInfo) => { record.digest = await readDigest(record.full, record.stat); };
+  await bounded(paired, digest);
   const items: Difference[] = [];
   const forward = req.direction === 'left-to-right';
   let equal = 0;
-  const version = createHash('sha256').update(JSON.stringify([left, right, req.direction, req.exclude]));
-  for (const path of [...new Set([...a.keys(), ...b.keys()])].sort()) {
+  for (const path of paths) {
     const l = a.get(path), r = b.get(path);
-    version.update(JSON.stringify([path, l, r]));
     if (blocked.has(path) || path.split(sep).some((_,i,parts)=>blocked.has(parts.slice(0,i).join(sep)))) continue;
-    if (l && r && l.folder === r.folder && l.digest === r.digest) { equal++; continue; }
+    if (l && r && l.folder === r.folder && (l.folder || (l.digest && l.digest === r.digest))) { equal++; continue; }
     const status = !l ? 'right' : !r ? 'left' : l.folder !== r.folder ? 'conflict'
-      : l.time > r.time ? 'left-newer' : l.time < r.time ? 'right-newer' : 'different';
+      : l.stat.mtimeMs > r.stat.mtimeMs ? 'left-newer' : l.stat.mtimeMs < r.stat.mtimeMs ? 'right-newer' : 'different';
     if (status === 'conflict') blocked.add(path);
     const source = forward ? l : r;
     const item = source ?? (l || r)!;
     const copy = status === 'different' || (forward
       ? status === 'left' || status === 'left-newer' : status === 'right' || status === 'right-newer');
-    items.push({ relative: item.path, directory: item.folder, status, copy, bytes: item.folder ? 0 : item.size });
+    items.push({ relative: item.path, directory: item.folder, status, copy, bytes: item.folder ? 0 : item.stat.size });
   }
-  return { version: version.digest('hex'), items, ignored, equal };
+  // A preliminary result has no execution token. Complete the same strict
+  // content snapshot for *all* paths, including unselected destination files.
+  if (deferred.length) preview?.({ version: '', items, ignored, equal });
+  await bounded(deferred, digest);
+  const contents = createHash('sha256');
+  for (const path of paths) contents.update(JSON.stringify([a.get(path)?.digest, b.get(path)?.digest]));
+  return { version: prefix + contents.digest('hex'), items, ignored, equal };
 }
 
 /** Never mirror deletions. Recreate the displayed plan from disk before accepting it. */
 export async function incrementalCopy(req: CompareRequest & { version: string; selected?: string[] }, operations: Pick<FileOperations, 'copy'>) {
-  const plan = await compareFolders(req);
+  if (!req.version) throw Error('目录尚未核对完成，请重新比较');
+  const plan = await compareFolders(req, undefined, req.version);
   if (req.version !== plan.version) throw Error('目录在预演后发生变化，请重新比较');
   const [source, target] = req.direction === 'left-to-right' ? [req.left,req.right] : [req.right,req.left];
   const selected = req.selected && new Set(req.selected);

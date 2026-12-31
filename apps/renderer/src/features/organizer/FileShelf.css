@@ -1,0 +1,13 @@
+.file-shelf { width:min(780px, 92vw); }
+.shelf-head { display:flex; align-items:center; gap:9px; color:var(--fg-secondary); font-size:12px; border-bottom:1px solid var(--border); padding:0 4px 8px; }
+.shelf-head span:first-of-type { flex:1; }
+.shelf-row { padding-block:12px; }
+.shelf-row svg, .shelf-empty svg { color:var(--accent); flex-shrink:0; }
+.shelf-row small { margin-top:4px; overflow-wrap:anywhere; }
+.shelf-row .shelf-issue { color:var(--fg-primary); background:var(--accent-soft); padding:4px 8px; border-radius:6px; }
+.shelf-row .shelf-skipped { text-decoration:line-through; color:var(--fg-secondary); }
+.shelf-row span:nth-of-type(2) { max-width:30%; text-align:right; }
+.shelf-empty { display:grid; justify-items:center; padding:26px 8px; gap:14px; color:var(--fg-secondary); }
+.shelf-target { border-radius:8px; padding:10px; background:var(--bg-hover); }
+.shelf-target strong { font-size:12px; }
+.file-shelf [role=status] { max-width:100%; overflow-wrap:anywhere; }

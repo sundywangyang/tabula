@@ -13,6 +13,7 @@ export async function transferSnapshot(request: MoveOrCopyRequest, signal: Abort
   const hash = createHash('sha256');
   const parents = new Map<string,string>();
   let item = createHash('sha256');
+  let firstError: NodeJS.ErrnoException | undefined;
   const capture = async (path: string, mustExist: boolean) => {
     try {
       const parent = dirname(path);
@@ -23,7 +24,10 @@ export async function transferSnapshot(request: MoveOrCopyRequest, signal: Abort
       const state = await fingerprint(path);
       if (mustExist && state === null) throw new Error('源文件不存在');
       item.update(parents.get(parent)!).update(JSON.stringify([path, state]));
-    } catch (error) { failures.push({ path, message: String(error) }); }
+    } catch (error) {
+      if (!failures.length) firstError = error as NodeJS.ErrnoException;
+      failures.push({ path, message: String(error) });
+    }
   };
   for (const [i, source] of request.sources.entries()) {
     checkCancelled(signal);
@@ -35,6 +39,9 @@ export async function transferSnapshot(request: MoveOrCopyRequest, signal: Abort
     hash.update(version);
     versions?.push(version);
   }
-  if (failures.length) throw new Error(failures[0].path + ' · ' + failures[0].message);
+  if (failures.length) {
+    const error = new Error(failures[0].path + ' · ' + failures[0].message);
+    throw Object.assign(error, { code: firstError?.code, path: firstError?.path });
+  }
   return hash.digest('hex');
 }

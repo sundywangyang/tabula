@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import './BatchRenameDialog.css';
 import { defaultRenameRules, renameByRules, type RenameRules } from '@tabula/core/file-rules';
 import { useModal } from '../../components/use-modal';
+import { fileErrorMessage } from '../../stores/file/error-message';
 
 export interface BatchRenameDialogProps {
   paneId: string;
@@ -144,7 +145,7 @@ export function BatchRenameDialog({
     // The main process stages all sources before committing final names and records one undo.
     try {
       const result = await window.tabula.fs.batchRename(tasks.map(({ oldPath, newPath }) => ({ oldPath, newPath })));
-      if (!result.ok) setErrors([result.error.message]);
+      if (!result.ok) setErrors([fileErrorMessage(result.error)]);
       else { onRenamed(); onClose(); }
     } catch (error) {
       setErrors([String(error)]);

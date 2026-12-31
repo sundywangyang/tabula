@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Comparison, CompareRequest } from '@tabula/bridge';
 import { basename } from '../../stores/file/paths';
 import { destinations } from '../../components/AcrossPanes';
@@ -16,6 +16,13 @@ export function CompareFolders() {
   const [options,setOptions] = useState(initial);
   const [exclude,setExclude] = useState(options.exclude.join(', '));
   const [preview,setPreview] = useState<Comparison>();
+  const job = useRef('');
+  useEffect(() => window.tabula.tools.onProgress?.(event => {
+    if (!job.current || event.jobId !== job.current || !event.comparison) return;
+    setPreview(event.comparison);
+    setSelected(new Set(event.comparison.items.filter(row => row.copy).map(row => row.relative)));
+    setStatus('差异已列出，正在核对其余文件，完成后可复制');
+  }), []);
   const [status,setStatus] = useState('');
   const [busy,setBusy] = useState(false);
   const [selected, setSelected] = useState(new Set<string>());
@@ -30,13 +37,16 @@ export function CompareFolders() {
     setStatus(apply?'正在重新核对并复制…':'正在核对文件内容…');
     try {
       if (!apply) {
-        const result = await window.tabula.tools.run('compare',options);
+        setPreview(undefined);
+        setAll(true);
+        job.current = crypto.randomUUID();
+        const result = await window.tabula.tools.run('compare', { ...options, jobId: job.current });
         if (!result.ok) throw Error(result.error.message);
         setPreview(result.data);
         setSelected(new Set(result.data.items.filter(row => row.copy).map(row => row.relative)));
         setStatus('预演完成，尚未写入');
         setAll(true);
-      } else if (preview) {
+      } else if (preview?.version) {
         const result = await window.tabula.tools.run('incrementalCopy',{...options,version:preview.version,selected:[...selected]});
         if (!result.ok) throw Error(result.error.message);
         setPreview(undefined);
@@ -46,7 +56,7 @@ export function CompareFolders() {
         for(const [id,p] of Object.entries(files.panes)) if(p.currentPath===target) void files.refresh(id,true);
       }
     } catch(e) { setStatus(String(e)); setPreview(undefined); }
-    finally { setBusy(false); }
+    finally { job.current = ''; setBusy(false); }
   }
   const pending = preview?.items.filter(r=>r.copy) ?? [];
   const bytes = pending.reduce((total,row) => total + (selected.has(row.relative) ? row.bytes : 0), 0);
@@ -91,7 +101,7 @@ export function CompareFolders() {
       </div>)}</div>
       <div className="daily-line"><span>相同 {preview.equal} · 排除 {preview.ignored} · 待复制 {selected.size} 项 · 预计 {bytes.toLocaleString()} 字节</span>
         <button disabled={busy || !pending.length} onClick={()=>setSelected(selected.size ? new Set() : new Set(pending.map(row=>row.relative)))}>{selected.size?'取消全选':'全选可复制项'}</button>
-        <button className="daily-go" disabled={busy || !selected.size} onClick={()=>void run(true)}>执行单向复制</button></div>
+        <button className="daily-go" disabled={busy || !preview.version || !selected.size} onClick={()=>void run(true)}>执行单向复制</button></div>
     </>}
   </>;
 }

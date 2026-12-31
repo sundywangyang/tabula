@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFileStore } from '../stores/file-store';
 import { useUiDialogsStore } from '../stores/ui-dialogs-store';
+import { FileLockNotice } from './FileLockNotice';
 import './DeletionReport.css';
 
 const labels = { success: '成功', failed: '失败', skipped: '跳过', notRun: '未执行' };
@@ -49,11 +50,12 @@ export function DeletionReport() {
     <h3 id="deletion-heading">已{mode === 'restore' ? '恢复' : '删除'} {count('success')} 项，失败 {count('failed')} 项</h3>
     {mode !== 'restore' && <div>跳过 {count('skipped')} 项 · 未执行 {count('notRun')} 项</div>}
     <div className="deletion-items">
-      {items.map(({ path, originalPath, restoredPath, reason, status }, index) => <section key={index} data-status={status}>
+      {items.map(({ path, originalPath, restoredPath, reason, status, lock }, index) => <section key={index} data-status={status}>
         <strong>{mode === 'restore' && restoredPath ? '已恢复到' : labels[status]}</strong>{' '}
         <span>{restoredPath ?? originalPath ?? path}</span>
         {restoredPath && originalPath && restoredPath !== originalPath && <div>原路径 {originalPath}</div>}
-        {reason && <div>{reason}</div>}
+        {lock && <FileLockNotice lock={lock} />}
+        {reason && (lock ? <details className="file-lock-details"><summary>错误详情</summary>{reason}</details> : <div>{reason}</div>)}
         {status === 'failed' && <div>
           <button className="ui-control-button" disabled={!paneId && busy} onClick={() => void locate(path)}>定位</button>
           <button className="ui-control-button" onClick={() => void window.tabula.fs.writeClipboard((originalPath ?? path) + '\n' + reason)

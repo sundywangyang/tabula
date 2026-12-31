@@ -9,7 +9,7 @@ $helpers = Join-Path $resources 'app.asar.unpacked/out/main'
 $products = @(
   (Join-Path $Directory "Tabula-$Version-Setup.exe")
   (Join-Path $unpacked 'Tabula.exe')
-  foreach ($name in 'Trash','Clipboard','Attributes','Folders','ArchiveCommands') {
+  foreach ($name in 'Trash','Clipboard','Attributes','FileLocks','Folders','ArchiveCommands') {
     Join-Path $helpers "Tabula$name.exe"
   }
 )

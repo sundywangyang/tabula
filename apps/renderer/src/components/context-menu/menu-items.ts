@@ -1,7 +1,7 @@
 import type { ArchiveApplication, FsEntry } from '@tabula/bridge';
 import { createElement } from 'react';
 import {
-  Archive, ArrowRightLeft, Calculator, ChartNoAxesCombined, ClipboardPaste,
+  Archive, ArrowRightLeft, Inbox, Calculator, ChartNoAxesCombined, ClipboardPaste,
   Copy, ExternalLink, FilePenLine, Files, FileText, Folder, FolderOpen,
   Hash, Info, Link2, LockKeyhole, LockKeyholeOpen, PackageOpen, PanelsTopLeft,
   Pencil, RefreshCw, Scissors, Send, Star, Tags, Trash2, Shredder, X, Zap, type LucideIcon,
@@ -14,6 +14,7 @@ import { getCachedPlatform } from '../../platform-cache';
 import { createShortcuts } from '../../stores/file/shortcuts';
 import { requestGroupFolder } from '../../stores/file/group-folder';
 import { useFileStore, makeFolderTab } from '../../stores/file-store';
+import { addToShelf, useShelf } from '../../stores/file/shelf';
 import { sendAcross } from '../AcrossPanes';
 import { togglePin } from '../../features/library/library';
 import { useFavoritesStore } from '../../stores/favorites-store';
@@ -94,6 +95,10 @@ export function buildMenuItems(args: {
       shortcut: keyFor('file.refresh'),
       action: () => { actions.requestRefresh(paneId); hideGlobalMenu(); },
     });
+    items.push({
+      label: '暂存区', icon: menuIcon(Inbox),
+      action: () => { hideGlobalMenu(); useShelf.setState({ paneId }); },
+    });
     // G002: 空右键菜单也提供反选
     items.push({
       label: '反选',
@@ -143,6 +148,10 @@ export function buildMenuItems(args: {
       ],
     });
 
+    items.push({
+      label: '加入暂存区', icon: menuIcon(Inbox), disabled: !hasSelection,
+      action: () => { hideGlobalMenu(); void addToShelf(paneId, targetEntry); },
+    });
     // 3. 打开方式 (二级: 多种打开方式)
     {
       const openSubmenu: MenuItem[] = [];

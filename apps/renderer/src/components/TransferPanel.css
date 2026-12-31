@@ -15,4 +15,7 @@
 .transfer-actions button { padding: 4px 8px; color: var(--accent); border-radius: var(--radius-sm); }
 .transfer-actions button:hover { background: var(--bg-hover); }
 .transfer-actions { flex-wrap:wrap; }
+.transfer-history { color:var(--fg-secondary); font-size:12px; }
+.transfer-history summary { cursor:pointer; }
+.transfer-history > div { margin-top:6px; padding:6px; background:var(--bg-hover); border-radius:var(--radius-sm); }
 .transfer-actions button:disabled { color: var(--fg-tertiary); cursor: default; opacity: .7; }

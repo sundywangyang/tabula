@@ -10,7 +10,7 @@ export function ok<T>(data: T): Result<T> {
 }
 
 /** 将 Node.js / fs 异常映射为 FsError */
-export function mapError(err: unknown, path?: string): Result<never> {
+export function mapError(err: unknown, path?: string): { ok: false; error: FsError } {
   const e = err as NodeJS.ErrnoException;
   return {
     ok: false,

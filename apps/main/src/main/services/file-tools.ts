@@ -1,5 +1,7 @@
 import { getAllTags } from '../store/tags-store';
 import { collectionFiles } from './collections';
+import { editShelf, planShelf } from './file-shelf';
+import { getConfig, setConfig } from '../store/config';
 import { findSyncRoots } from './sync-roots';
 import { compareFolders, incrementalCopy } from './folder-compare';
 import { recycleDuplicates } from './duplicate-cleanup';
@@ -15,7 +17,7 @@ import { mapError } from '../fs/result';
 
 type ToolHandlers = {
   [K in keyof ToolMethods]: (
-    input: ToolMethods[K]['input'],
+    input: ToolMethods[K]['input'], report?: (progress: ToolProgress) => void,
   ) => ToolMethods[K]['output'] | Promise<ToolMethods[K]['output']>;
 };
 
@@ -28,10 +30,19 @@ export class FileToolsService {
   constructor(progress: (p: ToolProgress) => void, operations?: FileOperations, trash?: (path: string) => Promise<void>) {
     this.scanner = new FileScanner(progress);
     this.handlers = {
+      shelfEdit: change => {
+        const next = editShelf(getConfig('fileShelf') ?? [], change);
+        setConfig('fileShelf', next);
+        return next;
+      },
+      shelfPlan: req => planShelf(req.sources, req.destination),
       syncRoots: () => findSyncRoots(),
       tagNames: () => [...new Set(Object.values(getAllTags()).flat())].sort(),
       collection: rule => collectionFiles(rule, rule.kind === 'tag' ? getAllTags() : {}),
-      compare: req => compareFolders(req),
+      compare: (req, report) => compareFolders(req, req.jobId && report ? comparison => {
+        report({ jobId: req.jobId!, currentPath: req.left, scanned: comparison.items.length + comparison.equal,
+          matched: comparison.items.length, comparison });
+      } : undefined),
       incrementalCopy: req => {
         if (!operations) throw Error('复制服务不可用');
         return incrementalCopy(req, operations);
@@ -75,11 +86,11 @@ export class FileToolsService {
   }
 
   async run<K extends keyof ToolMethods>(
-    method: K, input: ToolMethods[K]['input'],
+    method: K, input: ToolMethods[K]['input'], report?: (progress: ToolProgress) => void,
   ): Promise<Result<ToolMethods[K]['output']>> {
     try {
       if (typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(this.handlers, method)) throw new Error('未知文件工具');
-      const output = await this.handlers[method](input);
+      const output = await this.handlers[method](input, report);
       return { ok: true, data: output };
     } catch (error) {
       return mapError(error);

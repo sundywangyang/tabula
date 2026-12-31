@@ -51,6 +51,7 @@ asarUnpack:
   - 'out/main/TabulaTrash.exe'
   - 'out/main/TabulaClipboard.exe'
   - 'out/main/TabulaAttributes.exe'
+  - 'out/main/TabulaFileLocks.exe'
   - 'out/main/TabulaFolders.exe'
   - 'out/main/TabulaArchiveCommands.exe'
   - 'out/preload/**'

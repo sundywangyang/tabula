@@ -283,7 +283,7 @@ export function GlobalSearch() {
         <div className="gs-stats" aria-live="polite">
           <div className="gs-scope" title={(gs.roots ?? [gs.rootPath]).join('\n')}>{(gs.roots ?? [gs.rootPath]).join(' · ')}</div>
           {gs.coverage?.indexedAt && <div>本地索引 · {new Date(gs.coverage.indexedAt).toLocaleTimeString()} 建立，文件变动后请更新</div>}
-          <div>{gs.allDepths ? '所有子目录' : '快速搜索 · 深度 5 层'} · 最多 {gs.limit ?? 500} 项 · 最多扫描 10 万项</div>
+          <div>{gs.allDepths ? '所有子目录' : '快速搜索 · 深度 5 层'} · 每批最多 {gs.limit ?? 500} 项 · 每批扫描上限 10 万项</div>
           {gs.scanning ? <>正在搜索… <button onClick={cancelSearch}>中断搜索</button></>
             : gs.cancelled ? '搜索已中断'
             : gs.scanError ? <span className="gs-scan-error">搜索失败 · {gs.scanError}</span>
@@ -297,13 +297,25 @@ export function GlobalSearch() {
                 {!!gs.coverage?.unreadable && ` · 无法读取 ${gs.coverage.unreadable} 项`}
                 {!!gs.coverage?.hidden && ` · 按显示设置跳过 ${gs.coverage.hidden} 项`}
                 {!!gs.coverage?.links && ` · 未跟随 ${gs.coverage.links} 个链接`}
-                {gs.coverage?.hitLimit && ' · 达到命中上限，请扩大上限或缩小范围'}
-                {gs.coverage?.scanLimit && ' · 已扫描 10 万项，请进入子目录搜索'}
+                {gs.coverage?.hitLimit && ' · 本批命中已满'}
+                {gs.coverage?.scanLimit && ' · 本批已扫描 10 万项'}
                 {!!gs.coverage?.skippedPaths.length && <details>
                   <summary>跳过的位置（前 20 项）</summary>
                   {gs.coverage.skippedPaths.map((path, i) => <div key={i}>{path}</div>)}
                 </details>}
               </div>}
+              {gs.coverage?.roots && gs.coverage.roots.length > 1 && <details className="gs-progress">
+                <summary>{'各目录进度'} · {gs.coverage.scanned.toLocaleString()}</summary>
+                {gs.coverage.roots.map((root, i) => <div key={i} title={root.path}>
+                  {root.state === 'complete' ? '扫描结束' : root.state === 'partial' ? '未扫完'
+                    : root.state === 'unreadable' ? '无法访问' : '未开始'}
+                  {' · '}{root.scanned.toLocaleString()} · {root.path}
+                </div>)}
+              </details>}
+              {gs.continuation && <button className="gs-continue" onClick={() =>
+                void runSearch(gs.query, gs.rootPath, gs.fileType, gs.criteria, gs.allDepths, gs.limit, gs.continuation)}>
+                {'继续扫描'}
+              </button>}
               {!!gs.results.length && <button onClick={() => {
                 keepResults(activePaneId, gs); close();
               }}>保留为结果标签页</button>}

@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, type Dirent } from 'node:fs';
 import { promisify } from 'node:util';
-import { extname, join, toNamespacedPath } from 'node:path';
-import type { FsEntry } from '@tabula/bridge';
+import { join, toNamespacedPath } from 'node:path';
+import { fileRecordSize, readLocalFile, type FsEntry } from '@tabula/bridge';
 
 type Flags = { isHidden?: true; isSystem?: true; cloudState?: 'local' | 'online'; size?: number; mtime?: number };
 type Raw = { IS_HIDDEN: boolean; IS_SYSTEM: boolean; IS_RECALL_ON_OPEN?: boolean; IS_OFFLINE?: boolean;
@@ -49,47 +49,65 @@ export function decodeDirectoryFlags(output: string) {
 
 const runReader = promisify(execFile);
 
-// WindowsDirectoryFlags writes the name followed by 54 bytes. Using a map
-// of offsets lets us decode directly into the final entry in readdir order.
-const statBytes = 54;
+// WindowsDirectoryFlags writes a name and a fixed-size record for each
+// ordinary file. Mixed listings need random access by name.
 type DirectoryMetadata = {
   flags: Map<string, Flags>;
-  hasFile?: (name: string) => boolean;
+  records?: ArrayBuffer;
   localFile?: (name: string, path: string) => FsEntry | undefined;
 };
 
-export function decodeListing(output: Buffer): DirectoryMetadata {
+// Track offsets in readdir order until the first mismatched name. Only build
+// a name index for different orders, incomplete batches or mixed listings.
+export function decodeListing(output: Buffer, order?: readonly { name: string }[]): DirectoryMetadata {
   const offsets = new Map<string, number>();
+  let aligned = order && new Uint32Array(order.length);
+  let count = 0;
+  function indexByName() {
+    if (!aligned || !order) return;
+    for (let i = 0; i < count; i++) offsets.set(order[i].name, aligned[i]);
+    aligned = undefined;
+  }
   let pos = 0;
   while (true) {
     const length = output.readUInt16LE(pos);
     pos += 2;
     if (!length) break;
-    if (length % 2 || length > 510 || pos + length + statBytes > output.length) throw new Error('Invalid file metadata');
+    if (length % 2 || length > 510 || pos + length + fileRecordSize > output.length) throw new Error('Invalid file metadata');
     const name = output.toString('utf16le', pos, pos + length);
-    if (offsets.has(name)) throw new Error('Duplicate file metadata');
     pos += length;
     const mode = output.readUInt16LE(pos);
     if (mode !== 0o100666 && mode !== 0o100444) throw new Error('Invalid file mode');
-    offsets.set(name, pos);
-    pos += statBytes;
+    if (aligned && order?.[count]?.name === name) aligned[count] = pos;
+    else {
+      indexByName();
+      if (offsets.has(name)) throw new Error('Duplicate file metadata');
+      offsets.set(name, pos);
+    }
+    count++;
+    pos += fileRecordSize;
   }
   const flags = decodeDirectoryFlags(output.toString('ascii', pos));
+  if (order && !flags.size && count === order.length) {
+    const records = new ArrayBuffer(order.length * fileRecordSize);
+    const target = Buffer.from(records);
+    let i = 0;
+    for (; i < count; i++) {
+      const offset = aligned ? aligned[i] : offsets.get(order[i].name);
+      if (offset === undefined) break;
+      output.copy(target, i * fileRecordSize, offset, offset + fileRecordSize);
+    }
+    if (i === count) return { flags, records };
+  }
+  indexByName();
   for (const name of flags.keys()) if (offsets.has(name)) throw new Error('Conflicting file metadata');
+  const view = new DataView(output.buffer, output.byteOffset, output.length);
   return {
     flags,
-    hasFile: name => offsets.has(name),
     localFile(name, path) {
       const offset = offsets.get(name);
       if (offset === undefined) return;
-      const ctime = output.readDoubleLE(offset + 46);
-      return {
-        name, path, isDirectory: false, isFile: true, isSymlink: false,
-        mode: output.readUInt16LE(offset), size: output.readDoubleLE(offset + 14),
-        birthtime: output.readDoubleLE(offset + 22), atime: output.readDoubleLE(offset + 30),
-        mtime: output.readDoubleLE(offset + 38), ctime, ext: extname(name).toLowerCase(),
-        fileId: `${output.readUInt32LE(offset + 2)}:${output.readDoubleLE(offset + 6)}:${ctime}`,
-      };
+      return readLocalFile(view, offset, name, path);
     },
   };
 }
@@ -98,15 +116,16 @@ function windows(): typeof import('fswin') {
   return require('fswin');
 }
 
-export async function listingMetadata(path: string, count: number, signal?: AbortSignal, foldersOnly = false): Promise<DirectoryMetadata> {
-  if (process.platform === 'win32' && count >= largeDirectory && existsSync(helper)) {
+export async function listingMetadata(path: string, raw: Dirent[], signal?: AbortSignal, foldersOnly = false, compact = false): Promise<DirectoryMetadata> {
+  if (process.platform === 'win32' && raw.length >= largeDirectory && existsSync(helper)) {
     const pattern = toNamespacedPath(join(path, '*'));
     try {
       const args = foldersOnly ? [pattern] : [pattern, '--metadata'];
       const { stdout } = await runReader(helper, args, {
         signal, windowsHide: true, timeout: 15000, maxBuffer: 32 * 1024 * 1024, encoding: 'buffer',
       });
-      return foldersOnly ? { flags: decodeDirectoryFlags(stdout.toString('ascii')) } : decodeListing(stdout);
+      if (foldersOnly) return { flags: decodeDirectoryFlags(stdout.toString('ascii')) };
+      return decodeListing(stdout, compact && raw.every(item => item.isFile()) ? raw : undefined);
     } catch {
       // Never let a failed or truncated native query bypass cloud-file detection.
       signal?.throwIfAborted();
@@ -129,6 +148,16 @@ export async function directoryFlags(path: string) {
     }
   }
   return result;
+}
+
+// Match WindowsDirectoryFlags.Ordinary and verify the canonical long name.
+// Directory aliases, reparse points and incomplete metadata require a full read.
+export async function ordinaryWatchFile(path: string, name: string) {
+  if (process.platform !== 'win32') return false;
+  const found = await windows().findAsync(toNamespacedPath(path));
+  const ordinary = 0x80 | 0x20 | 0x01; // NORMAL | ARCHIVE | READONLY
+  return found.length === 1 && found[0].LONG_NAME === name &&
+    Number.isInteger(found[0].RAW_ATTRIBUTES) && !(found[0].RAW_ATTRIBUTES & ~ordinary);
 }
 
 export async function fileFlags(path: string): Promise<Flags> {

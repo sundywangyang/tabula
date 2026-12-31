@@ -2,10 +2,47 @@ import type { FsEntry, ListDirResult } from './types';
 
 /** Keep large object graphs out of the preload's isolated world. Only the pane
  * requests this format. Normal listDir callers always receive plain entries. */
-export type DirectoryTransfer = ListDirResult | (Omit<ListDirResult, 'entries'> & {
-  prefix: string;
-  pages: string[];
-});
+type Header = Omit<ListDirResult, 'entries'> & { prefix: string };
+export type LocalFileTransfer = Header & { names: string; records: ArrayBuffer };
+export type DirectoryTransfer = ListDirResult | LocalFileTransfer | (Header & { pages: string[] });
+
+// WindowsDirectoryFlags.WriteStat, little-endian. Only ordinary local files
+// qualify. Keep the same decoder for the main process and the pane.
+export const fileRecordSize = 54;
+
+// The store replaces listing arrays on changes. Keep the original bytes only
+// while that array is live. Comparing all 27 words avoids reconstructing
+// paths, extensions and file IDs on every refresh, including after a shift.
+const localSnapshots = new WeakMap<FsEntry[], { prefix: string; words: Uint16Array }>();
+export const isLocalListing = (entries: FsEntry[]) => localSnapshots.has(entries);
+const wordsPerFile = fileRecordSize / Uint16Array.BYTES_PER_ELEMENT;
+function sameRecord(a: Uint16Array, i: number, b: Uint16Array, j: number): boolean {
+  const start = i * wordsPerFile;
+  const other = j * wordsPerFile;
+  for (let k = 0; k < wordsPerFile; k++) if (a[start + k] !== b[other + k]) return false;
+  return true;
+}
+
+export function readLocalFile(view: DataView, offset: number, name: string, path: string, prior?: FsEntry): FsEntry {
+  const mode = view.getUint16(offset, true);
+  const size = view.getFloat64(offset + 14, true);
+  const birthtime = view.getFloat64(offset + 22, true);
+  const atime = view.getFloat64(offset + 30, true);
+  const mtime = view.getFloat64(offset + 38, true);
+  const ctime = view.getFloat64(offset + 46, true);
+  const fileId = `${view.getUint32(offset + 2, true)}:${view.getFloat64(offset + 6, true)}:${ctime}`;
+  // Input is a single Windows filename, never a directory, "." or "..".
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot).toLowerCase() : '';
+  if (prior && prior.path === path && prior.name === name && prior.ext === ext &&
+      prior.isFile && !prior.isDirectory && !prior.isSymlink && prior.fileId === fileId &&
+      prior.size === size && prior.mode === mode && prior.birthtime === birthtime &&
+      prior.atime === atime && prior.mtime === mtime && prior.ctime === ctime &&
+      prior.isHidden === undefined && prior.isSystem === undefined &&
+      prior.cloudState === undefined && prior.customIcon === undefined) return prior;
+  return { name, path, ext, isDirectory: false, isFile: true, isSymlink: false,
+    size, mtime, atime, ctime, birthtime, mode, fileId };
+}
 
 const pageSize = 256;
 
@@ -26,7 +63,7 @@ export function packDirectory(list: ListDirResult): DirectoryTransfer {
   return { ...metadata, prefix, pages: packFilePages(entries) };
 }
 
-/** Consume entries a page at a time, including lazy listings of regular files. */
+/** Consume entries a page at a time for mixed or non-Windows listings. */
 export function packFilePages(entries: Iterable<FsEntry>): string[] {
   const pages: string[] = [];
   const rows: Row[] = [];
@@ -43,18 +80,69 @@ export function packFilePages(entries: Iterable<FsEntry>): string[] {
   return pages;
 }
 
-/** A refresh still receives all pages. Share unchanged rows with the current
+/** A refresh still receives fresh metadata. Share unchanged rows with the current
  * pane so two consecutive listings need not retain two full sets of objects. */
 export function unpackDirectory(list: DirectoryTransfer, previous?: FsEntry[]): ListDirResult {
   if ('entries' in list) return list;
-  const { prefix, pages, ...metadata } = list;
   const entries: FsEntry[] = [];
   let unchanged = !!previous;
+  let cursor = 0;
+  let byName: Map<string, FsEntry> | undefined;
+  function matchPrevious(name: string): FsEntry | undefined {
+    let prior = previous?.[cursor];
+    if (previous && prior?.name !== name) {
+      // A single insertion leaves the cursor in place. A deletion moves
+      // it to the next matching name. Scan once at most, then fall back to
+      // an index for arbitrary reorderings, including across page breaks.
+      if (unchanged) {
+        const match = cursor < previous.length ? previous.findIndex(item => item.name === name) : -1;
+        prior = previous[match];
+        if (match >= 0) cursor = match;
+      } else {
+        if (!byName) {
+          byName = new Map();
+          for (const entry of previous) byName.set(entry.name, entry);
+        }
+        prior = byName.get(name);
+      }
+      unchanged = false;
+    }
+    if (prior) cursor++;
+    return prior;
+  }
+  const result = () => unchanged && previous?.length === entries.length ? previous : entries;
+  if ('records' in list) {
+    const { names, records, prefix, ...metadata } = list;
+    const filenames: string[] = JSON.parse(names);
+    if (!Array.isArray(filenames) || filenames.length !== list.total || records.byteLength !== list.total * fileRecordSize)
+      throw new Error('Incomplete file listing');
+    const view = new DataView(records);
+    const words = new Uint16Array(records);
+    const snapshot = previous && localSnapshots.get(previous);
+    const old = snapshot?.prefix === prefix ? snapshot.words : undefined;
+    for (let i = 0; i < filenames.length; i++) {
+      const name = filenames[i];
+      if (old && previous && previous[cursor]?.name === name && sameRecord(words, i, old, cursor)) {
+        entries.push(previous[cursor++]);
+        continue;
+      }
+      const prior = matchPrevious(name);
+      const entry = readLocalFile(view, i * fileRecordSize, name, prefix + name, prior);
+      if (entry !== prior) unchanged = false;
+      entries.push(entry);
+    }
+    const files = result();
+    // Own the snapshot so mutating or transferring the IPC buffer cannot
+    // make a later refresh compare the new data to itself.
+    if (files !== previous || !old) localSnapshots.set(files, { prefix, words: words.slice() });
+    return { ...metadata, entries: files };
+  }
+  const { prefix, pages, ...metadata } = list;
   for (const page of pages) {
     const rows: Row[] = JSON.parse(page);
     for (const [name, ext, isDirectory, isFile, isSymlink, size, mtime, atime,
       ctime, birthtime, mode, fileId, hidden, system, cloud, icon] of rows) {
-      const prior = previous?.[entries.length];
+      const prior = matchPrevious(name);
       if (prior && prior.name === name && prior.path === prefix + name &&
           prior.ext === ext && prior.isDirectory === isDirectory && prior.isFile === isFile &&
           prior.isSymlink === isSymlink && prior.size === size && prior.mtime === mtime &&
@@ -76,5 +164,5 @@ export function unpackDirectory(list: DirectoryTransfer, previous?: FsEntry[]): 
       entries.push(entry);
     }
   }
-  return { ...metadata, entries: unchanged && previous?.length === entries.length ? previous : entries };
+  return { ...metadata, entries: result() };
 }

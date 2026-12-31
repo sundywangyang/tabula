@@ -3,6 +3,7 @@ import { transferSnapshot } from './transfer-guard';
 import { randomUUID } from 'node:crypto';
 import type { FileTransferJob, MoveOrCopyRequest, Result } from '@tabula/bridge';
 import type { FileOperations } from './operations';
+import { operationError } from './file-locks';
 import { checkCancelled, measureTransfer, type TransferControl } from './transfer-control';
 
 interface JobState extends Interrupted {
@@ -56,12 +57,12 @@ export class TransferJobs {
     finally { job.verifying = false; this.emit(job); }
   }
 
-  start(mode: 'copy' | 'move', request: MoveOrCopyRequest, expected?: string, versions: string[] = []): { id: string; result: Promise<Result<void>> } {
+  start(mode: 'copy' | 'move', request: MoveOrCopyRequest, expected?: string, versions: string[] = [], retryOf?: string): { id: string; result: Promise<Result<void>> } {
     const id = randomUUID();
     let resolve!: (result: Result<void>) => void;
     const result = new Promise<Result<void>>((done) => { resolve = done; });
     const job: JobState = { versions, done: {}, baseline: expected, request: structuredClone(request), controller: new AbortController(), resolve, result,
-      info: { id, mode, source: request.sources[0], destination: request.destination, status: 'queued', totalItems: request.sources.length, completedItems: 0, totalBytes: null, completedBytes: 0, currentPath: null, bytesPerSecond: null, remainingSeconds: null, error: null, warning: null } };
+      info: { id, ...(retryOf && { retryOf }), mode, source: request.sources[0], destination: request.destination, status: 'queued', totalItems: request.sources.length, completedItems: 0, totalBytes: null, completedBytes: 0, currentPath: null, bytesPerSecond: null, remainingSeconds: null, error: null, warning: null } };
     this.journal?.save(job);
     this.jobs.set(id, job); this.queue.push(job); this.positions(); void this.pump();
     return { id, result };
@@ -98,21 +99,28 @@ export class TransferJobs {
   }
   retry(id: string): string | null {
     const job = this.jobs.get(id);
-    if (!job || job.recovering || job.info.rollback === 'incomplete') return null;
-    if (job.info.status === 'interrupted') {
-      if (!job.info.verified || !job.reviewed || job.verifying) return null;
-      const next = this.start(job.info.mode, job.reviewed.remaining, job.reviewed.baseline, job.reviewed.versions);
-      job.recovering = true;
-      job.info.status = 'resumed';
-      job.info.warning = null;
+    if (!job || job.recovering || job.info.retriedAs || job.info.rollback === 'incomplete') return null;
+    const recovering = job.info.status === 'interrupted';
+    const reviewed = recovering ? job.reviewed : undefined;
+    if (recovering ? (!job.info.verified || !reviewed || job.verifying)
+                   : !['failed', 'cancelled'].includes(job.info.status)) return null;
+
+    // start() publishes queue positions synchronously. Lock the predecessor
+    // before it can be retried by another window or an update listener.
+    job.recovering = true;
+    try {
+      const next = this.start(job.info.mode, reviewed?.remaining ?? job.request,
+        reviewed?.baseline ?? job.baseline, reviewed?.versions ?? job.versions, id);
+      job.info.retriedAs = next.id;
+      if (recovering) job.info.status = 'resumed';
+      job.info.lock = undefined;
       this.forget(job);
       this.emit(job);
       return next.id;
+    } catch (error) {
+      job.recovering = false;
+      throw error;
     }
-    if (!['failed','cancelled'].includes(job.info.status)) return null;
-    const next = this.start(job.info.mode, job.request, job.baseline, job.versions);
-    this.forget(job);
-    return next.id;
   }
   control(id: string, action: 'pause' | 'resume' | 'up' | 'down'): boolean {
     const job = this.jobs.get(id);
@@ -163,13 +171,13 @@ export class TransferJobs {
         const job = this.queue.shift()!;
         job.info.queuePosition = undefined;
         this.positions();
-        let started = Date.now();
+        let started = performance.now();
         const failures: NonNullable<FileTransferJob['failures']> = [];
         let began = false;
         const expectedBeforeQueue = job.baseline;
         const checkpoint = async () => {
           if (job.info.status !== 'pausing') return;
-          const pausedAt = Date.now();
+          const pausedAt = performance.now();
           const before = await transferSnapshot(job.request, job.controller.signal, failures);
           checkCancelled(job.controller.signal);
           await new Promise<void>(resolve => {
@@ -181,17 +189,23 @@ export class TransferJobs {
           const after = await transferSnapshot(job.request, job.controller.signal, failures);
           if (before !== after) throw new Error('暂停期间源或目标发生变化，不能继续');
           checkCancelled(job.controller.signal);
-          started += Date.now() - pausedAt;
+          started += performance.now() - pausedAt;
           job.info.status = 'running';
           this.emit(job);
         };
+        // Limit notifications across the whole job, including folder children.
+        // This does not throttle counters, journal checkpoints or control transitions.
         let lastUpdate = 0;
+        let firstBytes = true;
         const update = (force = false) => {
-          const now = Date.now();
+          const now = performance.now();
+          if (!force && now - lastUpdate < 150) return;
+          lastUpdate = now;
           const elapsed = (now - started) / 1000;
           job.info.bytesPerSecond = elapsed > 0 && job.info.completedBytes > 0 ? job.info.completedBytes / elapsed : null;
-          job.info.remainingSeconds = job.info.totalBytes !== null && job.info.bytesPerSecond ? Math.max(0, job.info.totalBytes - job.info.completedBytes) / job.info.bytesPerSecond : null;
-          if (force || now - lastUpdate >= 150) { lastUpdate = now; this.emit(job); }
+          job.info.remainingSeconds = job.info.status === 'running' && job.info.totalBytes !== null && job.info.bytesPerSecond
+            ? Math.max(0, job.info.totalBytes - job.info.completedBytes) / job.info.bytesPerSecond : null;
+          this.emit(job);
         };
         let result: Result<void>;
         try {
@@ -209,8 +223,12 @@ export class TransferJobs {
           job.info.totalBytes = await measureTransfer(job.request.sources, job.controller.signal); update(true);
           const control: TransferControl = {
             signal: job.controller.signal, checkpoint,
-            onFile: (path) => { job.info.currentPath = path; update(true); lastUpdate = 0; },
-            onBytes: (count) => { job.info.completedBytes += count; update(); },
+            onFile: (path) => { job.info.currentPath = path; update(); },
+            onBytes: (count) => {
+              job.info.completedBytes += count;
+              update(firstBytes);
+              firstBytes = false;
+            },
             onStage: (source,path,backup) => this.journal?.stage(job,source,path,backup),
             verify: async () => {
               if (expectedBeforeQueue && await transferSnapshot(job.request, job.controller.signal, [], true) !== expectedBeforeQueue)
@@ -218,19 +236,21 @@ export class TransferJobs {
             },
             onItem: async source => {
               if (this.journal) await this.journal.commit(job, source);
-              job.info.completedItems++; update(true);
+              job.info.completedItems++;
+              // Show the first committed item and the start of the rest of
+              // the batch promptly, even for a fast move with no byte events.
+              const firstCommit = job.info.completedItems === 1 && job.info.totalItems > 1;
+              if (firstCommit) firstBytes = true;
+              update(firstCommit);
             },
           };
           await checkpoint();
           began = true;
           result = await this.operations[job.info.mode](job.request, control);
-        } catch (error) {
-          result = { ok: false, error: { code: (error as NodeJS.ErrnoException).code === 'ABORT_ERR' ? 'ABORT_ERR' : 'UNKNOWN', message: String(error) } };
-        }
+        } catch (error) { result = await operationError(error); }
         if (result.ok) {
           job.info.status = 'completed'; job.info.completedItems = job.info.totalItems;
           if (job.info.totalBytes !== null) job.info.completedBytes = job.info.totalBytes;
-          update(true);
           try { await this.afterSuccess?.(job.info.mode, job.request); }
           catch (error) { job.info.warning = `文件已移动，但剪贴板清理失败: ${String(error)}`; }
         } else {
@@ -239,7 +259,7 @@ export class TransferJobs {
           job.info.status = result.error.code === 'ABORT_ERR' && !rollbackFailed ? 'cancelled' : 'failed';
           job.info.rollback = rollbackFailed ? 'incomplete' : began ? 'complete' : 'none';
           if (!failures.length && job.info.status === 'failed') failures.push({
-            path: job.info.currentPath ?? job.request.sources[0] ?? job.request.destination, message: result.error.message,
+            path: result.error.path ?? job.info.currentPath ?? job.request.sources[0] ?? job.request.destination, message: result.error.message,
           });
           job.info.failures = failures;
           if (!rollbackFailed) { job.info.completedItems = 0; job.info.completedBytes = 0; }
@@ -251,6 +271,8 @@ export class TransferJobs {
           try { this.journal.save(job); }
           catch (error) { job.info.warning = '保存中断任务失败 · ' + String(error); }
         }
+        // Report the live diagnosis without persisting process IDs in the retry journal.
+        if (!result.ok && result.error.lock) job.info.lock = result.error.lock;
         job.info.currentPath = null; job.info.remainingSeconds = null; update(true);
         job.resolve(result);
       }

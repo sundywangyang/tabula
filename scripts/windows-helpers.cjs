@@ -6,6 +6,7 @@ const helpers = {
   TabulaTrash: ['providers/trash/TrashReader.cs', 'providers/trash/TrashMetadata.cs', 'providers/trash/TrashRestore.cs'],
   TabulaClipboard: ['fs/WindowsFileClipboard.cs'],
   TabulaAttributes: ['fs/WindowsDirectoryFlags.cs'],
+  TabulaFileLocks: ['fs/WindowsFileLocks.cs'],
   TabulaFolders: ['window/DefaultFolder.cs'],
   TabulaArchiveCommands: ['services/ArchiveCommands.cs'],
 };

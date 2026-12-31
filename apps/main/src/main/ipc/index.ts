@@ -9,7 +9,7 @@ import { openWindowsApplicationChooser } from '../services/open-with';
 import { getArchiveApplications, openWithArchiveApplication } from '../services/archive-applications';
 import { rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { IpcChannels, packDirectory, packFilePages } from '@tabula/bridge';
+import { IpcChannels, packDirectory } from '@tabula/bridge';
 import type {
   AppConfig,
   FolderViewSettings,
@@ -35,7 +35,7 @@ import * as fsService from '../fs/filesystem';
 import { openPath } from '../fs/open-path';
 import { FileOperations } from '../fs/operations';
 import { ejectDrive } from '../providers/drive/eject';
-import { DirectoryWatchManager } from '../fs/directory-watch';
+import { DirectoryWatchManager, MAX_WATCH_NAMES, validWatchName } from '../fs/directory-watch';
 import { TransferJobs } from '../fs/transfer-jobs';
 import { macFileClipboard, runAppKit } from '../fs/mac-file-clipboard';
 import { readWindowsFileClipboard, writeWindowsFileClipboard, clearWindowsFileClipboard } from '../fs/windows-file-clipboard';
@@ -80,14 +80,19 @@ export function registerIpcHandlers(ctx: IpcContext) {
     const target = ctx.windowManager.getAllWindows().find((window) => !window.isDestroyed() && window.webContents.id === id);
     target?.webContents.send(IpcChannels.FS_DIRECTORY_CHANGED, event);
   });
-  ipcMain.handle(IpcChannels.FS_WATCH_DIRECTORY, (event, paneId: string, path: string, token: string) => {
+  ipcMain.handle(IpcChannels.FS_WATCH_DIRECTORY, (event, paneId: string, path: string, token: string, incremental?: boolean) => {
     const id = event.sender.id;
     if (!watchedSenders.has(id)) {
       watchedSenders.add(id);
       event.sender.once('destroyed', () => { directoryWatch.stopOwner(id); watchedSenders.delete(id); });
     }
-    try { directoryWatch.start(id, paneId, path, token); return { ok: true, data: undefined }; }
+    try { directoryWatch.start(id, paneId, path, token, incremental === true && process.platform === 'win32' && /^[a-z]:[\\/]/i.test(path)); return { ok: true, data: undefined }; }
     catch (error) { return { ok: false, error: { code: 'UNKNOWN', message: String(error) } }; }
+  });
+  ipcMain.handle(IpcChannels.FS_READ_WATCH_BATCH, (event, paneId: string, path: string, token: string, names: string[]) => {
+    if (!directoryWatch.accepts(event.sender.id, paneId, path, token) ||
+        !Array.isArray(names) || !names.length || names.length > MAX_WATCH_NAMES || !names.every(validWatchName)) return null;
+    return fsService.readWatchBatch(path, names);
   });
   ipcMain.handle(IpcChannels.FS_UNWATCH_DIRECTORY, (event, paneId: string, token: string) => {
     directoryWatch.stop(event.sender.id, paneId, token);
@@ -186,7 +191,7 @@ export function registerIpcHandlers(ctx: IpcContext) {
     }
     if ('prefix' in listing) {
       const { entries, ...metadata } = listing;
-      return ok({ ...metadata, tagsByPath, pages: packFilePages(entries) });
+      return ok({ ...metadata, tagsByPath });
     }
     if (tagsByPath) listing.tagsByPath = tagsByPath;
     const { entries } = listing;
@@ -252,7 +257,11 @@ export function registerIpcHandlers(ctx: IpcContext) {
   // =================== Search (P4 v1) ===================
   const indexes = new WeakMap<Electron.WebContents, fsService.SearchIndex>();
   const searches = new Map<number, AbortController>();
-  ipcMain.handle(IpcChannels.FS_CANCEL_SEARCH, ({ sender }) => searches.get(sender.id)?.abort());
+  ipcMain.handle(IpcChannels.FS_CANCEL_SEARCH, ({ sender }) => {
+    searches.get(sender.id)?.abort();
+    const index = indexes.get(sender);
+    if (index) index.cursor = undefined;
+  });
   ipcMain.handle(IpcChannels.FS_SEARCH, async ({ sender }, req) => {
     const id = sender.id;
     searches.get(id)?.abort();
@@ -543,8 +552,8 @@ export function registerIpcHandlers(ctx: IpcContext) {
   // Window sessions can include thousands of selected paths. Keep those out
   // of the sidebar's focus-time refresh.
   ipcMain.handle(IpcChannels.CFG_ORGANIZER, () => {
-    const { smartCollections, namedWorkspaces } = getAllConfig();
-    return { smartCollections, namedWorkspaces };
+    const { smartCollections, namedWorkspaces, fileShelf } = getAllConfig();
+    return { smartCollections, namedWorkspaces, shelfCount: fileShelf?.length ?? 0 };
   });
   const folderKey = (path: string) => {
     if (typeof path !== 'string' || !path || path.length > 32768) throw new Error('目录路径无效');

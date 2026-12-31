@@ -15,6 +15,8 @@ export interface ImagePreview {
   scaled: boolean;
 }
 
+export interface DirectoryWatchEvent { paneId: string; path: string; token: string; names?: string[]; error?: string }
+
 export interface FsEntry {
   fileId?: string;
   cloudState?: 'online' | 'local';
@@ -87,6 +89,7 @@ export interface FsChecksumResult {
 export type FsErrorCode =
   | 'ENOENT'
   | 'EACCES'
+  | 'EPERM'
   | 'EEXIST'
   | 'ENOTDIR'
   | 'EISDIR'
@@ -94,10 +97,17 @@ export type FsErrorCode =
   | 'ABORT_ERR'
   | 'UNKNOWN';
 
+/** A read-only snapshot taken when an operation failed, never a process handle. */
+export interface FileLockInfo {
+  path: string;
+  owners: { pid: number; name: string }[];
+}
+
 export interface FsError {
   code: FsErrorCode;
   message: string;
   path?: string;
+  lock?: FileLockInfo;
 }
 
 export interface MergeCollision {
@@ -158,12 +168,15 @@ export interface MoveOrCopyRequest {
 }
 
 export interface FileTransferJob {
+  retryOf?: string;
+  retriedAs?: string;
   id: string;
   mode: 'copy' | 'move';
   source?: string;
   destination?: string;
   queuePosition?: number;
   failures?: { path: string; message: string }[];
+  lock?: FileLockInfo;
   rollback?: 'none' | 'complete' | 'incomplete';
   verified?: boolean;
   status: 'interrupted' | 'resumed' | 'queued' | 'running' | 'pausing' | 'paused' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
@@ -202,6 +215,7 @@ export interface TrashEntry {
 
 export interface DeleteItem {
   path: string;
+  lock?: FileLockInfo;
   status: 'success' | 'failed' | 'skipped' | 'notRun';
   reason?: string;
   /** Keep the recycle identifier for retry, and show the intended/verified paths separately. */
@@ -222,6 +236,7 @@ export type TrashRestoreResult = Result<void | { restoredPath: string }>;
 
 /** P4 v1: 递归搜索请求参数 */
 export interface SearchRequest {
+  continuation?: string;
   roots?: string[];
   indexed?: boolean;
   refreshIndex?: boolean;
@@ -277,6 +292,7 @@ export interface SearchHit {
 
 /** P4 v1: 搜索结果 */
 export interface SearchCoverage {
+  roots?: { path: string; scanned: number; state: 'pending' | 'partial' | 'complete' | 'unreadable' }[];
   indexedAt?: number;
   scanned: number;
   depthLimited: number;
@@ -290,6 +306,8 @@ export interface SearchCoverage {
 }
 
 export interface SearchResult {
+  /** Opaque, single-use cursor for the next page in the same window. */
+  continuation?: string;
   coverage?: SearchCoverage;
   entries: SearchHit[];
   total: number;
@@ -533,6 +551,7 @@ export type FolderDefaultState = 'enabled' | 'disabled' | 'unavailable';
 export interface AppConfig {
   folderDefaultPromptSeen?: boolean;
   sidebarPreferences?: SidebarPreferences;
+  fileShelf?: import('./tools').ShelfReference[];
   smartCollections?: SmartCollection[];
   namedWorkspaces?: NamedWorkspace[];
   pinyinJump?: boolean;

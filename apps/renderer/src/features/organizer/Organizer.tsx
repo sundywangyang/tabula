@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Columns2, Cloud, FolderSearch, Layers, Tag, X } from 'lucide-react';
+import { Columns2, Cloud, Inbox, FolderSearch, Layers, Tag, X } from 'lucide-react';
 import type { NamedWorkspace, SmartCollection, SyncRoot } from '@tabula/bridge';
 import { makeFolderTab, useFileStore } from '../../stores/file-store';
 import { useLayoutStore } from '../../stores/layout-store';
 import { SidebarSection } from '../../components/SidebarSection';
+import { useShelf } from '../../stores/file/shelf';
 import { CompareFolders } from './CompareFolders';
 import './Organizer.css';
 
@@ -19,6 +20,7 @@ export function Organizer({ currentPath, onOpen, expanded, onExpandedChange }: {
   expanded?: boolean;
   onExpandedChange: (value: boolean) => void;
 }) {
+  const shelfCount = useShelf(s => s.count);
   const [section,setSection] = useState<Section>();
   const [rules,setRules] = useState<SmartCollection[]>([]);
   const [spaces,setSpaces] = useState<NamedWorkspace[]>([]);
@@ -26,7 +28,9 @@ export function Organizer({ currentPath, onOpen, expanded, onExpandedChange }: {
   const close = ()=>setSection(undefined);
   const refresh = useCallback(async () => {
     const { config } = window.tabula;
-    const { smartCollections, namedWorkspaces } = await (config.organizer?.() ?? config.all());
+    const info = await (config.organizer?.() ?? config.all());
+    const { smartCollections, namedWorkspaces } = info;
+    if ('shelfCount' in info) useShelf.setState({ count: info.shelfCount ?? 0 });
     setRules(previous => smartCollections?.length ? smartCollections : previous.length ? [] : previous);
     setSpaces(previous => namedWorkspaces?.length ? namedWorkspaces : previous.length ? [] : previous);
   },[]);
@@ -53,6 +57,11 @@ export function Organizer({ currentPath, onOpen, expanded, onExpandedChange }: {
   const isExpanded = expanded ?? (rules.length > 0);
   return <>
     <SidebarSection title="整理工具" className="organizer" expanded={isExpanded} onToggle={() => onExpandedChange(!isExpanded)}>
+      <button className="sidebar-item shelf-toggle" onClick={() => useShelf.setState({ paneId: useLayoutStore.getState().activePaneId })}>
+        <span className="sidebar-icon"><Inbox size={16} /></span>
+        <span className="sidebar-name">暂存区</span>
+        {shelfCount > 0 && <span className="cloud-label">{shelfCount}</span>}
+      </button>
       <button className="sidebar-item" onClick={() => setSection('collections')}>
         <span className="sidebar-icon"><FolderSearch size={16} /></span>
         <span className="sidebar-name">智能文件夹</span>
